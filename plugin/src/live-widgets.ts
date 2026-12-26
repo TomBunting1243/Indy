@@ -4,7 +4,7 @@ import {connectionPlacement} from './connection-placement';
 import {hasMovieGenres, linkMovieGenreFacts, type MovieGenreOpener} from './movie-genre';
 import {isScopedMovieNote} from './movie-note-eligibility';
 import {hasTrackingSource, isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
-import {isLocalBookMargins} from './production-edits';
+import {isLocalBookHighlights} from './production-edits';
 import {mixedBookHighlights, type BookHighlightRange} from './book-highlight-ranges';
 import type {ArticleBookMount} from './article-book-ui';
 import {fullDocumentLink} from './article-book-document';
@@ -48,8 +48,8 @@ import {isWorkPlaylist, playlistHiddenRanges} from './playlist-display';
 import type {Highlight, SlotboxIndex} from './slotbox-note';
 import {slotboxControl} from './slotbox-control';
 
-export type LiveKind = 'history' | 'margins' | 'document-hide' | 'field-summary' | 'title-wiki' | 'more-like' | 'listened' | 'episodes' | 'seasons' | 'facts' | 'movie-genres' | 'awards' | 'boxoffice' | 'credits' | 'companies' | 'plays' | 'played' | 'quicknote' | 'review' | 'empty-section';
-export interface LiveBlock {kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; marginLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
+export type LiveKind = 'history' | 'highlights' | 'document-hide' | 'field-summary' | 'title-wiki' | 'more-like' | 'listened' | 'episodes' | 'seasons' | 'facts' | 'movie-genres' | 'awards' | 'boxoffice' | 'credits' | 'companies' | 'plays' | 'played' | 'quicknote' | 'review' | 'empty-section';
+export interface LiveBlock {kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; highlightLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
 // Share a single parsed Book revision across all of its visible widgets.
 // Keep whole-note references out of the serializable LiveBlock description.
 const bookPassages = new WeakMap<LiveBlock, BookHighlightRange>();
@@ -244,7 +244,7 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
         if (last <= first) return;
         const from = starts[first], to = starts[last - 1] + lines[last - 1].length;
         out.push({kind: kindOf, from, to, source: lines.slice(first, last).join('\n'), count, ...(skip ? {skip} : {}),
-            ...(kindOf === 'margins' ? {marginLine: first} : {})});
+            ...(kindOf === 'highlights' ? {highlightLine: first} : {})});
     };
     /** The first run of table lines ("| … |") inside [first, last). */
     const table = (first: number, last: number): [number, number] | null => {
@@ -268,13 +268,13 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
             out.push({kind: 'title-wiki', from: at, to: at, source: text, count: 0, side: kind === 'tv-show' ? -2 : 1});
         }
         if (kind === 'book' && head.text === 'Highlights') {
-            if (bookSections(note).has(head.i)) range(head.i, last, 'margins');
+            if (bookSections(note).has(head.i)) range(head.i, last, 'highlights');
             else for (const part of mixedBookHighlights(note).sections.get(head.i) ?? []) {
                 if (part.last >= last) continue;
-                range(part.first, part.last + 1, 'margins');
+                range(part.first, part.last + 1, 'highlights');
                 bookPassages.set(out[out.length - 1], part);
             }
-        } else if (kind === 'article' && head.text === 'Highlights' && lines.slice(first, last).some(line => /^>/u.test(line))) range(head.i, last, 'margins');
+        } else if (kind === 'article' && head.text === 'Highlights' && lines.slice(first, last).some(line => /^>/u.test(line))) range(head.i, last, 'highlights');
         else if (kind === 'article' && head.text === 'Full Document' && fullDocumentLink(text)) range(head.i, last, 'document-hide');
         else if (head.text === 'Quick note') {const body = quickNoteBody(lines, head.i); if (body?.text.trim()) range(head.i, Math.min(body.end, last), 'quicknote');}
 
@@ -447,7 +447,7 @@ class LiveWidget extends WidgetType {
     constructor(private readonly block: LiveBlock, private readonly file: TFile, private readonly deps: LiveWidgetDeps, private readonly retained?: {held: boolean}, private readonly bookRevision?: symbol) {super();}
     private get key(): string {return `${this.file.path}::live:${this.block.kind}`;}
     eq(other: LiveWidget): boolean {
-        // Margin actions capture absolute line numbers even when the passage itself stays identical.
+        // Highlight actions capture absolute line numbers even when the passage itself stays identical.
         return other.file === this.file && other.block.kind === this.block.kind && other.block.source === this.block.source
             // Whole Highlights owns its live getter and any unacknowledged drafts.
             // Only mixed passages are tied to an immutable editor revision.
@@ -455,7 +455,7 @@ class LiveWidget extends WidgetType {
             && bookPassages.get(other.block) === bookPassages.get(this.block)
             && (!this.deps.connections || other.block.personalConnections === this.block.personalConnections)
             && other.block.companyRole === this.block.companyRole
-            && other.block.marginLine === this.block.marginLine && other.block.skip?.join() === this.block.skip?.join();
+            && other.block.highlightLine === this.block.highlightLine && other.block.skip?.join() === this.block.skip?.join();
     }
     get estimatedHeight(): number {
         if (this.block.kind === 'field-summary') return -1;
@@ -463,7 +463,7 @@ class LiveWidget extends WidgetType {
         if (this.block.kind === 'title-wiki') return titleWikipediaHeight(this.file.path, this.deps.height(`${this.file.path}::wikipedia`));
         if (this.block.kind === 'empty-section' || this.block.kind === 'document-hide') return 0;
         if (bookPassages.has(this.block)) return -1;
-        if (this.block.kind === 'margins') return this.deps.height(`${this.file.path}::margins`) ?? 400;
+        if (this.block.kind === 'highlights') return this.deps.height(`${this.file.path}::highlights`) ?? 400;
         const remembered = this.deps.height(this.key);
         if (remembered) return remembered;
         if (this.block.kind === 'movie-genres') return 160;
@@ -489,7 +489,7 @@ class LiveWidget extends WidgetType {
         if (reserved) {wrap.setCssProps({'--library-reserve': `${reserved}px`}); wrap.addClass('is-reserving');}
 
 
-        if (this.block.from !== this.block.to && this.block.kind !== 'review' && this.block.kind !== 'margins' && this.block.kind !== 'listened' && this.block.kind !== 'more-like' && this.block.kind !== 'title-wiki') {
+        if (this.block.from !== this.block.to && this.block.kind !== 'review' && this.block.kind !== 'highlights' && this.block.kind !== 'listened' && this.block.kind !== 'more-like' && this.block.kind !== 'title-wiki') {
         const edit = wrap.createEl('button', {cls: 'edit-block-button clickable-icon library-live-edit', attr: {type: 'button'}});
         setIcon(edit, 'pencil');
         edit.createSpan({cls: 'library-visually-hidden', text: 'Edit the Markdown'});
@@ -503,7 +503,7 @@ class LiveWidget extends WidgetType {
             view.focus();
         });
         }
-        if (this.block.kind === 'margins') wrap.addEventListener('click', event => {
+        if (this.block.kind === 'highlights') wrap.addEventListener('click', event => {
             // A segment or inline editor can replace its own DOM before the click bubbles.
             // Stop at the widget because CodeMirror marks the wrapper contenteditable=false.
             for (const node of event.composedPath()) {
@@ -532,10 +532,10 @@ class LiveWidget extends WidgetType {
                 if (fallback.revision !== this.bookRevision) {
                     // An edit earlier on the page may move a retained whole section.
                     // Never reveal an old offset or transfer a failed mount to a sibling.
-                    const {marginLine, source} = this.block;
-                    if (bookPassages.has(this.block) || marginLine === undefined || marginLine >= state.doc.lines
+                    const {highlightLine, source} = this.block;
+                    if (bookPassages.has(this.block) || highlightLine === undefined || highlightLine >= state.doc.lines
                         || !view.contentDOM.contains(wrap)) return;
-                    from = state.doc.line(marginLine + 1).from;
+                    from = state.doc.line(highlightLine + 1).from;
                     if (view.posAtDOM(wrap) !== from || state.doc.sliceString(from, from + source.length) !== source) return;
                 }
                 if (ok && wrap.isConnected && body.querySelector('.library-ab-entry')) done();
@@ -567,16 +567,16 @@ class LiveWidget extends WidgetType {
             if (kind === 'episodes' || kind === 'seasons') {
                 const current = path.startsWith('Library/') ? this.deps.kindOf(this.file) : this.deps.scopedTvKind?.(this.file);
                 if (current !== (kind === 'episodes' ? 'tv-season' : 'tv-show')) return;
-            } else if (kind !== 'title-wiki' && (!REVIEW_KINDS.has(this.deps.kindOf(this.file)) || (!path.startsWith('Library/') && !isLocalBookMargins(this.deps.app, this.file)))) return;
+            } else if (kind !== 'title-wiki' && (!REVIEW_KINDS.has(this.deps.kindOf(this.file)) || (!path.startsWith('Library/') && !isLocalBookHighlights(this.deps.app, this.file)))) return;
             bindTitleWidget(this.deps.app, this.file, root, scope, shelf);
         };
         const ownRows = (rows: () => HTMLElement[]) => {
             for (const row of rows()) own(row, row.hasClass('library-connections') ? row : undefined);
         };
-        if (kind === 'margins') {
+        if (kind === 'highlights') {
             const root = body.createDiv();
             const part = bookPassages.get(this.block), doc = part ? view.state.doc : undefined;
-            const key = `${this.file.path}::margins`;
+            const key = `${this.file.path}::highlights`;
             const drawn = part ? undefined : holdHeight(root, key, new BlockHeights({
                 load: () => ({[key]: this.deps.height(key)}),
                 save: values => {for (const [name, height] of Object.entries(values)) this.deps.remember(name, height);}
@@ -594,7 +594,7 @@ class LiveWidget extends WidgetType {
                     && (!part || (view.state.doc === doc && view.state.field(bookFallback, false)?.revision === this.bookRevision))));
             if (!current()) return;
             const source = () => current() ? part?.text ?? view.state.doc.toString() : undefined;
-            await this.deps.articleBook?.(root, this.file, scope, part ?? 'margins', source);
+            await this.deps.articleBook?.(root, this.file, scope, part ?? 'highlights', source);
             if (current()) drawn?.();
             return;
         }
@@ -863,7 +863,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
                 || state.field(revealed, false)?.some(r => r.from <= from && r.to >= to)) return Decoration.none;
             return Decoration.set([Decoration.replace({block: true}).range(from, to)]);
         }
-        const book = !legacy && isLocalBookMargins(deps.app, file);
+        const book = !legacy && isLocalBookHighlights(deps.app, file);
         const kind = legacy || book ? deps.kindOf(file) : '';
         const wiki = !legacy && fm && deps.titleWikipedia && /^## (?:Details|Credits)\s*$/mu.test(text)
             ? selectedWikipediaTarget(file, deps.titleWikipedia, fm) : undefined;
@@ -872,8 +872,8 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             // not replace an authored table or activate any other Library transforms.
             const tv = scopedTv && deps.tv() ? scopedTv : '';
             const genres = fm && deps.movieGenre && isScopedMovieNote(fm, file.path) && hasMovieGenres(text) && deps.movieGenre(file);
-            const margins = book && deps.slotbox && deps.articleBook;
-            const role = tv || (genres ? 'movie' : margins ? 'book' : wiki?.kind);
+            const highlights = book && deps.slotbox && deps.articleBook;
+            const role = tv || (genres ? 'movie' : highlights ? 'book' : wiki?.kind);
             if (!role) return Decoration.none;
             const ranges = [];
             for (const block of liveBlocks(text, role)) {
@@ -881,7 +881,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
                     ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: block.side ?? 1}).range(block.from));
                     continue;
                 }
-                if (!(tv && (block.kind === 'episodes' || block.kind === 'seasons') || margins && block.kind === 'margins'
+                if (!(tv && (block.kind === 'episodes' || block.kind === 'seasons') || highlights && block.kind === 'highlights'
                     || genres && block.kind === 'facts' && hasMovieGenres(block.source))) continue;
                 if (state.selection.ranges.some(r => r.to >= block.from && r.from <= block.to)
                     || state.field(revealed, false)?.some(r => r.from <= block.from && r.to >= block.from)) continue;
@@ -892,9 +892,9 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
                         continue;
                     }
                 }
-                if (block.kind === 'margins' && state.field(bookFallback).starts.has(block.from)) continue;
+                if (block.kind === 'highlights' && state.field(bookFallback).starts.has(block.from)) continue;
                 const widget = new LiveWidget(block.kind === 'facts' ? {...block, kind: 'movie-genres'} : block, file, deps,
-                    undefined, block.kind === 'margins' ? state.field(bookFallback).revision : undefined);
+                    undefined, block.kind === 'highlights' ? state.field(bookFallback).revision : undefined);
                 ranges.push(Decoration.replace({widget, block: true}).range(block.from, block.to));
             }
             return Decoration.set(ranges, true);
@@ -926,10 +926,10 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
         if ((blocks.some(b => b.kind === 'episodes' || b.kind === 'seasons')) && !deps.tv()) blocks = blocks.filter(b => b.kind !== 'episodes' && b.kind !== 'seasons');
         if (blocks.some(b => b.kind === 'played') && !deps.plays?.()) blocks = blocks.filter(b => b.kind !== 'played');
         if (blocks.some(b => b.kind === 'listened') && !deps.listened?.()) blocks = blocks.filter(b => b.kind !== 'listened');
-        if (!deps.articleBook) blocks = blocks.filter(b => b.kind !== 'margins' && b.kind !== 'document-hide');
+        if (!deps.articleBook) blocks = blocks.filter(b => b.kind !== 'highlights' && b.kind !== 'document-hide');
         if (kind === 'book' && state.field(bookFallback).starts.size) {
             const failed = state.field(bookFallback).starts;
-            blocks = blocks.filter(block => block.kind !== 'margins' || !failed.has(block.from));
+            blocks = blocks.filter(block => block.kind !== 'highlights' || !failed.has(block.from));
         }
         const moreLike = deps.moreLike?.(), fmLike = fm ?? {};
         if (!moreLike || !state.field(moreLikeAdmission).allowed) blocks = blocks.filter(block => block.kind !== 'more-like');
@@ -942,10 +942,10 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             const highlights = deps.slotbox.source(file, text, kind === 'book' ? 'file' : 'all');
             // Mixed Books own only the exact blocks above. Never decorate unsupported
             // quotations, or remove a link from their source under the caret.
-            const native = kind === 'book' && deps.articleBook && !blocks.some(b => b.kind === 'margins' && !bookPassages.has(b));
+            const native = kind === 'book' && deps.articleBook && !blocks.some(b => b.kind === 'highlights' && !bookPassages.has(b));
             for (const highlight of native ? [] : highlights) {
                 const quoteStart = state.doc.line(highlight.lineStart + 1).from;
-                if (blocks.some(b => b.kind === 'margins' && quoteStart >= b.from && quoteStart <= b.to && !state.selection.ranges.some(r => r.to >= b.from && r.from <= b.to) && !state.field(revealed, false)?.some(r => r.from <= b.from && r.to >= b.from))) continue;
+                if (blocks.some(b => b.kind === 'highlights' && quoteStart >= b.from && quoteStart <= b.to && !state.selection.ranges.some(r => r.to >= b.from && r.from <= b.to) && !state.field(revealed, false)?.some(r => r.from <= b.from && r.to >= b.from))) continue;
                 const line = state.doc.line(highlight.lineEnd + 1);
                 // The source remains editable under the caret; elsewhere its export suffix reads as in Reading view.
                 if (!state.selection.ranges.some(r => r.to >= line.from && r.from <= line.to)) {
@@ -959,7 +959,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
                 ranges.push(Decoration.widget({widget: new HighlightWidget(file, highlight, deps), side: 1}).range(line.to));
             }
         }
-        for (const rule of cacheRules) if (!blocks.some(block=>(block.kind==='empty-section'||block.kind==='margins'||block.kind==='document-hide')&&block.from<=rule.from&&block.to>=rule.to) && !state.selection.ranges.some(r => r.to >= rule.from && r.from <= rule.to)) ranges.push(Decoration.replace({block: true}).range(rule.from, rule.to));
+        for (const rule of cacheRules) if (!blocks.some(block=>(block.kind==='empty-section'||block.kind==='highlights'||block.kind==='document-hide')&&block.from<=rule.from&&block.to>=rule.to) && !state.selection.ranges.some(r => r.to >= rule.from && r.from <= rule.to)) ranges.push(Decoration.replace({block: true}).range(rule.from, rule.to));
         const videos = kind === 'youtube-channel' ? channelEpisodesHeading(text) : null;
         if (videos && !state.selection.ranges.some(r => r.to >= videos.from - 3 && r.from <= videos.to)) ranges.push(Decoration.replace({widget: new VideosHeading()}).range(videos.from, videos.to));
 
@@ -982,7 +982,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             if (block.kind === 'empty-section' || block.kind === 'document-hide') {ranges.push(Decoration.replace({block: true}).range(block.from, block.to)); continue;}
             if (block.from === block.to) ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: block.side ?? 1}).range(block.from));
             else {
-                const revision = kind === 'book' && block.kind === 'margins' ? state.field(bookFallback).revision : undefined;
+                const revision = kind === 'book' && block.kind === 'highlights' ? state.field(bookFallback).revision : undefined;
                 ranges.push(Decoration.replace({widget: new LiveWidget(block, file, deps, undefined, revision), block: true}).range(block.from, block.to));
             }
         }

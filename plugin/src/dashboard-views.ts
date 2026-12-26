@@ -81,7 +81,7 @@ export function createCovers(_app: App, api: DashboardApi): (file: TFile) => str
 
 // Only public section names belong in the note. A thrown message can include private content.
 const failed = (root: HTMLElement, name: string) => {
-    const section = name === 'library-home' ? 'Home' : name === 'library-reviews' ? 'Reviews' : 'this section';
+    const section = name === 'library-home' ? 'Home' : name === 'library-reviews' ? 'Reviews' : name === 'library-highlights' ? 'Highlights' : 'this section';
     root.empty();
     root.createDiv({cls: 'library-dashboard-error', text: `Couldn’t load ${section}. Reopen the page.`});
 };
@@ -132,9 +132,9 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
         const current = entries.filter(({medium, row}) => canOpen(medium, row.file));
         if (current.length) openStalledSheet(app, current, {...stalled, sorted, cover});
     } : undefined;
-    if (name === 'library-margins') {
-        const {renderMargins} = await import('./margins-view');
-        const {isPublicBookMargin, MarginsIndex} = await import('./margins-index');
+    if (name === 'library-highlights') {
+        const {renderHighlights} = await import('./highlights-view');
+        const {isPublicBookAnnotation, HighlightsIndex} = await import('./highlights-index');
         if (unloaded) return;
         const {slotbox, readBookFolders} = deps;
         if (!slotbox) throw new Error('Library: Slotbox unavailable');
@@ -156,17 +156,17 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             owner.load();
             const active = () => !unloaded && child === owner && deps.active?.() !== false && (!book || current(book));
             const accepts = (candidate: TFile) => !!book && isScopedBookPath(candidate.path, book)
-                && isPublicBookMargin(app.metadataCache.getFileCache(candidate)?.frontmatter ?? {});
-            const census = new MarginsIndex(app, {folder: book?.folder ?? null, path: book?.path ?? null, current: active});
+                && isPublicBookAnnotation(app.metadataCache.getFileCache(candidate)?.frontmatter ?? {});
+            const census = new HighlightsIndex(app, {folder: book?.folder ?? null, path: book?.path ?? null, current: active});
             owner.register(() => census.dispose());
             const onFailure = () => {if (active()) failed(root, name);};
-            const margins = renderMargins(root, file, {app, scope: owner, slotbox, failed: onFailure, index: census, active, accepts});
+            const highlights = renderHighlights(root, file, {app, scope: owner, slotbox, failed: onFailure, index: census, active, accepts});
             const changed = new Set<string>();
             if (book) live(app, owner, root, path => {
                 if (!isScopedBookPath(path, book)) return false;
                 changed.add(path);return true;
-            }, () => {margins.refresh([...changed]);changed.clear();}, {delay: 600});
-            void margins.ready.catch(onFailure);
+            }, () => {highlights.refresh([...changed]);changed.clear();}, {delay: 600});
+            void highlights.ready.catch(onFailure);
         };
         scope.register(() => child?.unload());
         if (deps.watchBookFolders) scope.register(deps.watchBookFolders(refresh));

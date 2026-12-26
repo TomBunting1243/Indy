@@ -6,7 +6,7 @@
        .library-live-widget, .library-quick-note-host, .library-review-host, .library-title-wiki-host,
        .library-credits-crew, .library-credits-cast, .library-credits-more, .library-companies,
        .library-connections, .library-ep-rows, .library-season-grid,
-       .library-plays-stats-wrap, .library-marginalia, .library-ab-margins, .library-slotbox-control,
+       .library-plays-stats-wrap, .library-marginalia, .library-ab-highlights, .library-slotbox-control,
        .library-figures > summary, .library-note-chart, .library-more-like,
        .library-note-picker, .library-confirm-sheet, .library-shots-modal, .library-list-candidate,
        .library-game-platform-picker, .library-book-update-picker, .library-tv-episode-picker,
@@ -88,7 +88,7 @@
 }
 
 /* Dashboards use the generated card, never the surrounding note. The Home hub
-   is intentionally separate from wraps, margins and review lists. */
+   is intentionally separate from yearly recaps, Highlights and Reviews. */
 .fp-host:is([data-folio-appearance=apple], [data-folio-appearance=obsidian]) {
   & > .fp-lens-host > .fp-lens,
   & > :is(.library-wrap,.library-reviews) .fp-card {
@@ -215,7 +215,7 @@
 }
 /* The mobile grade uses the same inset focus treatment in both looks. */
 :is(.library-quick-note-host,.library-title-wiki-host,.library-more-like,.library-ep-rows,
-    .library-season-grid,.library-plays-stats-wrap,.library-marginalia,.library-ab-margins,
+    .library-season-grid,.library-plays-stats-wrap,.library-marginalia,.library-ab-highlights,
     .library-live-widget:is(.is-quicknote,.is-title-wiki,.is-more-like,.is-episodes,.is-seasons)
 ):is([data-folio-appearance=apple], [data-folio-appearance=obsidian]) {
   &:is(.library-ep-rows), & :is(.library-ep-rows, .library-ab-list, .library-marginalia-list, .library-plays-stats) {
@@ -242,7 +242,7 @@
   }
   & :is(.library-title-wiki-fetched,.library-season-count,.library-more-like-year,.library-marginalia-meta,.library-ep-meta) { color: var(--lib-quiet); }
   & :is(button,summary,.library-ep-row):is(:focus-visible,.library-keyboard :focus) { outline: 2px solid var(--lib-ring); outline-offset: -2px; }
-  &.library-ab-margins input::placeholder { color: var(--lib-quiet); opacity: 1; }
+  &.library-ab-highlights input::placeholder { color: var(--lib-quiet); opacity: 1; }
   @media (max-width: 430px) {
     .is-mobile & .library-ep-row:not(.is-play) .library-ep-title { grid-column: 2 / 4; }
     & .library-ep-row:not(.is-play) .library-ep-title span:last-child { white-space: normal; overflow-wrap: anywhere; }

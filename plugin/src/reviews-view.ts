@@ -7,6 +7,7 @@ import {beginFolio} from './dashboard-hub';
 import {glyph, hiddenLabel, live} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
 import {openLibraryPage} from './library-pages';
+import {ProductionEdits} from './production-edits';
 import {displayDate, displayGrade} from './display-format';
 import {quickNoteCalloutOf} from './note-callouts';
 import {arrive} from './tv-page-widgets';
@@ -41,7 +42,10 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
     const header = box.createDiv({cls: 'fp-card lhm-section'});
     const head = header.createDiv({cls: 'lhm-head'});
     const count = head.createSpan({cls: 'lhm-count'});
-    head.createEl('button', {cls: 'lhm-clear', text: 'Margins', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Margins', event);});
+    const session = ProductionEdits.sessionGuard(app);
+    head.createEl('button', {cls: 'lhm-clear', text: 'Highlights', attr: {type: 'button'}}).addEventListener('click', event => {
+        void openLibraryPage(app, 'Highlights', event, () => !disposed && session());
+    });
     const controls = header.createDiv({cls: 'lrv-filters'});
     controls.remove();
     const search = new SearchComponent(controls).setPlaceholder('Search your reviews').onChange(value => {filter.query = value; redraw();});

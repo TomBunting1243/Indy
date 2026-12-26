@@ -6,7 +6,7 @@ import {isTrackingPath} from './tracking-fence';
 import {hasTrackingSource, isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
 import {fullDocumentLink} from './article-book-document';
 import {bookSections, companyRows} from './media-section-content';
-import {isLocalBookMargins} from './production-edits';
+import {isLocalBookHighlights} from './production-edits';
 import {readingBookHighlight, readingBookOriginals} from './book-highlight-ranges';
 import type {ArticleBookMount} from './article-book-ui';
 import {readySections, sectionContext, sectionProperties, stampReadingSection, type SectionReadiness} from './ready-section';
@@ -679,8 +679,8 @@ export function pageRhythm(deps: PageRhythmDeps) {
             await drawTv(el, ctx, file, scopedTv, info);
             return;
         }
-        const kind = legacy || isLocalBookMargins(deps.app, file) ? deps.kindOf(file) : '';
-        const localBook = kind === 'book' || (!kind && !!deps.articleBook && isLocalBookMargins(deps.app, file));
+        const kind = legacy || isLocalBookHighlights(deps.app, file) ? deps.kindOf(file) : '';
+        const localBook = kind === 'book' || (!kind && !!deps.articleBook && isLocalBookHighlights(deps.app, file));
         const genres = (list: HTMLElement, nativeTable = false) => (nativeTable ? linkNativeMovieGenres : linkMovieGenreFacts)(list, file, deps.movieGenre,
             () => el.contains(list) && file.path === path && ctx.sourcePath === path && !deps.plainMarkdown?.(file, ctx),
             dispose => {const owner = new MarkdownRenderChild(list); owner.register(dispose); ctx.addChild(owner);});
@@ -750,7 +750,7 @@ export function pageRhythm(deps: PageRhythmDeps) {
             const child = new MarkdownRenderChild(host ?? el);
             child.register(()=>{el.removeClass('library-ab-original');for(const node of original)node.removeClass('library-ab-original');host?.remove();});
             ctx.addChild(child);
-            if(host)await deps.articleBook(host,file,child,'margins',info.text);
+            if(host)await deps.articleBook(host,file,child,'highlights',info.text);
             return;
         }
         if (!legacy) return;

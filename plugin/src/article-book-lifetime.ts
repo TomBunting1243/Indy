@@ -1,13 +1,13 @@
 import {Component, MarkdownRenderChild, type App, type TFile} from 'obsidian';
 import {highlightsIn, type SlotboxIndex} from './slotbox-note';
-import {isLocalBookMargins} from './production-edits';
+import {isLocalBookHighlights} from './production-edits';
 import {isScopedBookNote} from './book-folder-scope';
 import {isTrackingFrontmatter} from './tracking-write-retired';
 import {bindOwnedRoot} from './mobile-sheet';
 import type {ArticleBookMount, ArticleBookUiDeps, mountArticleBookUi} from './article-book-ui';
 
-export function isBookMarginSource(app: App, file: TFile): boolean {
-    if (!isLocalBookMargins(app, file)) return false;
+export function isBookHighlightSource(app: App, file: TFile): boolean {
+    if (!isLocalBookHighlights(app, file)) return false;
     const fm = app.metadataCache.getFileCache(file)?.frontmatter;
     return !!fm && !fm.jack_preview_of && !isTrackingFrontmatter(fm) && isScopedBookNote(fm)
         && Object.keys(fm).filter(key => key.toLowerCase() === 'type').every(key =>
@@ -40,7 +40,7 @@ export interface LoadedArticleBookDeps {
 /** Bind source and original supplied highlights to one view revision, without a reader. */
 export async function mountLoadedArticleBook(root: HTMLElement, file: TFile, scope: Component, part: Parameters<ArticleBookMount>[3], deps: LoadedArticleBookDeps): Promise<void> {
     const path = file.path;
-    if (!deps.active() || !isBookMarginSource(deps.app, file)) return;
+    if (!deps.active() || !isBookHighlightSource(deps.app, file)) return;
     let alive = true, hydrating = false, record: ReturnType<ArticleBookUiDeps['source']>;
     let readingText: string | undefined;
     scope.register(() => {alive = false;});
@@ -64,7 +64,7 @@ export async function mountLoadedArticleBook(root: HTMLElement, file: TFile, sco
     const initial = source();
     if (!initial) return;
     const chunk = await deps.load();
-    if (!valid() || !isBookMarginSource(deps.app, file) || deps.source() !== initial?.text) return;
+    if (!valid() || !isBookHighlightSource(deps.app, file) || deps.source() !== initial?.text) return;
     // A cache gap during a redraw must not revoke a draft already owned by
     // this pane. Mounting and writing still require positive Book eligibility.
     const readingOwner = () => {
@@ -72,14 +72,14 @@ export async function mountLoadedArticleBook(root: HTMLElement, file: TFile, sco
         const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter;
         return !fm?.jack_preview_of && [fm?.Type, fm?.type].every(value => value === undefined || (typeof value === 'string' && value.trim().toLowerCase() === 'book'));
     };
-    const currentBook = () => alive && readingOwner() && isLocalBookMargins(deps.app, file);
+    const currentBook = () => alive && readingOwner() && isLocalBookHighlights(deps.app, file);
     if (typeof part === 'object' && (!currentBook() || part.text !== initial.text)) return;
     const refresh = chunk.mountArticleBookUi(root, file, scope, part, {
         app: deps.app, slotbox: deps.slotbox, source,
         // The child can retire before blur. Only the original Reading pane may keep an unsaved draft.
         readingOwner: part !== 'stats' && scope instanceof MarkdownRenderChild ? readingOwner : undefined
     });
-    if (part !== 'stats' && root.hasClass('library-ab-margins') && currentBook()) {
+    if (part !== 'stats' && root.hasClass('library-ab-highlights') && currentBook()) {
         const release = bindOwnedRoot(deps.app, root);
         if (release) scope.register(release);
         // Reading can keep the Highlights heading while replacing the paragraphs below it.
@@ -87,7 +87,7 @@ export async function mountLoadedArticleBook(root: HTMLElement, file: TFile, sco
         // exact paragraph revision, never retarget them to another line on refresh.
         // Live Preview owns its editor buffer.
         const cache = deps.app.metadataCache;
-        if (part === 'margins' && scope instanceof MarkdownRenderChild && typeof cache.on === 'function') {
+        if (part === 'highlights' && scope instanceof MarkdownRenderChild && typeof cache.on === 'function') {
             readingText = initial.text;
             const ref = cache.on('changed', (changed, text) => {
                 if (changed !== file || typeof text !== 'string' || !currentBook()) return;

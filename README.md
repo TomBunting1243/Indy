@@ -21,7 +21,7 @@ The interactive sections are written in TypeScript. You can [arrange them visual
 - **[Build your collection.](docs/import/add.md)** Search by title, paste a catalog link or match a list of titles. If you want to import your current collection, review changes before refreshing existing notes.
 - **[Track what you watch, read and play.](docs/library/history.md)** Keep your history organized with separate dates, grades and notes for rewatches, rereads and playthroughs. Record individual TV episodes and reading/gaming sessions.
 - **[Search your collection.](docs/search/search.md)** Select a director, year or score on a note to search your library. Export a supported search to an Obsidian Base to see new matches later, or copy the current results into a new playlist you can reorder.
-- **[Write in your notes.](docs/library/writing.md)** Whether you are updating a quick note, writing a review, taking notes on your book, or annotating the margins of an interactive widget, your text is the focus. Search reviews across collections and turn an annotated book passage into a separate note.
+- **[Write in your notes.](docs/library/writing.md)** Add a quick note, write a review or annotate a book passage. Search reviews across collections and use Highlights to turn a passage and your comments into a separate note.
 - **[Build your own layouts.](docs/customize/templates.md)** Set a default for each kind of note. Preview the changes on selected older notes and skip conflicts. Routine updates preserve your writing and hand-arranged sections.
 
 ![A movie note with artwork, watch history, grade and controls for logging a rewatch.](docs/images/movies-header.png)
@@ -96,8 +96,8 @@ The interactive sections are written in TypeScript. You can [arrange them visual
   - **[Reviews](docs/library/writing.md)**
     - Search review text across all four collections and combine media, grade and year filters.
     - Include quick notes and TV episode reviews, or browse full reviews alone.
-    - Expand a review, open its original note or follow the link to Margins.
-  - **[Margins](docs/library/writing.md#margins)**
+    - Expand a review, open its original note or follow the link to Highlights.
+  - **[Highlights](docs/library/writing.md#highlights)**
     - Search your annotations on book highlights by text, year or topic.
     - Show only questions or open the source book.
     - Turn an annotation and its highlight into a separate Markdown note, or reopen the linked note.

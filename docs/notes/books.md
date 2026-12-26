@@ -94,7 +94,7 @@ Run **Library: Add book highlight** from the open book. Check the title and path
 
 ![Add highlight for Character Limit with a sample passage and an optional note](../images/books-add-highlight.png)
 
-Enter the quotation in **Passage** and an optional single line of commentary in **Note**. **Save highlight** inserts a blockquote at the top of **Highlights**, creating the section if necessary. Use plain text for the passage. Duplicate passages, callouts, ambiguous headings and embedded comment markers can prevent saving. Library saves the passage and annotation in the book note. Open [Margins](../library/writing.md#margins) to find annotated passages across your books.
+Enter the quotation in **Passage** and an optional single line of commentary in **Note**. **Save highlight** inserts a blockquote at the top of **Highlights**, creating the section if necessary. Use plain text for the passage. Duplicate passages, callouts, ambiguous headings and embedded comment markers can prevent saving. Library saves the passage and annotation in the book note. Open the [Highlights page](../library/writing.md#highlights) to find annotated passages across your books.
 
 ```markdown
 ## Highlights
@@ -104,13 +104,13 @@ Enter the quotation in **Passage** and an optional single line of commentary in 
 **Note: Check the timetable.**
 ```
 
-![Highlights with All selected, search, a margin note and Make a note](../images/books-margins.png)
+![Highlights with All selected, search, a highlight note and Make a note](../images/books-highlights.png)
 
 | Control | Effect |
 | --- | --- |
 | **Notes** and **All** | In the grouped view, **Notes** shows annotations with their passages. **All** includes unannotated passages. The view starts on **Notes** when annotations exist. |
 | **Search highlights and notes** | Matches every search word across the passage and its notes, ignoring case. **See all** expands more than six results. **Show less** returns to six. |
-| **+ Note** or an editable margin note | Adds commentary to an unannotated passage or edits the existing annotation. Moving focus away saves. Escape cancels. If a save fails, **Copy** retains the draft on the clipboard and **Discard** dismisses it. |
+| **+ Note** or an editable highlight note | Adds commentary to an unannotated passage or edits the existing annotation. Moving focus away saves. Escape cancels. If a save fails, **Copy** retains the draft on the clipboard and **Discard** dismisses it. |
 | **Make a note** or **Open note** | Creates a separate note for the passage or opens the linked note already found in the selected folder. |
 
 When shown, **Highlights** counts passages, **Notes** counts annotations and **Words kept** counts words in the passages. **Per 100 pages** uses the book’s page count. **Published to read** measures days from `Date Published` to `Date Last Read`. Highlight rank compares books with highlights.

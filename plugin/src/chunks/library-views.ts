@@ -12,4 +12,4 @@ export {mountListened} from '../plays-widgets';
 
 export {renderYearWrap} from '../year-wrap-view';
 
-export {mountArticleBookUi, getMarginsIndex, disposeMarginsIndex} from '../article-book-ui';
+export {mountArticleBookUi, getHighlightsIndex, disposeHighlightsIndex} from '../article-book-ui';
