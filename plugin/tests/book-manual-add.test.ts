@@ -1,4 +1,5 @@
 import {createProviders, MemoryProviderCache} from '../src/providers';
+import * as feedback from '../src/save-feedback';
 import {bindTestProviders} from './add-provider-fixture';
 import {afterEach, expect, it, vi} from 'vitest';
 import * as obsidian from 'obsidian';
@@ -30,6 +31,7 @@ afterEach(() => {
 });
 
 function fixture(googleEnabled = false) {
+    vi.spyOn(feedback, 'pulseSavedReceipt').mockImplementation(() => {});
     installObsidianDom();
     const descriptor = Object.getOwnPropertyDescriptor(DocumentFragment.prototype, 'createDiv');
     Object.defineProperty(DocumentFragment.prototype, 'createDiv', {value: HTMLElement.prototype.createDiv, configurable: true});
@@ -198,6 +200,12 @@ async function addOnlySelected(f: ReturnType<typeof fixture>, title: string, yea
     expect(f.writes).toEqual([{operation: 'create', path, content: f.texts.get(path)}]);
     const {fm} = splitMediaFrontmatter(f.writes[0].content!);
     expect(fm).toMatchObject({Title: title, Status: 'Queue'});
+    const counter = document.querySelector<HTMLButtonElement>('.jp-summary .jp-link');
+    expect(counter?.textContent).toBe('1 added');
+    expect(feedback.pulseSavedReceipt).toHaveBeenCalledExactlyOnceWith(counter, 'add');
+    window.dispatchEvent(new Event('resize')); // Ordinary footer refresh must not restart the pulse.
+    expect(document.querySelector('.jp-summary .jp-link')).toBe(counter);
+    expect(feedback.pulseSavedReceipt).toHaveBeenCalledTimes(1);
     expect(f.writes[0].content).not.toContain('wrong-volume');
     return fm;
 }

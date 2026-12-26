@@ -69,6 +69,9 @@ export async function openPlaylistAdd(owner: AddOwner, active: () => boolean, me
 }
 
 const changeFailed = () => new Notice("Couldn't change that · try again");
+function confirmAdded(doc: Document, label: string, undo: () => Promise<void>): void {
+    undoToast(label, undo)?.pulseSaved?.('add', doc);
+}
 const showUnconfirmed = (error: PlaylistWriteUnconfirmed) => undoToast(error.message);
 
 export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageDeps,
@@ -118,7 +121,7 @@ export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageD
             if (file.path !== offer.path || !list.current()) {changeFailed(); return;}
             void reviewTvMembership(app, playlist, file, read, deps.active, offer.text, before)
                 .then(review => review.apply('add')).then(result => {
-                    if (result && deps.active()) undoToast(result.label, quietAfterUnload(deps, result.undo));
+                    if (result && deps.active()) confirmAdded(picker.modalEl.ownerDocument, result.label, quietAfterUnload(deps, result.undo));
                 }).catch(error => {
                     if (!deps.active()) return;
                     if (error instanceof PlaylistWriteUnconfirmed) showUnconfirmed(error);
@@ -214,7 +217,7 @@ export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageD
         if (!titlePath || !isSameFile(app, file, titlePath)) {changeFailed(); return;}
         const offer = movieOffers.get(file);
         const selected = movies && offer ? {...deps, movie: {review: movies, offer}} : joining;
-        void appendPlaylistTitle(file, playlist, selected, path, titlePath, scope, reviewed.get(file), games).catch(error => {
+        void appendPlaylistTitle(file, playlist, selected, path, titlePath, scope, reviewed.get(file), games, picker.modalEl.ownerDocument).catch(error => {
             if (!deps.active()) return;
             if (error instanceof PlaylistWriteUnconfirmed) showUnconfirmed(error);
             else changeFailed();
@@ -241,7 +244,7 @@ export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageD
                     if (!offer) throw new Error(NOTE_CHANGED);
                     const joined = await joinPlaylist(file, playlist, {...deps, movie: {review: movies, offer}}, path, offer.path, undefined, text);
                     if (!joined) throw new Error(NOTE_CHANGED);
-                    if (deps.active()) undoToast(`${titleOf(app, file)} added to Library and to ${title}`, quietAfterUnload(deps, joined.undo));
+                    if (deps.active()) confirmAdded(picker.modalEl.ownerDocument, `${titleOf(app, file)} added to Library and to ${title}`, quietAfterUnload(deps, joined.undo));
                 })} : {}),
             ...(games ? {gameScope: games.scope} : {}),
             ...(gameWork ? {active: scopeActive, verifyGamePlaylist: async () => {checkDrafts(); await gameWork.verify(); checkDrafts();}} : {}),
@@ -252,7 +255,7 @@ export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageD
             added: async (file, created) => {
             if (movies || added || !deps.active()) return; added = true;
             if (pick.source === 'googlebooks' && (!created || created.file !== file || created.path !== file.path || typeof created.text !== 'string')) throw new Error(NOTE_CHANGED);
-            await addNewPlaylistTitle(file, playlist, joining, path, title, scope, games, created);
+            await addNewPlaylistTitle(file, playlist, joining, path, title, scope, games, created, picker.modalEl.ownerDocument);
             }});
         };
         void openRemote().catch(() => {if (deps.active()) addSheetUnavailable();});
@@ -934,9 +937,9 @@ async function joinLocked(file: TFile, playlist: TFile, deps: JoinDeps, playlist
     };
     return {label, undo};
 }
-export async function appendPlaylistTitle(file: TFile, playlist: TFile, deps: JoinDeps, playlistPath = playlist.path, titlePath = file.path, bookScope?: BookFolderScope, reviewed?: string, game?: GamePlaylistReview): Promise<void> {
+export async function appendPlaylistTitle(file: TFile, playlist: TFile, deps: JoinDeps, playlistPath = playlist.path, titlePath = file.path, bookScope?: BookFolderScope, reviewed?: string, game?: GamePlaylistReview, doc = deps.app.workspace.containerEl.ownerDocument): Promise<void> {
     const joined = await joinPlaylist(file, playlist, deps, playlistPath, titlePath, bookScope, reviewed, game);
-    if (joined && deps.active()) undoToast(joined.label, quietAfterUnload(deps, joined.undo));
+    if (joined && deps.active()) confirmAdded(doc, joined.label, quietAfterUnload(deps, joined.undo));
 }
 /** The writer confirms the file before the metadata cache catches up. */
 function waitForFrontmatter(app: App, file: TFile, deps: PlaylistPageDeps): Promise<boolean> {
@@ -960,7 +963,7 @@ function waitForFrontmatter(app: App, file: TFile, deps: PlaylistPageDeps): Prom
         if (ready()) finish(true);
     });
 }
-export async function addNewPlaylistTitle(file: TFile, playlist: TFile, deps: PlaylistPageDeps, playlistPath = playlist.path, playlistTitle?: string, bookScope?: BookFolderScope, game?: GamePlaylistReview, created?: PlaylistGameCreation): Promise<void> {
+export async function addNewPlaylistTitle(file: TFile, playlist: TFile, deps: PlaylistPageDeps, playlistPath = playlist.path, playlistTitle?: string, bookScope?: BookFolderScope, game?: GamePlaylistReview, created?: PlaylistGameCreation, doc = deps.app.workspace.containerEl.ownerDocument): Promise<void> {
     if (!deps.active() || isPlaylistTrackingPath(file.path) || isPlaylistTrackingPath(playlist.path)) return;
     const {app} = deps, titlePath = file.path;
     playlistTitle ??= titleOf(app, playlist);
@@ -974,7 +977,7 @@ export async function addNewPlaylistTitle(file: TFile, playlist: TFile, deps: Pl
         if (!ready || !isSameFile(app, file, titlePath)) throw new Error(NOTE_CHANGED);
         title = titleOf(app, file);
         const joined = await joinPlaylist(file, playlist, deps, playlistPath, titlePath, bookScope, created?.text, game);
-        if (joined && deps.active()) undoToast(`${title} added to Library and to ${playlistTitle}`, quietAfterUnload(deps, joined.undo));
+        if (joined && deps.active()) confirmAdded(doc, `${title} added to Library and to ${playlistTitle}`, quietAfterUnload(deps, joined.undo));
     } catch (error) {
         if (!deps.active()) return;
         if (error instanceof PlaylistWriteUnconfirmed) showUnconfirmed(error);
