@@ -10,6 +10,8 @@ New catalog notes link to online artwork when available; Library does not automa
 
 ## Change poster and Change banner
 
+For a book linked to Google Books, **Change poster…** and Checkup’s **Find poster** don’t download a cover or search Open Library for a substitute. The note keeps its existing artwork. Conflicting book sources must be corrected in Properties before choosing a cover.
+
 Open **More** on the title or right-click or long-press the image. If a movie or show has no banner, the poster menu also offers **Change banner…**.
 
 | Title | Available images | Source |

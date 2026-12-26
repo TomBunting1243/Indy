@@ -8,7 +8,7 @@ import {preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatt
 import {undoNotice, type ProductionEdits, type ProductionPatch} from './production-edits';
 import {stringValue} from './lens';
 import {AttachmentBatch, AttachmentChanged, captureAttachmentNote, type AttachmentNote} from './attachment-ownership';
-import {captureArtLookup, type ArtLookup} from './art-sources';
+import {BookArtUnavailable, captureArtLookup, checkBookArtwork, type ArtLookup} from './art-sources';
 import type {MediaFolderRevision} from './media-folders';
 
 export interface ArtSources {
@@ -87,6 +87,8 @@ async function writeCurrentPoster(note: AttachmentNote, lookup: ArtLookup, expec
 }
 
 async function writeArt(note: AttachmentNote, role: ArtRole, option: ArtOption, sources: ArtSources, edits: ProductionEdits, options: SaveArtOptions, lookup?: ArtLookup, currentPoster = false) {
+    // Direct saves must respect the same ownership boundary as the picker and Checkup.
+    if (lookup?.kind === 'book' || !lookup) checkBookArtwork(note.fm);
     const {file, before} = note, directory = artFolder(file), batch = new AttachmentBatch(lookup ? {...note, check: lookup.check} : note, directory, currentPoster);
     try {
         await batch.beforeWrite();
@@ -185,6 +187,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         if (this.closed || generation !== this.generation) return;
                         this.lookup ??= captureArtLookup(this.note, kind, sources.readMediaFolders, () => !this.closed);
                         this.lookup.check();
+                        if (kind === 'book') checkBookArtwork(this.note.fm);
                         if (role === 'poster' && !prepared) {
                             await this.lookup.verify();
                             if (this.closed || generation !== this.generation) return;
@@ -252,6 +255,10 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         const error = await checkedFailure(cause, this.lookup);
                         if (this.closed || generation !== this.generation) return;
                         body.empty(); primary.hidden = true;
+                        if (error instanceof BookArtUnavailable) {
+                            body.createDiv({cls: 'library-shots-empty', text: error.message});
+                            return;
+                        }
                         if (!this.note || error instanceof AttachmentChanged) {
                             this.uncertain = true;
                             sync();
