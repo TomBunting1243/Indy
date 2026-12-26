@@ -195,14 +195,14 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             const rows = index.rows(def.key);
             return def.key === 'book' ? bookAttention({app, rows, cover, sorted, readBookFolders: deps.readBookFolders, active: () => deps.active?.() !== false, track: work => deps.track?.(work)}) : def.key === 'movie' ? seenAttention({app, rows, cover, sorted,quickDeps:deps.quickSheetDeps, openTheater:deps.openSeenTheater, active: () => deps.active?.() !== false, track: work => deps.track?.(work)}) : [];
         };
-        const waitingAttention = (rows: MediaRow[]) => {
-            const waiting = hubSplit(def, rows, Date.now(), heldUntil).waiting;
+        const waitingAttention = (waiting: MediaRow[]) => {
             return waiting.length && openWaiting ? [{text: waitingLabel(waiting.length), open: () => openWaiting(waiting.map(row => ({row, medium: def.key})))}] : [];
         };
         const draw = () => {
             const indexed = index.rows(def.key);
             const rows = def.key === 'tv' ? withTvProgress(app, indexed, deps.readBookFolders, canOpen) : indexed;
-            return renderHub(root, file, def, {app, active: () => !unloaded && deps.active?.() !== false, openCreatedPlaylist: deps.openCreatedPlaylist, openListAdd: options => deps.openListAdd?.(options), openLens: deps.openLens ? (query, sort) => deps.openLens!(query, file, sort) : undefined, rows, heldUntil, attention: attention ? [...waitingAttention(rows), ...catchUpAttention()] : undefined, cover, coverFile: createCoverFiles(app, api), thumbnails: deps.thumbnails, isPreview: f => api.pages.isPreview(f), runCommand: (id, options) => api.commands.run(id, options), quickSheet: deps.quickSheet,
+            const groups = attention ? hubSplit(def, rows, Date.now(), heldUntil) : undefined;
+            return renderHub(root, file, def, {app, tvGroups: def.key === 'tv' ? groups : undefined, active: () => !unloaded && deps.active?.() !== false, openCreatedPlaylist: deps.openCreatedPlaylist, openListAdd: options => deps.openListAdd?.(options), openLens: deps.openLens ? (query, sort) => deps.openLens!(query, file, sort) : undefined, rows, heldUntil, attention: groups ? [...waitingAttention(groups.waiting), ...catchUpAttention()] : undefined, cover, coverFile: createCoverFiles(app, api), thumbnails: deps.thumbnails, isPreview: f => api.pages.isPreview(f), runCommand: (id, options) => api.commands.run(id, options), quickSheet: deps.quickSheet,
             capturePlaylist: () => deps.readBookFolders && args.medium === def.key
                 ? capturePlaylistDestination(app, def.key, deps.readBookFolders) : undefined,
             captureLifecycle: () => deps.readBookFolders && args.medium === def.key

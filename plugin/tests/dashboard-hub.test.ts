@@ -124,6 +124,42 @@ describe('hub counts agree with the in-motion shelf', () => {
     const count = (button: HTMLElement) => button.querySelector('.fp-hub-count')?.textContent;
     afterEach(() => {vi.restoreAllMocks();});
 
+    it('reads each Watching hold once per combined TV draw and refreshes after expiry', async () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(today);
+        const {app, addFile} = createMockApp();
+        const file = addFile(MEDIA.tv.hubNote, '# TV') as unknown as TFile;
+        const rows = [row('held', 'Watching', '2026-09-01'), row('old', 'Watching', '2026-09-01'), row('next', 'Queue')];
+        const keys = vi.fn((path: string) => new Set(path === rows[0].file.path ? ['keep-until:2026-11-10'] : []));
+        let redraw!: () => void;
+        const deps = {
+            app, stalled: {}, sorted: {keys, subscribe: (fn: () => void) => {redraw = fn; return () => {};}},
+            api: {pages: {isPreview: () => false, sourceOf: (f: TFile) => f, kindOf: () => 'tv'}, props: {frontmatter: () => ({})}, images: {display: () => ''}},
+            index: {ready: Promise.resolve(), rows: () => rows, on: () => () => {}},
+        } as unknown as DashboardDeps;
+        const root = document.body.createDiv(), scope = new Component();
+        scope.load();
+        try {
+            await mountDashboardView(root, file, 'media-hub', {medium: 'tv'}, scope as never, deps);
+            expect(count(segment(root, 'Watching'))).toBe('1');
+            expect(root.textContent).toContain('1 waiting on you');
+            expect(root.querySelector('.fp-flow-item')?.getAttribute('href')).toBe(rows[0].file.path);
+            expect(keys).toHaveBeenCalledTimes(2);
+            keys.mockClear();
+            clock.mockReturnValue(new Date(2026, 10, 11, 12).getTime());
+            redraw();
+            expect(count(segment(root, 'Watching'))).toBe('0');
+            expect(root.textContent).toContain('2 waiting on you');
+            expect(root.querySelector('.fp-flow-item')?.getAttribute('href')).toBe(rows[2].file.path);
+            expect(keys).toHaveBeenCalledTimes(2);
+            keys.mockClear();
+            Object.assign(rows[1], {episodeActivity: {latest: '2026-11-11', count: 1}});
+            redraw();
+            expect(count(segment(root, 'Watching'))).toBe('1');
+            expect(root.querySelector('.fp-flow-item')?.getAttribute('href')).toBe(rows[1].file.path);
+            expect(keys).toHaveBeenCalledTimes(2);
+        } finally {scope.unload();}
+    });
+
     it('repairs a missed mount before Shift-click and stays subscribed through Done', () => {
         vi.spyOn(window, 'requestAnimationFrame').mockImplementation(fn => {fn(0); return 1;});
         const root = draw('movie', [row('one', 'Queue'), row('two', 'Queue')]);
