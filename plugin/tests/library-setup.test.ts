@@ -273,7 +273,7 @@ it.each(['new', 'existing'] as const)('offers an opt-in for %s collections witho
     expect(createStandardFolders).not.toHaveBeenCalled();
 });
 
-it('saves the poster choice for Books-only setup without visiting the key screen', async () => {
+it('saves the poster choice before offering the optional Google Books key', async () => {
     const f = await quickSetup();
     click('Deselect all');
     boxes()[2].click();
@@ -282,7 +282,9 @@ it('saves the poster choice for Books-only setup without visiting the key screen
     click('Set up 1 collection');
     await vi.waitFor(() => expect(f.pref.save).toHaveBeenCalledExactlyOnceWith({downloadNewPosters:true}));
     expect(createStandardFolders).toHaveBeenCalledOnce();
-    expect(openSetupMetadata).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(openSetupMetadata).toHaveBeenCalledOnce());
+    expect(vi.mocked(openSetupMetadata).mock.calls[0][5]).toEqual(['book']);
+    expect(f.pref.save.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(openSetupMetadata).mock.invocationCallOrder[0]);
 });
 
 it('saves only the poster choice after an existing folder selection is confirmed', async () => {
@@ -342,7 +344,7 @@ it.each([true, false])('offers the optional Google key, then skips pages for Mar
     metadata[4]('pages');
     await vi.waitFor(() => expect(find('Add book')).toBeDefined());
     expect(f.pref.save).toHaveBeenCalledWith({markdownOnlyNewNotes: true});
-    expect(openSetupMetadata).not.toHaveBeenCalled();
+    expect(openSetupMetadata).toHaveBeenCalledOnce();
     expect(previewSetupPages).not.toHaveBeenCalled();
     if (!same) f.setting.activeTab = {containerEl: document.body.createDiv()};
     click('Add book');

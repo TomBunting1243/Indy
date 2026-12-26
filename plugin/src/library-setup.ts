@@ -82,7 +82,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         signal, onClick: () => pick('start', start)});
     const existing = row(paths, {title: 'Use existing notes', meta: 'Preview titles before saving', leading: {kind: 'icon', icon: 'files'},
         signal, onClick: () => pick('existing', existing)});
-    const services = row(paths, {title: 'Metadata services', meta: 'Link API keys for Movies, TV and Games', leading: {kind: 'icon', icon: 'key-round'},
+    const services = row(paths, {title: 'Metadata services', meta: 'Link API keys for Movies, TV, Books and Games', leading: {kind: 'icon', icon: 'key-round'},
         signal, onClick: () => showMetadata(services)});
     const pageTitle = 'Home and collection pages';
     const direct = row(paths, {title: pageTitle, meta: 'Create or open optional pages', leading: {kind: 'icon', icon: 'library'},
