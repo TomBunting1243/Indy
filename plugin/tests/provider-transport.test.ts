@@ -256,6 +256,23 @@ describe('metadata dispatch pacing', () => {
         }
     });
 
+    it('keeps Google and Open Library cooldowns independent when discovery falls back', async () => {
+        let now = 0;
+        const google: ProviderRequest = {provider:'googleBooks', identity:'discovery', cache:false,
+            url:'https://www.googleapis.com/books/v1/volumes?q=discovery'};
+        const request = vi.fn()
+            .mockResolvedValueOnce(response({},429,{'Retry-After':'120'}))
+            .mockResolvedValueOnce(response({},429,{'Retry-After':'30'}))
+            .mockResolvedValue(response({ok:true}));
+        const transport = setup({now:() => now, sleep:async ms => {now += ms;}, request});
+        await expect(transport.request(google)).rejects.toMatchObject({code:'rate-limit',retryAfterMs:120000});
+        await expect(transport.attempt(book('fallback'))).resolves.toEqual({kind:'rate-limit',retryAfterMs:30000});
+        now = 30000;
+        await expect(transport.request(book('ready'))).resolves.toEqual({ok:true});
+        await expect(transport.request(google)).rejects.toMatchObject({code:'rate-limit',retryAfterMs:90000});
+        expect(request).toHaveBeenCalledTimes(3);
+    });
+
     it('paces four list lanes and coalesced retries, while cached reads bypass the queue', async () => {
         let now = 0;
         const starts: number[] = [];
