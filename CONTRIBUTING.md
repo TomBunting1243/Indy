@@ -26,6 +26,8 @@ For local UI development, `npm run dev` watches the JavaScript and TypeScript de
 - `plugin/tests/` covers note preservation, conflicts, Undo, media tracking and interface behavior. `tools/` checks the source and three release files.
 - `docs/` contains the public Markdown guide, screenshots and sample vault.
 
+To run one Vitest file from `plugin/`, use `npm run raw:test -- tests/editor-suggest.test.ts`. Check that the named file ran and at least one test executed. For the full check, `npm test` runs Vitest, the interface kit tests and the release compatibility tests in sequence. A file argument on that command goes to the last step.
+
 When changing a writer, include a test that verifies both the intended edit and the text that must remain unchanged. Include a competing edit and show that a refused operation leaves the newer writing alone. For visual changes, include the affected control in both appearance settings and describe the window size and input used.
 
 ## Preview and publish the manual
