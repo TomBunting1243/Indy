@@ -182,6 +182,16 @@ export function studioLabel(name: string): string {
     for (let i = 0; i < 2; i++) {const next = label.replace(/,?\s+(?:pictures|productions?|films?|entertainment|studios?|company|ltd\.?|inc\.?|llc)$/iu, ''); if (next.length < 2 || next === label) break; label = next;}
     return label;
 }
+/** Membership depends on the written key. Only a displayed link needs a destination. */
+function parseCompany(raw: unknown): {key: string; target: string; name: string} | null {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    const m = /^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/u.exec(text);
+    if (!m) return text && !text.includes('[[') ? {key: text.toLowerCase(), target: text, name: text} : null;
+    const target = m[1].trim().replace(/\.md$/u, '');
+    const name = (m[2] ?? target.split('/').pop() ?? '').trim();
+    return {key: (target.split('/').pop() ?? target).toLowerCase(), target, name};
+}
+
 /** Companies across the Library: a company (its link target, or its plain name, lower-cased) → the titles that list it. */
 export class CompanyIndex {
     private maps = new Map<CompanyMedium, Map<string, TFile[]>>();
@@ -189,12 +199,10 @@ export class CompanyIndex {
     invalidate(): void {this.maps.clear();}
     /** A company entry: its key (the link target or the name, so companies without a note still match), its note if any, its name. */
     targetOf(raw: unknown, from: string): {key: string; path: string; name: string} | null {
-        const text = typeof raw === 'string' ? raw.trim() : '';
-        const m = /^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/u.exec(text);
-        if (!m) return text && !text.includes('[[') ? {key: text.toLowerCase(), path: this.app.metadataCache.getFirstLinkpathDest(text, from)?.path ?? '', name: text} : null;
-        const target = m[1].trim().replace(/\.md$/u, ''), dest = this.app.metadataCache.getFirstLinkpathDest(target, from);
-        const name = (m[2] ?? target.split('/').pop() ?? '').trim();
-        return {key: (target.split('/').pop() ?? target).toLowerCase(), path: dest?.path ?? '', name};
+        const entry = parseCompany(raw);
+        if (!entry) return null;
+        const {key, target, name} = entry;
+        return {key, path: this.app.metadataCache.getFirstLinkpathDest(target, from)?.path ?? '', name};
     }
     titlesOf(companyKey: string, medium: CompanyMedium = 'game'): TFile[] {
         let map = this.maps.get(medium);
@@ -206,10 +214,12 @@ export class CompanyIndex {
                 if (!fm || String(fm.Type ?? '').toLowerCase() !== medium) continue;
                 const seen = new Set<string>();
                 for (const [field] of COMPANY_FIELDS[medium]) for (const raw of companyEntries(fm[field])) {
-                    const t = this.targetOf(raw, file.path);
+                    const t = parseCompany(raw);
                     if (!t?.key || seen.has(t.key)) continue;
                     seen.add(t.key);
-                    map.set(t.key, [...(map.get(t.key) ?? []), file]);
+                    const titles = map.get(t.key);
+                    if (titles) titles.push(file);
+                    else map.set(t.key, [file]);
                 }
             }
             this.maps.set(medium, map);
