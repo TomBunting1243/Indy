@@ -12,10 +12,13 @@
  * Library owns one instance for its lifetime, shared by its Add sheets.
  */
 const { existingTitle } = require("./playlist-session");
+const { bookPressureMessage } = require("../../src/providers/book-pressure.ts");
 const CACHE_KEY = "jack.media.cache.v1";
 const CACHE_LIMIT = 160;
 
 function searchProblem(provider, error) {
+    const pressure = provider === "Open Library" && bookPressureMessage(error);
+    if (pressure) return pressure;
     if (error?.message === "Library: selected TV folder settings changed") return "The TV folder changed. Reopen Add TV.";
     if (error?.code === "credentials") {
         if (provider === "TMDB") return "Check your TMDB key in Library settings.";
@@ -28,6 +31,8 @@ function searchProblem(provider, error) {
 // Preserve the app's specific folder, identity and recovery instructions. An
 // arbitrary transport or filesystem exception is not a message for the picker.
 function addProblem(error, fallback) {
+    const pressure = bookPressureMessage(error);
+    if (pressure) return pressure;
     const text = typeof error === "string" ? error : error?.message;
     if (typeof text !== "string" || /https?:\/\/|[\r\n]|(?:token|secret|api[_-]?key)=/iu.test(text)) return fallback;
     if (text === existingTitle) return text;
@@ -40,7 +45,7 @@ function addProblem(error, fallback) {
     if (text.startsWith("Movie Add: notes retained or restoration unverified · ")) {
         return `Some changes may remain. Check ${text.slice(text.indexOf(" · ") + 3)} before continuing.`;
     }
-    if (/^Library: (?:tmdb|igdb|openLibrary) (?:credentials|network|http|payload|rate-limit|input|disposed)\b/u.test(text)) return fallback;
+    if (/^Library: (?:tmdb|igdb|openLibrary) (?:credentials|network|http|payload|rate-limit|busy|input|disposed)\b/u.test(text)) return fallback;
     if (/^(?:Library: |Library couldn’t verify |Movie Add: |Book Add: |Game Add: |TV Add: |The theater changed\.|The selected book moved|Choose a title that can be used|Use TMDB to finish|Movie (?:release changed|details changed|provider identity)|Media frontmatter unavailable|TMDB didn't return|IGDB didn't return|Nothing was written\.)/u.test(text)) return text;
     return fallback;
 }
@@ -49,8 +54,9 @@ function addProblem(error, fallback) {
 /** @template Saved
  * @param {Saved} saved The plugin injects the same saved-search store used by dashboard views.
  * @param {(root: HTMLElement) => (() => void) | undefined} [bindAppearance]
+ * @param {(target: HTMLElement, kind: "add" | "log") => void} [pulseSavedReceipt]
  */
-function createServices(app, obsidian, saved, bindAppearance) {
+function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt) {
     const { Notice } = obsidian;
 
     /* ------------------------------------------------------------ cache */
@@ -162,10 +168,10 @@ function createServices(app, obsidian, saved, bindAppearance) {
     const bindTvCompletion = root => bindAddChild(root, "library-add-tv-completion");
 
     const inline = new Set();
-    const toast = (message, actions = [], duration = 7000, sheet) => {
+    const toast = (message, actions = [], duration = 7000, sheet, onMessageMounted) => {
         const fragment = document.createDocumentFragment();
         const wrap = fragment.createDiv({ cls: sheet && !duration && !actions.length ? "jp-progress" : "jp-toast" });
-        wrap.createSpan({ text: message });
+        const messageEl = wrap.createSpan({ text: message });
         let notice = null, release, remove, timer, used = false;
         const hide = () => {
             if (used) return;
@@ -205,6 +211,7 @@ function createServices(app, obsidian, saved, bindAppearance) {
         }
         notice = new Notice(fragment, duration);
         release = bindAddChild(wrap, "library-add-toast", notice);
+        if (onMessageMounted && messageEl.isConnected) onMessageMounted(messageEl);
         return notice;
     };
 
@@ -241,7 +248,7 @@ function createServices(app, obsidian, saved, bindAppearance) {
         running = job;
         notify();
         const sheet = job.addedTo || job.feedbackTo;
-        const report = (message, actions, duration) => toast(message, actions, duration, sheet);
+        const report = (message, actions, duration, onMessageMounted) => toast(message, actions, duration, sheet, onMessageMounted);
         const progress = job.quiet ? null : sheet?.receiptArea?.()?.isConnected
             ? report(`${job.label}…`, [], 0) : new Notice(`${job.label}…`, 0);
         let result = { files: [], failures: [] };
@@ -280,6 +287,7 @@ function createServices(app, obsidian, saved, bindAppearance) {
         const undo = async () => {
             if (disposed || undoClaimed) return;
             undoClaimed = true;
+            if (job.feedbackGroup) job.feedbackGroup.interrupted = true;
             try {
                 await result.undo();
             } catch (error) {
@@ -324,7 +332,37 @@ function createServices(app, obsidian, saved, bindAppearance) {
                 if (!sheet?.retired && sheet?.modalEl?.isConnected) sheet.close?.();
                 return app.workspace.getLeaf(false).openFile(files[0]);
             } }] : [];
-            report(job.success?.(files) || `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${job.destination}`, [...open, ...undoActions]);
+            let nativeReceipt;
+            report(job.success?.(files) || `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${job.destination}`,
+                [...open, ...undoActions], undefined, !sheet && job.pulseReceipt ? message => { nativeReceipt = message; } : undefined);
+            // Silent playlist handoffs have their own final membership receipt. A move,
+            // partial batch or retired search must never inherit an Add confirmation.
+            const kind = result.savedKind ?? job.savedKind;
+            if (pulseSavedReceipt && (kind === "add" || kind === "log") && !result.hasPartialWrites
+                && files.length > 0 && files.length === job.expectedSaves && result.files.length === files.length) {
+                try {
+                    const group = job.feedbackGroup;
+                    if (group) {
+                        group.files.push(...files);
+                        group.kind ??= kind;
+                        if (group.kind !== kind) group.interrupted = true;
+                    }
+                    const saved = group?.files ?? files;
+                    if (!disposed && (!group || !group.interrupted && saved.length === group.expected) && new Set(saved).size === saved.length
+                        && saved.every(file => app.vault.getFileByPath(file.path) === file)) {
+                        // A picker can hand off or close as its own save settles.
+                        // Never target an unrelated sheet or substitute a floating badge.
+                        const target = sheet && !sheet.retired && sheet.modalEl?.isConnected
+                            ? sheet.savedReceiptTarget?.(saved)
+                            : !sheet && nativeReceipt && job.pulseReceipt?.(nativeReceipt) ? nativeReceipt : undefined;
+                        if (target?.isConnected && (!sheet || sheet.modalEl.contains(target)) && !target.closest("[hidden],[inert]")) {
+                            const style = target.ownerDocument.defaultView?.getComputedStyle(target);
+                            if (style?.display !== "none" && style?.visibility !== "hidden" && style?.visibility !== "collapse")
+                                pulseSavedReceipt(target, kind);
+                        }
+                    }
+                } catch { /* Losing the window must not interrupt Undo or the remaining queue. */ }
+            }
         }
     };
 

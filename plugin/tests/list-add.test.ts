@@ -37,9 +37,13 @@ it('preserves the entire Open Library page for ambiguous works and unrelated sea
 it('recognizes equivalent ISBNs and exact saved links locally and blocks conflicting records', async () => {
     const saved = {...row, frontmatter: {'ISBN 10': '0-14-032872-6', 'Open Library URL': 'https://openlibrary.org/books/OL8M/Sample',
         'Google Books URL': 'https://books.google.com/books?hl=en&id=legacy'}};
-    for (const input of ['9780140328721', 'https://openlibrary.org/books/OL8M', 'https://books.google.com/books?id=legacy']) {
+    for (const input of ['9780140328721', 'https://openlibrary.org/books/OL8M']) {
         expect(libraryMatch(entry(input), [saved], true)).toBe(saved);
     }
+    // A cross-provider URL cannot prove ownership of a Google edition.
+    expect(libraryMatch(entry('https://books.google.com/books?id=legacy'), [saved], true)).toBeNull();
+    const googleOnly = {...saved, frontmatter: {'Google Books URL': 'https://books.google.com/books?hl=en&id=legacy'}};
+    expect(libraryMatch(entry('https://books.google.com/books?id=legacy'), [googleOnly], true)).toBe(googleOnly);
     expect(libraryMatch(entry('https://openlibrary.org/books/OL2M'), [saved], true)).toBeNull();
     const lines = listLines(parseBulkLines('https://openlibrary.org/books/OL2M'));
     await resolveList(lines, [saved], async () => [{...candidate('Sample', '', '/books/OL2M'), bookKind: 'Edition', isbn13: '9780140328721'}], undefined, undefined, true);
@@ -131,4 +135,20 @@ it.each(['title', 'work link', 'edition link', 'isbn'])('retains readable genres
     const query = scenario === 'title' ? work.title : scenario === 'isbn' ? edition.isbn_13[0] : 'https://openlibrary.org' + (scenario === 'work link' ? work.key : edition.key);
     const [choice] = await source.lookup(entry(query));
     expect((await source.details(choice, 'Queue', '2026-12-20')).metadata).toMatchObject({categories: ['Fiction']});
+});
+
+it('keeps prior successes and only retries unchecked list rows after Open Library pressure',async()=>{
+    const lines = listLines(parseBulkLines('Alpha\nBeta'));
+    const lookup = vi.fn(async (line: typeof lines[number]['entry']) => {
+        if (line.title==='Beta') throw {provider:'openLibrary', code:'rate-limit', status:429, retryAfterMs:60000};
+        return [candidate(line.title)];
+    });
+    expect(await resolveList(lines,[],lookup)).toBe(true);
+    expect(lines[0]).toMatchObject({state:'match',ticked:true});
+    expect(lines[1]).toMatchObject({state:'unchecked',ticked:false,lookupPressure:'Open Library is rate limiting requests. Try again in 1 minute.'});
+    const retry=vi.fn(async (line: typeof lines[number]['entry'])=>[candidate(line.title,'2000','789')]);
+    expect(await resolveList(lines,[],retry)).toBe(false);
+    expect(retry.mock.calls.map(([entry])=>entry.title)).toEqual(['Beta']);
+    expect(lines.map(line=>line.state)).toEqual(['match','match']);
+    expect(lines[1].lookupPressure).toBeUndefined();
 });

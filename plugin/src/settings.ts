@@ -68,6 +68,7 @@ export interface LibrarySettings {
     renderBlocks: boolean;
     plainMarkdown: boolean;
     markdownOnlyNewNotes: boolean;
+    downloadNewPosters: boolean;
     writeMarkdownGrade: boolean;
     wishlistEnabled: boolean;
     collectionSectionCommands: boolean;
@@ -100,6 +101,7 @@ export const DEFAULT_SETTINGS: LibrarySettings = {
     renderBlocks: true,
     plainMarkdown: false,
     markdownOnlyNewNotes: false,
+    downloadNewPosters: false,
     writeMarkdownGrade: true,
     wishlistEnabled: false,
     collectionSectionCommands: false,
@@ -119,6 +121,7 @@ export const METADATA_CREDENTIALS: Array<{ id: SecretId; label: string; service:
     { id: "jack-library-tmdb", label: "TMDB API key", service: "Movies and TV metadata" },
     { id: "jack-library-igdb-client-id", label: "IGDB client ID", service: "Games metadata" },
     { id: "jack-library-igdb-client-secret", label: "IGDB client secret", service: "Games metadata" },
+    { id: "jack-library-google-books", label: "Google Books API key", service: "Optional book searches" },
 ];
 
 /* ------------------------------------------------------------ tab */

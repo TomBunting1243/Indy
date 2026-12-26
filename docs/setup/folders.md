@@ -9,6 +9,7 @@ The first time you enable Library in a new vault, review the proposed locations.
 When Library can create all four folders and you haven’t saved a folder choice, setup lists the four [standard paths](#create-a-standard-folder). All four start checked. Use **Deselect all** or **Select all** and adjust individual collections. Choose at least one.
 
 - Check **Markdown only for new media notes** to save new titles without Library or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
+- Leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Save your folder choices to apply the setting. You can change it later in [Settings → Library → Metadata services](../reference/settings.md#metadata-services).
 - Select **Set up 4 collections** or the count shown to create the selected folders and save your choices. Library creates the parent `Library` folder if needed. If setup stops partway through, check which folders exist and review your saved choices before continuing.
 - Choose **Use existing or custom folders…** to [pick folders individually](#choose-a-folder).
 
@@ -32,7 +33,7 @@ If setup opened because **Add** couldn’t find a folder, choose or reconnect th
 2. In **Search vault folders**, type part of the path. Every word must match somewhere in the path, in any order and with any capitalization. For example, `films media` finds `Media/Films`.
 3. Click a folder or use the up and down arrows and press Enter. The path appears on the collection card. **Cancel** or Escape in the picker returns without choosing.
 4. Check every card, including any marked **Existing folder**. Select **Clear** to leave a collection unassigned. This removes the path from the draft and keeps all files.
-5. Optionally select **Preview collection**, then **Save folders**. Guided setup skips [Metadata services](#metadata-services) for Books alone. Saving from Settings closes the folder dialog.
+5. Optionally select **Preview collection**, then **Save folders**. Books-only setup offers an optional [Google Books key](#metadata-services). Saving from Settings closes the folder dialog.
 
 ### Create a standard folder
 
@@ -87,7 +88,7 @@ With at least one path selected, **Preview collection** checks the draft against
 
 ![Guided setup with TMDB and IGDB rows and How to get API keys](../images/setup-metadata.png)
 
-Movies and TV share one TMDB key. If you select both collections, link it once. Games use IGDB. [Daily TV checks](services.md#movies-and-tv) are off by default. Books use Open Library without a key. If you selected only Books, setup skips this screen.
+Movies and TV share one TMDB key. If you select both collections, link it once. Games use IGDB. [Daily TV checks](services.md#movies-and-tv) are off by default. Books use Open Library without a key. To search Google Books first, link your own key here.
 
 Select **How to get API keys** for the built-in guide. Select **Link…** to choose an existing Obsidian secret or **Add secret**. Links take effect immediately. Select **Continue** with or without keys. For the full list, open **Metadata services** directly from setup or [connect services later](services.md) in **Settings → Library → Metadata services**.
 

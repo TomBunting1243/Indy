@@ -1,3 +1,5 @@
+import {createProviders, MemoryProviderCache} from '../src/providers';
+import * as feedback from '../src/save-feedback';
 import {bindTestProviders} from './add-provider-fixture';
 import {afterEach, expect, it, vi} from 'vitest';
 import * as obsidian from 'obsidian';
@@ -28,7 +30,8 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-function fixture() {
+function fixture(googleEnabled = false) {
+    vi.spyOn(feedback, 'pulseSavedReceipt').mockImplementation(() => {});
     installObsidianDom();
     const descriptor = Object.getOwnPropertyDescriptor(DocumentFragment.prototype, 'createDiv');
     Object.defineProperty(DocumentFragment.prototype, 'createDiv', {value: HTMLElement.prototype.createDiv, configurable: true});
@@ -56,7 +59,8 @@ function fixture() {
     });
     Object.assign(m.raw.metadataCache, {on: m.raw.vault.on, offref: m.raw.vault.offref});
 
-    const google = vi.fn().mockResolvedValue({items: []});
+    const google = vi.fn().mockResolvedValue([]);
+    const configured = vi.fn(async () => googleEnabled), googleVolume = vi.fn();
     const openLibrary = vi.fn().mockResolvedValue({docs: []});
     const documentLookup = vi.fn(), workDetails = vi.fn(), isbnLookup = vi.fn();
     const details = vi.fn<(id: string) => Promise<{id: string; volumeInfo: {title: string}}>>(() => { throw new Error('Unexpected details lookup'); });
@@ -65,7 +69,7 @@ function fixture() {
     const getSecret = vi.fn(() => { throw new Error('Unexpected credential read'); });
     Object.assign(m.raw, {secretStorage: {getSecret}});
     const providers = vi.fn(() => ({
-        googleBooks: {search: google, details}, openLibrary: {search: openLibrary, details: workDetails, isbn: isbnLookup, document: documentLookup},
+        googleBooks: {configured, search: google, volume:googleVolume, details}, openLibrary: {search: openLibrary, details: workDetails, isbn: isbnLookup, document: documentLookup},
     }));
     vi.stubGlobal('app', m.app);
     vi.stubGlobal('fetch', fetch);
@@ -166,7 +170,7 @@ function fixture() {
     const expectOffline = () => {
         for (const spy of [bookProvider, providers, google, openLibrary, documentLookup, workDetails, isbnLookup, details, requestUrl, fetch, getSecret]) expect(spy).not.toHaveBeenCalled();
     };
-    return {...m, trash, google, openLibrary, workDetails, isbnLookup, details, requestUrl, open, openPlaylist, type, actions, button, state,
+    return {...m, trash, google, configured, googleVolume, openLibrary, workDetails, isbnLookup, details, requestUrl, open, openPlaylist, type, actions, button, state,
         title, enterTitle, save, choose, expectOffline, progress, documentLookup, openShared,
         disposeAdd: () => compat.disposeAddMedia(),
         setSelection: (value: MediaFolderRevision) => { current = value; },
@@ -196,9 +200,51 @@ async function addOnlySelected(f: ReturnType<typeof fixture>, title: string, yea
     expect(f.writes).toEqual([{operation: 'create', path, content: f.texts.get(path)}]);
     const {fm} = splitMediaFrontmatter(f.writes[0].content!);
     expect(fm).toMatchObject({Title: title, Status: 'Queue'});
+    const counter = document.querySelector<HTMLButtonElement>('.jp-summary .jp-link');
+    expect(counter?.textContent).toBe('1 added');
+    expect(feedback.pulseSavedReceipt).toHaveBeenCalledExactlyOnceWith(counter, 'add');
+    window.dispatchEvent(new Event('resize')); // Ordinary footer refresh must not restart the pulse.
+    expect(document.querySelector('.jp-summary .jp-link')).toBe(counter);
+    expect(feedback.pulseSavedReceipt).toHaveBeenCalledTimes(1);
     expect(f.writes[0].content).not.toContain('wrong-volume');
     return fm;
 }
+
+it('can add an unrelated Book to Queue after setting a marked legacy title to Index, then undo both exactly', async () => {
+    const f = fixture();
+    const before = ['\uFEFF---', 'Type: book', 'Title: Local field notes', 'Author: A. Example', '---',
+        '## Highlights', '  � 📚 �  ', ''].join('\r\n');
+    const file = f.addFile(books + '/Local field notes.md', before) as unknown as obsidian.TFile;
+    const tail = f.addFile(books + '/Queue tail.md','---\nType: book\nTitle: Queue tail\nStatus: Queue\nQueue Position: 7\n---\n');
+    const original = new Map(f.texts);
+    const {BookProductionBridge} = await import('../src/production-bridge-book');
+    const {ProductionEdits} = await import('../src/production-edits');
+    cleanups.push(() => ProductionEdits.dispose(f.app));
+    const actions = new BookProductionBridge({app:f.app, edits:new ProductionEdits(f.app,vi.fn()), kindOf:()=>'book',
+        progressSheet:vi.fn(), finishSheet:vi.fn(), typed:()=>true, bookFolder:{alive:()=>true, readSelection:()=>selection(books)},
+        openLibrary:{search:vi.fn(),document:vi.fn(),isbn:vi.fn(),details:vi.fn()}}).actions({} as never,file);
+    const undo = await actions.setStatus(file,'Index') as () => Promise<void>;
+    const indexed = f.texts.get(file.path);
+    expect(indexed).toBe(before.replace('Author: A. Example\r\n','Author: A. Example\r\nStatus: Index\r\n'));
+    f.documentLookup.mockResolvedValue({key:'/books/OL456M',title:'New novel',publish_date:'2001'});
+    await pasteBook(f,'https://openlibrary.org/books/OL456M');
+    await vi.waitFor(() => expect(pasteRows().find(row => row.getAttribute('aria-selected') === 'true')?.textContent).toContain('New novel'));
+    pastePrimary().click();
+    const created = books + '/New novel.md';
+    await vi.waitFor(() => expect(f.texts.has(created)).toBe(true));
+    expect(splitMediaFrontmatter(f.texts.get(created)!).fm).toMatchObject({Status:'Queue','Queue Position':8});
+    expect(f.texts.get(file.path)).toBe(indexed);
+    expect(f.texts.get(tail.path)).toBe(original.get(tail.path));
+    const button = await vi.waitFor(() => {
+        const btn = f.button('Undo');
+        expect(btn).toBeDefined();
+        return btn!;
+    });
+    button.click();
+    await vi.waitFor(() => expect(f.texts.has(created)).toBe(false));
+    await undo();
+    expect(f.texts).toEqual(original);
+});
 
 it('retains a pasted edition’s own preview, date and key even when a work shares its title', async () => {
     const f = fixture();
@@ -263,4 +309,224 @@ it('stops at a missing Goodreads-derived ISBN without searching for a title or o
     f.button(offline)!.click();
     expect(f.title().value).toBe('');
     expect(f.writes).toEqual([]);
+});
+
+const newWork = {key: '/works/OL321W', title: 'A different book', author_name: ['Fixture Writer']};
+const peerImage = (fields: string) => '\uFEFF---\r\nType: book\r\nTitle: Earlier book\r\nCanonical Title: Earlier book\r\n'
+    + 'Author: ["[[Another Writer]]"]\r\nReadwise Book ID: "1234"\r\nURL: ""\r\n'
+    + fields + '---\r\nMy highlighted passage: \uFFFD.\r\n';
+
+async function queueSearchResult(f: ReturnType<typeof fixture>) {
+    f.openLibrary.mockResolvedValue({docs: [newWork]});
+    f.workDetails.mockResolvedValue({...newWork, description: 'Fixture.'});
+    await f.open();
+    f.type('A different book');
+    await vi.waitFor(() => expect(pasteRows().some(row => row.querySelector('.jp-name')?.textContent === newWork.title)).toBe(true));
+    const row = pasteRows().find(row => row.querySelector('.jp-name')?.textContent === newWork.title)!;
+    row.click();
+    expect(pastePrimary().disabled).toBe(false);
+    pastePrimary().click();
+}
+
+it.each([
+    [legacy, ''],
+    [books, ''],
+    [books, 'Status: Wishlist\r\ntags: [Status/Wishlist]\r\n'],
+])('queues a different search result with a read-only legacy peer in %s (%#)', async (root, fields) => {
+    const f = fixture();
+    if (root === legacy) f.setSelection({selection: undefined, revision: 1});
+    const path = root + '/Earlier book.md', earlier = peerImage(fields);
+    f.addFile(path, earlier);
+    const queued = '---\nType: book\nTitle: Already queued\nStatus: Queue\nQueue Position: 7\n---\nKeep.';
+    f.addFile(root + '/Already queued.md', queued);
+    const before = new Map(f.texts);
+    await queueSearchResult(f);
+    await vi.waitFor(() => expect(f.button('Undo')).toBeDefined(), {timeout: 4000});
+    const created = root + '/' + newWork.title + '.md';
+    expect(f.writes.map(({operation, path}) => [operation, path])).toEqual([['create', created]]);
+    expect(splitMediaFrontmatter(f.texts.get(created)!).fm).toMatchObject({Status: 'Queue', 'Queue Position': 8, 'Open Library Key': newWork.key});
+    expect(f.texts.get(path)).toBe(earlier);
+    f.button('Undo')!.click();
+    await vi.waitFor(() => expect(f.texts).toEqual(before));
+});
+
+it.each([
+    ['Open Library URL: https://openlibrary.org' + newWork.key, 'provider item already exists'],
+    // The UI deliberately omits the candidate paths from this matching error.
+    ['aliases: ["A different book"]', 'Check the selected notes and folder before continuing.'],
+    ['Open Library Key: ' + newWork.key, 'existing Books still require an exact folder check'],
+])('still refuses a conflicting legacy peer with no Status: %s', async (property, warning) => {
+    const f = fixture();
+    const earlier = peerImage(property + '\r\n');
+    f.addFile(books + '/Earlier book.md', earlier);
+    const before = new Map(f.texts);
+    await queueSearchResult(f);
+    await vi.waitFor(() => expect(document.body.textContent).toContain(warning), {timeout: 4000});
+    expect(f.writes).toEqual([]);
+    expect(f.texts).toEqual(before);
+});
+
+it('rejects a statusless peer that changed between Search matching and the final ID check', async () => {
+    const f = fixture(), path = books + '/Earlier book.md', initial = peerImage('');
+    f.addFile(path, initial);
+    const read = f.app.vault.readBinary.bind(f.app.vault);
+    let visits = 0;
+    const changed = initial.replace('My highlighted passage', 'My highlighted excerpt');
+    vi.spyOn(f.app.vault, 'readBinary').mockImplementation(file => {
+        if (file.path === path && ++visits === 2) f.texts.set(path, changed);
+        return read(file);
+    });
+    await queueSearchResult(f);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('folder contents changed during duplicate check'));
+    expect(f.writes).toEqual([]);
+    expect(f.texts.get(path)).toBe(changed);
+});
+
+it.each([
+    [{code:'rate-limit',status:429,retryAfterMs:120000}, 'Open Library is rate limiting requests. Try again in 2 minutes.'],
+    [{code:'busy'}, 'Book lookup is busy. Try again in a moment.'],
+] as const)('keeps the typed Add Book query and Retry action when the lookup reports %j', async (error, message) => {
+    const f=fixture();
+    f.openLibrary.mockRejectedValueOnce(Object.assign(new Error('redacted'),{provider:'openLibrary',...error}));
+    await f.open(); f.type('Cloud fixture');
+    await f.state(message);
+    expect(document.querySelector<HTMLInputElement>('.jp-sheet .jp-input')?.value).toBe('Cloud fixture');
+    expect(f.google).not.toHaveBeenCalled();expect(f.openLibrary).toHaveBeenCalledOnce();expect(f.writes).toEqual([]);
+    f.button('Try again')!.click();
+    await f.state('No books match');
+    expect(f.openLibrary).toHaveBeenCalledTimes(2);expect(f.writes).toEqual([]);
+});
+
+it('reports an exact-link cooldown instead of calling a rate-limited work a missing book', async () => {
+    const f=fixture();
+    f.documentLookup.mockRejectedValue(Object.assign(new Error(), {provider:'openLibrary', code:'rate-limit',status:429,retryAfterMs:120000}));
+    await pasteBook(f,pastedWork);
+    await vi.waitFor(()=>expect(document.body.textContent).toContain('Open Library is rate limiting requests.'));
+    expect(f.documentLookup).toHaveBeenCalledOnce();expect(f.openLibrary).not.toHaveBeenCalled();expect(f.writes).toEqual([]);
+});
+
+it('retries a real Add Book search only after the shared provider deadline, without losing the query', async () => {
+    const f = fixture();
+    let now = 0;
+    const request = vi.fn().mockResolvedValueOnce({status:429,headers:{'Retry-After':'60'}})
+        .mockResolvedValueOnce({status:200,json:{numFound:0,start:0,docs:[]}});
+    const providers = createProviders({get:()=>null}, () => ({cacheMinutes:{metadata:1}}), {
+        now:()=>now,sleep:async ms=>{now+=ms;},request,cache:new MemoryProviderCache(),hash:async text=>text,
+    });
+    f.openLibrary.mockImplementation(providers.openLibrary.search);
+    try {
+        await f.open(); f.type('Cloud fixture');
+        const message='Open Library is rate limiting requests. Try again in 1 minute.';
+        await f.state(message);
+        expect(request).toHaveBeenCalledOnce();
+        f.button('Try again')!.click();
+        await vi.waitFor(()=>expect(f.openLibrary).toHaveBeenCalledTimes(2));
+        await f.state(message);
+        expect(request).toHaveBeenCalledOnce();
+        expect(document.querySelector<HTMLInputElement>('.jp-sheet .jp-input')?.value).toBe('Cloud fixture');
+        now=60000;
+        f.button('Try again')!.click(); await f.state('No books match');
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(f.google).not.toHaveBeenCalled();expect(f.writes).toEqual([]);
+    } finally {providers.dispose();}
+});
+
+it.each([
+    [{code:'rate-limit',status:429,retryAfterMs:120000}, 'Open Library is rate limiting requests. Try again in 2 minutes.'],
+    [{code:'busy'}, 'Book lookup is busy. Try again in a moment.'],
+] as const)('reports pressure while searching a title-only pasted Goodreads link (%j)', async (error, message) => {
+    const f = fixture();
+    f.requestUrl.mockResolvedValue({text:'<title>The Clockwork Comet | Goodreads</title>'});
+    f.openLibrary.mockRejectedValue(Object.assign(new Error(),{provider:'openLibrary',...error}));
+    await pasteBook(f,'https://www.goodreads.com/book/show/810909');
+    await vi.waitFor(()=>expect(document.body.textContent).toContain(message));
+    expect(document.body.textContent).not.toContain("Couldn't find that book");
+    expect(f.openLibrary).toHaveBeenCalledOnce();
+    expect(f.openLibrary.mock.calls[0][0]).toBe('The Clockwork Comet');
+    expect(f.isbnLookup).not.toHaveBeenCalled();expect(f.google).not.toHaveBeenCalled();expect(f.writes).toEqual([]);
+});
+
+const googleBook = (id:string,title:string) => ({id,source:'googleBooks',sourceUrl:'https://books.google.com/books?id='+id,
+    volumeInfo:{title,authors:['Fixture Author'],publisher:'Edition Press',publishedDate:'2018-07',pageCount:201,
+        industryIdentifiers:[{type:'ISBN_10',identifier:'0306406152'}],description:'Not licensed for storage',
+        imageLinks:{thumbnail:'https://books.google.com/books/content?id='+id+'&img=1'}}});
+
+it('searches Google first, preserves rank and attribution, creates the selected edition and undoes only that note', async () => {
+    const f = fixture(true), chosen = googleBook('B2','Zebra'), other = googleBook('A1','Alpha');
+    f.google.mockResolvedValue([chosen,other]); f.googleVolume.mockResolvedValue(chosen);
+    await f.open(); f.type('example');
+    await vi.waitFor(()=>expect(pasteRows().map(row => row.querySelector('.jp-name')?.textContent)).toEqual(['Zebra2018','Alpha2018']));
+    expect(document.body.textContent).toContain('Google Books search results');
+    expect([...document.querySelectorAll<HTMLAnchorElement>('a.jp-google-volume')].map(a=>a.href)).toEqual([chosen.sourceUrl, other.sourceUrl]);
+    expect(document.querySelector<HTMLImageElement>('img[alt="Powered by Google"]')?.src).toMatch(/^data:image\/png/u);
+    pasteRows()[0].click();
+    await vi.waitFor(()=>expect(document.querySelector('a[href="https://books.google.com/books?id=B2"]')).toBeTruthy());
+    const fm = await addOnlySelected(f, 'Zebra','2018');
+    expect(fm).toMatchObject({'Google Books ID':'B2','Google Books URL':chosen.sourceUrl,URL:chosen.sourceUrl,
+        release_date_source:chosen.sourceUrl,release_date_type:'Publication date (edition)',Pages:201,'ISBN 10':'0306406152'});
+    expect(fm).not.toHaveProperty('Open Library Key');
+    expect(f.writes[0].content).not.toMatch(/licensed for storage|books\/content/u);
+    expect(f.openLibrary).not.toHaveBeenCalled();expect(f.googleVolume.mock.calls).toEqual([['B2']]);
+    f.button('Undo')!.click();await vi.waitFor(()=>expect(f.texts.has(books+'/Zebra.md')).toBe(false));
+});
+it('pastes a specific Google volume without any title query and refuses a changed volume on Add', async () => {
+    const f=fixture(true), chosen=googleBook('B2','Zebra');
+    f.googleVolume.mockResolvedValueOnce(chosen).mockResolvedValueOnce({...chosen,volumeInfo:{...chosen.volumeInfo,pageCount:203}});
+    await pasteBook(f,chosen.sourceUrl);await vi.waitFor(()=>expect(pasteRows()[0]?.getAttribute('aria-selected')).toBe('true'));
+    pastePrimary().click();await vi.waitFor(()=>expect(f.googleVolume).toHaveBeenCalledTimes(2));
+    await vi.waitFor(()=>expect(document.body.textContent).toContain('edition changed'));
+    expect(f.google).not.toHaveBeenCalled();expect(f.openLibrary).not.toHaveBeenCalled();expect(f.writes).toEqual([]);
+});
+it.each(['credentials','empty','payload'])('only searches Open Library after the user chooses it on Google %s', async reason => {
+    const f=fixture(true);
+    if(reason==='empty') f.google.mockResolvedValue([]);
+    else f.google.mockRejectedValue(Object.assign(new Error(reason),{provider:'googleBooks',code:reason}));
+    f.openLibrary.mockResolvedValue({docs:[{key:'/works/OL11W',title:'Found in Open Library'}]});
+    await f.open();f.type('test title');
+    await vi.waitFor(()=>expect(f.button('Search Open Library')).toBeTruthy());expect(f.openLibrary).not.toHaveBeenCalled();
+    f.button('Search Open Library')!.click();
+    await vi.waitFor(()=>expect(pasteRows().map(row=>row.textContent).join(' ')).toContain('Found in Open Library'),{timeout:2500});
+    expect(f.openLibrary).toHaveBeenCalledTimes(1);expect(f.google).toHaveBeenCalledTimes(1);expect(f.writes).toEqual([]);
+});
+it.each(['quota','network'])('falls back once on Google %s, never again while hidden or inert', async reason => {
+    const f=fixture(true);let stop!: (value:Error)=>void;
+    const err=Object.assign(new Error('outage'),{provider:'googleBooks',code:reason==='quota'?'rate-limit':'network',status:reason==='quota'?429:undefined});
+    f.google.mockRejectedValueOnce(err).mockReturnValueOnce(new Promise((_resolve,reject)=>{stop=reject;}));
+    await f.open();f.type('query one');await vi.waitFor(()=>expect(f.openLibrary).toHaveBeenCalledTimes(1),{timeout:2500});
+    f.type('query two');await vi.waitFor(()=>expect(f.google).toHaveBeenCalledTimes(2),{timeout:2500});
+    const el=document.querySelector('.jp-sheet')!.parentElement!;
+    el.setAttribute('inert','');stop(err);await new Promise(resolve=>setTimeout(resolve,60));
+    el.removeAttribute('inert');
+    expect(f.openLibrary).toHaveBeenCalledTimes(1);expect(f.writes).toEqual([]);
+});
+it('requires an explicit result choice for a Goodreads-derived Google title', async () => {
+    const f=fixture(true);
+    f.requestUrl.mockResolvedValue({text:'<title>Zebra by Fixture Author | Goodreads</title>'});f.google.mockResolvedValue([googleBook('G','Zebra')]);
+    await pasteBook(f,'https://www.goodreads.com/book/show/314159');await vi.waitFor(()=>expect(pasteRows()).toHaveLength(1));
+    expect(pasteRows()[0].getAttribute('aria-selected')).toBe('false');expect(f.googleVolume).not.toHaveBeenCalled();
+    expect(f.writes).toEqual([]);expect(f.openLibrary).not.toHaveBeenCalled();
+});
+it('lets the user try Open Library for an empty Google title derived from Goodreads, not automatically', async()=>{
+    const f=fixture(true);
+    f.requestUrl.mockResolvedValue({text:'<title>Zero matches by Author | Goodreads</title>'});
+    f.openLibrary.mockResolvedValue({docs:[{key:'/works/OL11W',title:'Possible match'}]});
+    await pasteBook(f,'https://www.goodreads.com/book/show/314161');
+    await vi.waitFor(()=>expect(f.button('Search Open Library')).toBeTruthy());
+    expect(f.openLibrary).not.toHaveBeenCalled();
+    f.button('Search Open Library')!.click();
+    await vi.waitFor(()=>expect(pasteRows().map(row=>row.textContent).join(' ')).toContain('Possible match'),{timeout:2500});
+    expect(pasteRows()[0].getAttribute('aria-selected')).toBe('false');expect(f.writes).toEqual([]);
+});
+it('selects a locally pinned Google link without any Google key and refuses a stale cached owner before moving it', async()=>{
+    const f=fixture(), fm={Type:'book',Title:'Saved volume',Status:'Index','Google Books ID':'Saved'};
+    const path=books+'/Saved volume.md',content='---\nType: book\nTitle: Saved volume\nStatus: Index\nGoogle Books ID: Saved\n---\nHuman note.';
+    const local=f.addFile(path,content);
+    vi.spyOn(f.app.metadataCache,'getFileCache').mockImplementation(file=>file===local?{frontmatter:fm} as never:null);
+    await pasteBook(f,'https://books.google.com/books?id=Saved');
+    await vi.waitFor(()=>expect(pasteRows()[0]?.getAttribute('aria-selected')).toBe('true'));
+    const changed=content.replace('Google Books ID: Saved','Google Books ID: Other');
+    f.texts.set(path,changed);pastePrimary().click();
+    await vi.waitFor(()=>expect(document.body.textContent).toMatch(/no longer identifies|matched book changed/u));
+    expect(f.writes).toEqual([]);expect(f.texts.get(path)).toBe(changed);
+    expect(f.configured).not.toHaveBeenCalled();expect(f.googleVolume).not.toHaveBeenCalled();
 });

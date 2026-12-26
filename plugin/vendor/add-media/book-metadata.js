@@ -17,7 +17,7 @@ function duplicateReviewError(item, match) {
 
 function applySearchMetadata(frontmatter, item, identity, today) {
     const candidate = identity.candidateFromSearchItem(item);
-    const preferredUrl = candidate.openLibraryUrl || "";
+    const preferredUrl = candidate.source === "googleBooks" ? candidate.googleBooksUrl : candidate.openLibraryUrl || "";
     identity.applyCanonicalSchema(frontmatter, candidate, { today });
     if (candidate.publishYear) frontmatter["Publish Year"] = candidate.publishYear;
     if (candidate.publishedDate) {
@@ -40,7 +40,7 @@ function applyBookMove(fm, item, destination, today, queuePosition, helpers, ide
     // A work or another edition must never replace existing publication metadata.
     if (item && !item.firstPublished && !["ISBN", "ISBN 10", "ISBN 13", "ISBN10", "ISBN13",
         "Google Books ID", "google_books_id", "Open Library Key", "open_library_key",
-        "Google Books URL", "Open Library URL", "URL", "Publisher", "Pages", "Release Date", "Publish Year"].some(key => fm[key])) {
+        "Google Books URL", "Open Library URL", "URL", "release_date_source", "Publisher", "Pages", "Release Date", "Publish Year"].some(key => fm[key])) {
         applySearchMetadata(fm, item, identity, today);
         if (item.author) fm.Author = [item.author];
         delete fm["Release Phase"];

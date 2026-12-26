@@ -2,9 +2,23 @@
 
 To change a title’s header image or add pictures to the note, open the title in Obsidian and run **Library: Page actions…** from the command palette. The available commands depend on the title, its folder and its catalog ID.
 
+## Download the current poster
+
+By default, new catalog notes link to online artwork without saving a vault attachment. For a title with a supported online JPEG poster or cover, run **Library: Page actions…** and choose **Download current poster**. Where the artwork chooser is available, **Change poster…** also offers this action. Library saves a copy in the `Artwork` folder beside the note and updates its display poster property. Library does not download Google Books artwork. If a provider is unavailable or returns an unsupported image, the note keeps its online poster. **Undo** restores the original note and removes the new image only when Library can prove no other vault file could be using it. Otherwise the file stays in Artwork.
+
 ![Change poster with the current movie poster, a selected replacement and the Save in folder](../images/artwork-poster.png)
 
+## Download posters for new titles
+
+By default, a new catalog note links to its online poster or cover. A cached thumbnail on one device is not an image file in the vault. To keep a local copy when adding titles, turn on **Download posters for new titles** during setup or in **Settings → Library → Metadata services**. For a newly added movie, TV show, book or game, Library can save a supported TMDB, Open Library or IGDB image in the `Artwork` folder beside the title note. Google Books images aren't downloaded. A failed image lookup or download leaves the online link in place. Manual entries, existing titles, TV seasons and episodes are unchanged. Turning this setting off stops future automatic downloads without deleting files.
+
+Undoing Add can remove the new note and its poster together. If the note or JPEG changed, Library stops rather than overwriting it. If another vault file might use the poster, Library leaves the image in `Artwork` and shows its path. Undoing only a playlist membership leaves the title and poster in place.
+
+If you add a new game from a playlist before confirming its collection folder, Library keeps the online link. Confirm the Games folder during collection setup to use automatic downloads for future additions.
+
 ## Change poster and Change banner
+
+For a book linked to Google Books, **Change poster…** and Checkup’s **Find poster** don’t download a cover or search Open Library for a substitute. The note keeps its existing artwork. Conflicting book sources must be corrected in Properties before choosing a cover.
 
 Open **More** on the title or right-click or long-press the image. If a movie or show has no banner, the poster menu also offers **Change banner…**.
 

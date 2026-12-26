@@ -4,14 +4,16 @@ import {focusSheetField} from './sheet-field-focus';
 import {ButtonComponent, Setting, SettingGroup, setIcon, type App, type TFile} from 'obsidian';
 import {MobileModal, MobileSuggestModal} from './mobile-sheet';
 import {candidateLibrary, capEntries, listLines, parseBulkLines, reconcileListDuplicates, resolveList, reviewCount, type ListAddOptions, type ListCandidate, type ListLine, type ListMedium} from './list-add';
+import {bookSheetVisible, paintGoogleSource} from './google-list-display';
+import type {BookLookupInfo} from './list-add-books';
 import {ListProviders} from './list-add-providers';
 import {memberships, playlistCandidates} from './production-playlists';
 import {playlistState} from './playlist-model';
 import {paintRowGlyphs, posterSignals} from './poster-signals';
-import {writeList, type ListBatchWriter} from './list-add-writer';
+import {writeList, type ListWriteResult, type ListBatchWriter} from './list-add-writer';
 import {writeTvList} from './list-add-tv';
 import {reviewTvForList, type TvListReview} from './tv-list-review';
-import {undoToast, toastMessage} from './undo-toast';
+import {undoToast, toastMessage, type Toast} from './undo-toast';
 import {displayStatus} from './display-format';
 import type {Providers} from './providers';
 import type {MediaRow} from './lens-index';
@@ -41,6 +43,7 @@ export function listOutcomeLabel(medium: ListMedium, count: number, destination:
 }
 const GLYPHS: Record<ListMedium, string> = {movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'};
 const STATUSES: Record<ListMedium, string[]> = {movie: ['Index', 'Backlog', 'Queue'], tv: ['Index', 'Backlog', 'Queue', 'Watching'], book: ['Queue', 'Backlog', 'Wishlist', 'Index'], game: ['Queue', 'Backlog', 'Wishlist', 'Index']};
+const openLibraryName = 'Open Library';
 const noMatchChoice = Symbol('None of these');
 type CandidateChoice = ListCandidate | typeof noMatchChoice;
 class CandidatePicker extends MobileSuggestModal<CandidateChoice> {
@@ -63,6 +66,8 @@ class CandidatePicker extends MobileSuggestModal<CandidateChoice> {
     renderSuggestion(item: CandidateChoice, el: HTMLElement): void {
         if (item === noMatchChoice) {el.setText('None of these'); return;}
         el.createDiv({cls: 'suggestion-title', text: [item.title, item.year].filter(Boolean).join(' · ')});
+        if (item.bookKind === 'Google edition') paintGoogleSource(el, item.id, item.rank);
+        if (item.conflict) {el.setAttribute('aria-disabled', 'true'); el.createDiv({cls: 'suggestion-note', text: 'Conflicting identity · cannot add'});}
         const found = this.located.has(item);
         el.createDiv({cls: 'suggestion-note', text: found ? ['Search match', item.fact].filter(Boolean).join(' · ') : item.fact});
         if (found && item === this.located.values().next().value) {
@@ -73,7 +78,10 @@ class CandidatePicker extends MobileSuggestModal<CandidateChoice> {
         super.onClose();
         queueMicrotask(this.restore);
     }
-    onChooseSuggestion(item: CandidateChoice): void {this.choose(item === noMatchChoice ? null : item);}
+    selectSuggestion(item: CandidateChoice, event: MouseEvent | KeyboardEvent): void {
+        if (item === noMatchChoice || !item.conflict) super.selectSuggestion(item, event);
+    }
+    onChooseSuggestion(item: CandidateChoice): void {if (item === noMatchChoice || !item.conflict) this.choose(item === noMatchChoice ? null : item);}
 }
 export class ListAddSheet extends MobileModal {
     private medium: ListMedium; private text: string; private reviewText = ''; private reviewMedium?: ListMedium;
@@ -251,7 +259,7 @@ export class ListAddSheet extends MobileModal {
         const generation = this.generation;
         const current = () => this.alive && !this.saving && this.step === 'review' && this.generation === generation && this.lines[i] === line;
         this.picker = new CandidatePicker(this.app, line.candidates, line.entry.title || line.candidate?.title || line.entry.line, choice => {
-            if (!current()) return;
+            if (!current() || choice && (choice.conflict || !line.candidates.includes(choice))) return;
             line.candidate = choice ?? undefined;
             line.library = choice ? this.matchCandidate(choice) ?? undefined : undefined;
             line.state = line.library ? 'library' : choice ? 'chosen' : 'none';
@@ -301,7 +309,7 @@ export class ListAddSheet extends MobileModal {
     private paintRow(i: number): void {
         const line = this.lines[i], row = this.rowElements[i]; if (!row) return;
         const candidate = line.candidate, local = line.library;
-        const signature = JSON.stringify([line.state, line.ticked, line.error, candidate, this.playlist, this.playlistName, this.saving]);
+        const signature = JSON.stringify([line.state, line.ticked, line.error, line.sourceNote, line.allowOpenLibrary, line.candidates.length, this.lookupBusy, candidate, this.playlist, this.playlistName, this.saving]);
         if (this.rowPaints[i] === signature) return; this.rowPaints[i] = signature;
         row.empty();
         const choose = line.chooseAgain && !candidate;
@@ -315,6 +323,21 @@ export class ListAddSheet extends MobileModal {
         if (toggle) setIcon(check, line.ticked ? 'square-check' : 'square');
         const wrapper = row.parentElement!;
         wrapper.querySelector('.library-list-alternatives')?.remove();
+        wrapper.querySelector('.library-list-google-source')?.remove();
+        const googleSource = candidate?.bookKind === 'Google edition' ? candidate : line.candidates.find(c => c.bookKind === 'Google edition');
+        if (googleSource || line.sourceNote || line.allowOpenLibrary) {
+            const attribution = wrapper.createDiv({cls: 'library-list-google-source'});
+            if (googleSource) paintGoogleSource(attribution, googleSource.id, googleSource.rank);
+            if (line.sourceNote) attribution.createDiv({text: line.sourceNote});
+            if (line.allowOpenLibrary) {
+                const retry = attribution.createEl('button', {text: 'Search ' + openLibraryName, attr: {type: 'button'}});
+                retry.disabled = this.lookupBusy || this.saving;
+                retry.addEventListener('click', () => {
+                    if (!this.alive || this.lookupBusy || this.saving || line.entry.link && line.entry.link.source !== 'isbn' || !this.lines.includes(line)) return;
+                    line.state = 'unchecked'; line.openOnly = true; line.allowOpenLibrary = false; void this.resolve();
+                });
+            }
+        }
         if (candidate && line.chooseAgain) {
             const actions = wrapper.createDiv({cls: 'library-list-alternatives'});
             const edit = actions.createEl('button', {cls: 'library-change-match', text: 'Change match…', attr: {type: 'button'}});
@@ -327,7 +350,7 @@ export class ListAddSheet extends MobileModal {
         const copy = row.createSpan({cls: 'library-list-copy'}), name = copy.createSpan({cls: 'library-list-title', text: candidate?.title || local?.title || line.entry.title || line.entry.line});
         const year = candidate?.year || (local ? stringValue(local.year ?? '') : line.entry.year ? String(line.entry.year) : '');
         if (year) name.createSpan({cls: 'library-list-year', text: ` ${year}`});
-        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, 'Add'].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${stringValue(local?.status ?? local?.frontmatter.Status ?? 'Index')}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : this.medium === 'book' && (line.entry.link?.source === 'googlebooks' || /books\.google\./iu.test(line.entry.line)) ? 'Use a title, ISBN or Open Library link.' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
+        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, 'Add'].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${stringValue(local?.status ?? local?.frontmatter.Status ?? 'Index')}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
         const stateEl = copy.createSpan({cls: 'library-list-state', text: state});
         if (local && line.state === 'library') paintRowGlyphs(stateEl, posterSignals(local.frontmatter, this.medium));
     }
@@ -350,8 +373,9 @@ export class ListAddSheet extends MobileModal {
         const unchecked = this.lines.filter(line => line.state === 'unchecked').length;
         if (this.error) this.errorEl.createSpan({text: this.error});
         else if (this.step === 'review' && unchecked) {
-            const provider = this.medium === 'movie' || this.medium === 'tv' ? 'TMDB' : this.medium === 'game' ? 'IGDB' : 'Open Library';
-            this.errorEl.createSpan({text: `Couldn’t finish searching ${provider}. ${unchecked} ${unchecked === 1 ? 'title' : 'titles'} left to check.`});
+            const provider = this.medium === 'movie' || this.medium === 'tv' ? 'TMDB' : this.medium === 'game' ? 'IGDB' : 'book catalogues';
+            const reason = this.lines.find(line => line.state === 'unchecked' && line.lookupPressure)?.lookupPressure ?? `Couldn’t finish searching ${provider}.`;
+            this.errorEl.createSpan({text: `${reason} ${unchecked} ${unchecked === 1 ? 'title' : 'titles'} left to check.`});
             new ButtonComponent(this.errorEl).setButtonText('Try again').setDisabled(this.lookupBusy || this.saving).onClick(() => {void this.resolve();});
         }
     }
@@ -450,7 +474,13 @@ export class ListAddSheet extends MobileModal {
                 tv?.check();
                 game?.check();
                 if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-                const candidates = await this.source.lookup(entry);
+                const line = this.lines.find(l => l.entry === entry);
+                const info: BookLookupInfo = {};
+                const current = () => this.alive && generation === this.generation && (this.medium !== 'book' || bookSheetVisible(this.modalEl, this.containerEl));
+                let candidates;
+                try {candidates = await this.source.lookup(entry, current, info, line?.openOnly);}
+                finally {if (line && this.alive && generation === this.generation) {line.sourceNote = info.note; line.allowOpenLibrary = info.allowOpenLibrary;}}
+                if (!current()) throw new Error('Book search is no longer active');
                 review?.check();
                 tv?.check();
                 game?.check();
@@ -473,6 +503,7 @@ export class ListAddSheet extends MobileModal {
         this.saving = true; this.error = ''; this.sync();
         try {
             const checkDestination = () => {
+                if (this.medium === 'book' && (!this.alive || !bookSheetVisible(this.modalEl, this.containerEl))) throw new Error('Book review is no longer active');
                 assertWishlistDestination(this.app, this.medium, status);
                 if (!STATUSES[this.medium].includes(status)) throw new Error('Choose a status before adding titles.');
             };
@@ -511,6 +542,16 @@ export class ListAddSheet extends MobileModal {
             const ready = selected.filter(line => line.ticked);
             if (!ready.length) return;
             const label = listOutcomeLabel(this.medium, ready.length, playlistLabel || status);
+            let confirmed = false, receipt: Toast | undefined;
+            const origin = this.modalEl.ownerDocument;
+            const completeReview = () => this.alive && ready.length === selected.length
+                && !this.lines.some(line => line.error || line.state === 'unchecked') && !this.later.length;
+            const completeReceipt = (result: ListWriteResult, expected: number) => {
+                try {
+                    return expected > 0 && result.files.length === expected && new Set(result.files).size === expected
+                        && result.files.every(file => this.app.vault.getFileByPath(file.path) === file);
+                } catch {return false;} // The visual cue must not replace or mask the writer’s Undo.
+            };
             if (this.medium === 'tv') {
                 const tv = this.tvReview;
                 if (!tv) throw new Error('Library: the selected TV folder is unavailable');
@@ -518,16 +559,19 @@ export class ListAddSheet extends MobileModal {
                     ? {file: line.library.file, show: tv.existingShow(line.library)}
                     : {show: this.source.tvShows([line.candidate!])[0]});
                 const scoped = tv.confirm(targets, () => this.alive);
-                await writeTvList(this.app, this.deps.compat, targets.map(target => target.show), status, label, scoped);
+                await writeTvList(this.app, this.deps.compat, targets.map(target => target.show), status, label, scoped,
+                    ready.every(line => !line.library) ? target => target.ownerDocument === origin && completeReview() : undefined);
             } else if (game) {
                 const result = await game.add(ready.map(line => prepared.get(line)!), label, () => this.alive);
-                if (game.active()) undoToast(label, () => result.undo(), 'Undo', {active: game.active});
+                confirmed = game.active() && completeReceipt(result, ready.length);
+                if (game.active()) receipt = undoToast(label, () => result.undo(), 'Undo', {active: game.active});
             } else {
                 const pasted = ready.map(line => line.library ? {existing: line.library.file} : {created: requests.push(prepared.get(line)!) - 1});
                 const batch = review ? null : await this.deps.batch(this.medium);
-                const scoped = review ? {review, viewActive: () => this.alive, playlistPath, choices: this.playlists} : undefined;
+                const scoped = review ? {review, viewActive: () => this.alive && (this.medium !== 'book' || bookSheetVisible(this.modalEl, this.containerEl)), playlistPath, choices: this.playlists} : undefined;
                 const result = await writeList(this.app, this.medium, batch, requests, ready.flatMap(line => line.library ? [line.library.file] : []), pasted, playlist, label, scoped);
-                if (!review || review.active()) undoToast(label, () => result.undo(), 'Undo', {active: review?.active});
+                confirmed = (!review || review.active()) && completeReceipt(result, requests.length);
+                if (!review || review.active()) receipt = undoToast(label, () => result.undo(), 'Undo', {active: review?.active});
             }
             if (!this.alive) return;
             // A successful write invalidates the review's pinned collection and playlist.
@@ -538,7 +582,10 @@ export class ListAddSheet extends MobileModal {
                 if (pending.length) this.error = `${ready.length} added · ${pending.length} couldn’t be checked or added. ${pending.length === 1 ? 'That title is' : 'Those titles are'} first below.`;
                 else this.error = `${ready.length} added · ${this.later.length} remaining`;
                 this.lines = []; this.later = []; this.step = 'paste'; this.draw();
-            } else this.finish();
+            } else {
+                if (confirmed && completeReview()) receipt?.pulseSaved?.('add', origin);
+                this.finish();
+            }
         } catch (error) {this.error = toastMessage(error, 'Couldn’t add these titles');}
         finally {this.saving = false; if (this.alive) this.sync();}
     }

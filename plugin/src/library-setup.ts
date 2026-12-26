@@ -1,7 +1,8 @@
 import {Notice, type App} from 'obsidian';
 import {visibleSettings} from './first-enable';
-import {mountCollections} from './setup-collections';
-import {setupPreference, type SetupPreferenceHost} from './setup-preference';
+import {posterDescription} from './poster-storage-help';
+import {mountCollections, posterChoice} from './setup-collections';
+import {setupPreference, type SetupPreferenceHost, type SetupChoices} from './setup-preference';
 import {createStandardFolders, previewStandardFolders, type StandardFolderPreview} from './setup-standard-folders';
 import {resolveMediaFolders} from './media-folders';
 import {button} from './kit/button';
@@ -55,7 +56,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
     const notice = choices.createDiv({attr: {role: 'status', tabindex: -1}});
     const preference = setupPreference(plugin);
     let collections: HTMLElement | undefined;
-    let draft: (() => boolean | undefined) | undefined;
+    let draft: (() => Partial<SetupChoices>) | undefined;
     let saving = false;
     const changed = new Map<string, SetupPage>();
     let folders: (() => void) | undefined, pages: AbortController | undefined;
@@ -81,11 +82,18 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         signal, onClick: () => pick('start', start)});
     const existing = row(paths, {title: 'Use existing notes', meta: 'Preview titles before saving', leading: {kind: 'icon', icon: 'files'},
         signal, onClick: () => pick('existing', existing)});
-    const services = row(paths, {title: 'Metadata services', meta: 'Link API keys for Movies, TV and Games', leading: {kind: 'icon', icon: 'key-round'},
+    const services = row(paths, {title: 'Metadata services', meta: 'Link API keys for Movies, TV, Books and Games', leading: {kind: 'icon', icon: 'key-round'},
         signal, onClick: () => showMetadata(services)});
     const pageTitle = 'Home and collection pages';
     const direct = row(paths, {title: pageTitle, meta: 'Create or open optional pages', leading: {kind: 'icon', icon: 'library'},
         signal, onClick: () => showPages(direct)});
+    const poster = target ? undefined : choices.createDiv();
+    const managementDraft = () => {
+        if (!poster) return;
+        poster.empty();
+        return posterChoice(poster, preference?.values.downloadNewPosters, posterDescription + ' Save your folder choices to apply this setting.');
+    };
+    draft = managementDraft();
     const welcome = firstEnable ? management.createDiv('library-setup-foot') : undefined;
     if (welcome) {
         const command = 'Library: Set up collections';
@@ -101,7 +109,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
     function manage(message = '') {
         collections?.remove();
         collections = undefined;
-        draft = undefined;
+        draft = managementDraft();
         if (!management.isConnected) surface.append(management);
         lead.hidden = Boolean(message);
         notice.setText(message);
@@ -129,19 +137,19 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         lock(true);
         const next = draft?.();
         const returnTo = collections ? start : trigger;
-        if (preference && next !== undefined) {
+        if (preference && next && Object.keys(next).length) {
             try {await preference.save(next);}
             catch {
                 if (!current()) return;
                 lock(false);
-                manage('Folders saved. Couldn’t confirm the format for new notes. Check Markdown only for new media notes in Settings → Library before adding titles.');
+                manage('Folders saved. Couldn’t confirm your choices for new titles. Check Settings → Library before adding a title.');
                 return;
             }
         }
         if (!current()) return;
         lock(false);
         manage();
-        if (Object.keys(assigned).some(key => key !== 'book')) showMetadata(returnTo, assigned);
+        if (Object.keys(assigned).length) showMetadata(returnTo, assigned);
         else showPages(returnTo, assigned);
     }
 
@@ -214,7 +222,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         mountSetupPages(panel, plugin.app, pages.signal, current, alive, !!assigned, close, back, dispose, changed,
             assigned || plugin.readMediaFolderRevision ? {
                 paths: assigned ?? currentPaths(), guided: !!assigned, title, add, beforeOpen: exitSettings,
-                skipPages: plugin.settings?.markdownOnlyNewNotes ?? preference?.value,
+                skipPages: plugin.settings?.markdownOnlyNewNotes ?? preference?.values.markdownOnlyNewNotes,
                 setupMore: () => {back(); pick('start', start);},
             } : undefined);
     }
@@ -254,7 +262,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
             if (!preview) {manage(); return;}
             welcome?.remove();
             collections = surface.createDiv('library-setup-panel');
-            draft = mountCollections(collections, preview, signal, preference?.value, trigger => pick('existing', trigger),
+            draft = mountCollections(collections, preview, signal, preference?.values, trigger => pick('existing', trigger),
                 selected => void standard(preview, selected), dispose);
         });
     }

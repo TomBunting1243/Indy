@@ -1,3 +1,4 @@
+import * as feedback from '../src/save-feedback';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Component, Modal, type TFile} from 'obsidian';
 import {connectFolioAppearance} from '../src/folio-appearance';
@@ -85,7 +86,12 @@ vi.mock('obsidian', async original => {
         }
         showAtPosition() {document.body.append(this.root);}
     }
-    return {...host, Modal, SuggestModal: Suggest, FuzzySuggestModal: Suggest, Setting, Menu};
+    class Notice extends host.Notice {
+        containerEl = document.body.createDiv({cls: 'notice'});
+        messageEl = this.containerEl.createDiv({cls: 'notice-message'});
+        hide() {this.containerEl.remove();}
+    }
+    return {...host, Modal, SuggestModal: Suggest, FuzzySuggestModal: Suggest, Setting, Menu, Notice};
 });
 
 beforeEach(() => {
@@ -203,6 +209,40 @@ function button(root: ParentNode, text: string) {
     expect(found, text).toHaveLength(1);
     return found[0];
 }
+
+it.each(['complete', 'partial', 'unconfirmed'] as const)('pasted-list save pulses only on a complete receipt · %s', async mode => {
+    const h = fixture(), pulse = vi.spyOn(feedback, 'pulseSavedReceipt');
+    vi.spyOn(ListProviders.prototype, 'lookup').mockImplementation(async entry =>
+        [{title: entry.title, id: entry.title, year: '', fact: '', cover: ''}]);
+    vi.spyOn(ListProviders.prototype, 'details').mockImplementation(async choice => {
+        if (mode === 'partial' && choice.title === 'South') throw Error('missing details');
+        return {metadata: {title: choice.title}, status: 'Backlog', today: '2026-01-03'};
+    });
+    const add = vi.fn(async (requests: readonly Record<string, unknown>[]) => ({
+        files: mode === 'unconfirmed' ? [] : requests.map((_, i) => h.note('Library/Movies/' + i + '.md', 'a film')),
+        undo: async () => {},
+    }));
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => ({add}), today: () => '2026-01-03', cover: () => '', register: vi.fn()},
+    {medium: 'movie', text: 'North\nSouth'});
+    list.open();
+    const root = list.modalEl;
+    button(root, 'Find 2 titles').click();
+    await vi.waitFor(() => expect(button(root, 'Add 2').disabled).toBe(false));
+    expect(pulse).not.toHaveBeenCalled();
+    button(root, 'Add 2').click();
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    if (mode === 'complete') {
+        await vi.waitFor(() => expect(pulse).toHaveBeenCalledExactlyOnceWith(
+            document.querySelector('.notice .library-toast-label'), 'add'));
+        expect(document.querySelector('.notice .library-toast-label [data-library-saved-receipt="add"]')).not.toBeNull();
+        expect(document.querySelector('.notice .library-toast-action')?.textContent).toBe('Undo');
+        expect(root.isConnected).toBe(false);
+    } else {
+        await vi.waitFor(() => expect(root.textContent).not.toContain('Adding 2…'));
+        expect(pulse).not.toHaveBeenCalled();
+    }
+});
 
 it('keeps a phone list bound through redraw, candidate cancellation and Back without a second lookup', async () => {
     document.body.classList.add('is-mobile');
@@ -400,4 +440,25 @@ it('does not bind a queued phone prompt until mount and releases its predecessor
     expect(skipped.modalEl.isConnected).toBe(false);
     expect(h.bind).toHaveBeenCalledTimes(2);
     cancel(next.modalEl);
+});
+
+it('keeps all conflicting Google list candidates visible with official attribution and canonical edition links', async () => {
+    document.body.classList.add('is-mobile');
+    const h=fixture();
+    const google={configured:async()=>true,search:async()=>['first','second'].map(id=>({source:'googleBooks',id,sourceUrl:'https://books.google.com/books?id='+id,
+        volumeInfo:{title:'Fixture '+id,industryIdentifiers:[{type:'ISBN_10',identifier:'0140328726'}]}}))};
+    const rows=()=>[{file:{path:'Library/Books/Saved.md'},title:'Saved',year:'',frontmatter:{'Google Books ID':'other','ISBN 10':'0140328726'}}] as never;
+    const list=new ListAddSheet({app:h.app,providers:{googleBooks:google} as never,compat:{} as never,rows,batch:async()=>null,
+        today:()=> '2001-01-01',cover:()=>'',register:vi.fn()},{medium:'book',text:'Fixture'});
+    list.open();button(list.modalEl,'Find 1 title').click();
+    await vi.waitFor(()=>expect(list.modalEl.querySelector<HTMLButtonElement>('.library-list-row')?.disabled).toBe(false));
+    expect(list.modalEl.querySelector('img[alt="Powered by Google"]')).not.toBeNull();
+    list.modalEl.querySelector<HTMLButtonElement>('.library-list-row')!.click();
+    const child=prompt('library-list-candidate','Which Fixture?'), input=child.querySelector('input')!;
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(()=>expect(child.querySelectorAll('.suggestion-item[aria-disabled="true"]')).toHaveLength(2));
+    const links=[...child.querySelectorAll<HTMLAnchorElement>('a')];
+    expect(links.map(a=>a.href)).toEqual(['https://books.google.com/books?id=first','https://books.google.com/books?id=second']);
+    expect(child.querySelectorAll('img[alt="Powered by Google"]')).toHaveLength(2);
+    expect(button(list.modalEl,'Add 0').disabled).toBe(true);
 });

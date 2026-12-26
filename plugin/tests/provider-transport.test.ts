@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import type {RequestUrlParam, RequestUrlResponse} from 'obsidian';
 import {MemoryProviderCache} from '../src/providers/cache';
@@ -74,6 +74,129 @@ describe('provider transport boundaries', () => {
     it('redacts nested values without discarding public Open Library keys', () => {expect(sanitizePayload({key:'/works/OL3W',nested:[{authorization:'bad',text:'a secret'}]},['secret'])).toEqual({key:'/works/OL3W',nested:[{text:'a [redacted]'}]});});
 });
 
+describe('Google-only browser route without ambient credentials', () => {
+    const google: ProviderRequest = {
+        provider:'googleBooks', identity:'volumes', url:'https://www.googleapis.com/books/v1/volumes/A-1',
+        headers:{'X-Goog-Api-Key':'private-google-fixture'}, secrets:['private-google-fixture'], cache:false,
+    };
+    function reply(options?: {url?: string; redirected?: boolean; status?: number; headers?: Record<string,string>}) {
+        const value = new Response(JSON.stringify({title:'A Book', echo:'private-google-fixture'}),
+            {status:options?.status ?? 200, headers:options?.headers});
+        Object.defineProperties(value, {url:{value:options?.url ?? google.url}, redirected:{value:options?.redirected ?? false}});
+        return {value, body:vi.spyOn(value,'arrayBuffer')};
+    }
+    beforeEach(() => network.request.mockReset());
+    afterEach(() => {vi.unstubAllGlobals();vi.useRealTimers();network.request.mockReset();});
+
+    it('dispatches the key only to the verified GET with redirect rejection and no ambient credentials or HTTP cache', async () => {
+        const {value, body} = reply();
+        const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(value);
+        vi.stubGlobal('activeWindow',{fetch});
+        const cache = new MemoryProviderCache(), get = vi.spyOn(cache,'get'), set = vi.spyOn(cache,'set');
+        const result = await setup({request:undefined,cache}).request(google);
+        expect(result).toEqual({title:'A Book',echo:'[redacted]'});
+        expect(fetch).toHaveBeenCalledExactlyOnceWith(google.url, {
+            method:'GET',headers:google.headers,redirect:'error',credentials:'omit',
+            referrerPolicy:'no-referrer',cache:'no-store',signal:expect.any(AbortSignal),
+        });
+        expect(body).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+        expect(get).not.toHaveBeenCalled();expect(set).not.toHaveBeenCalled();
+    });
+
+    it('does not follow even an otherwise valid foreign redirect or retry with the native requestUrl bridge', async () => {
+        const physical: string[] = [];
+        const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (target, init) => {
+            physical.push(String(target));
+            // The browser would follow an unsafe redirect with a custom header if allowed.
+            if (init?.redirect !== 'error') {
+                physical.push('https://untrusted.example/books');
+                return reply({url:physical[1],redirected:true}).value;
+            }
+            throw new TypeError('redirect refused (private-google-fixture)');
+        });
+        vi.stubGlobal('activeWindow',{fetch});
+        const failure = await setup({request:undefined}).request(google).catch(error=>error);
+        expect(failure).toMatchObject({provider:'googleBooks',code:'network'});
+        expect(String(failure)).not.toContain('private-google-fixture');
+        expect(physical).toEqual([google.url]);
+        expect(fetch).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {redirected:true},
+        {url:'https://untrusted.example/books/v1/volumes/A-1'},
+        {url:'https://www.googleapis.com/books/v1/volumes/B-2'},
+        {url:''},
+        {status:302},
+    ])('rejects unverified response metadata before reading its body (%j)',async changed=>{
+        const {value,body}=reply(changed), fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(value);
+        vi.stubGlobal('activeWindow',{fetch});
+        await expect(setup({request:undefined}).request(google)).rejects.toMatchObject({provider:'googleBooks',code:'payload'});
+        expect(body).not.toHaveBeenCalled();expect(fetch).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+    });
+
+    it('treats a native browser CORS refusal as a redacted network error without using requestUrl',async()=>{
+        const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError('CORS private-google-fixture'));
+        vi.stubGlobal('activeWindow',{fetch});
+        const failure=await setup({request:undefined}).request(google).catch(error=>error);
+        expect(failure).toMatchObject({provider:'googleBooks',code:'network'});
+        expect(String(failure)).not.toContain('private-google-fixture');
+        expect(fetch).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+    });
+
+    it('retains typed Google HTTP quota handling on an exact response',async()=>{
+        const {value}=reply({status:429,headers:{'Retry-After':'120'}});
+        const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(value);
+        vi.stubGlobal('activeWindow',{fetch});
+        const transport=setup({request:undefined,now:()=>10000});
+        await expect(transport.request(google)).rejects.toMatchObject({provider:'googleBooks',code:'rate-limit',status:429,retryAfterMs:120000});
+        await expect(transport.request({...google,identity:'other'})).rejects.toMatchObject({code:'rate-limit',retryAfterMs:120000});
+        expect(fetch).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+    });
+
+    it.each(['timeout','dispose'] as const)('aborts actual Google I/O on %s without a secondary network route',async trigger=>{
+        vi.useFakeTimers();
+        let signal: AbortSignal | null | undefined;
+        const fetch=vi.fn<typeof globalThis.fetch>().mockImplementation((_target,init)=>{
+            signal=init?.signal;
+            return new Promise<Response>((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('private-google-fixture','AbortError')),{once:true}));
+        });
+        vi.stubGlobal('activeWindow',{fetch});
+        const transport=setup({request:undefined,timeoutMs:100});
+        const result=transport.request(google).catch(error=>error);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(signal?.aborted).toBe(false);
+        if(trigger==='dispose') transport.dispose();
+        else await vi.advanceTimersByTimeAsync(100);
+        expect(await result).toMatchObject({provider:'googleBooks',code:trigger==='dispose'?'disposed':'network'});
+        expect(signal?.aborted).toBe(true);
+        expect(fetch).toHaveBeenCalledOnce();expect(network.request).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('validates the initial endpoint before dispatch on the browser route',async()=>{
+        const fetch=vi.fn<typeof globalThis.fetch>();
+        vi.stubGlobal('activeWindow',{fetch});
+        const transport=setup({request:undefined});
+        for(const url of [google.url.replace('https:','http:'),google.url.replace('googleapis.com','googleapis.com.evil.test'),
+            google.url+'?key=private-google-fixture',google.url+'/annotations',google.url.replace('www.','user@www.')]) {
+            await expect(transport.request({...google,url})).rejects.toMatchObject({code:'input'});
+        }
+        expect(fetch).not.toHaveBeenCalled();expect(network.request).not.toHaveBeenCalled();
+    });
+
+    it('leaves the other providers on the existing route and allows explicit test transport injection',async()=>{
+        const fetch=vi.fn<typeof globalThis.fetch>();
+        vi.stubGlobal('activeWindow',{fetch});
+        const request=vi.fn(async()=>response({fixture:true}));
+        expect(await setup({request}).request(google)).toEqual({fixture:true});
+        expect(request).toHaveBeenCalledOnce();
+        network.request.mockResolvedValueOnce(response({other:true}));
+        expect(await setup({request:undefined}).request(input)).toEqual({other:true});
+        expect(network.request).toHaveBeenCalledOnce();expect(fetch).not.toHaveBeenCalled();
+    });
+});
+
 describe('public metadata transport ownership', () => {
     it('does not admit Reader reads, snapshots or writes', async () => {
         const request = vi.fn(async () => response({id: 'fixture'})), transport = setup({request});
@@ -133,6 +256,23 @@ describe('metadata dispatch pacing', () => {
         }
     });
 
+    it('keeps Google and Open Library cooldowns independent when discovery falls back', async () => {
+        let now = 0;
+        const google: ProviderRequest = {provider:'googleBooks', identity:'discovery', cache:false,
+            url:'https://www.googleapis.com/books/v1/volumes?q=discovery'};
+        const request = vi.fn()
+            .mockResolvedValueOnce(response({},429,{'Retry-After':'120'}))
+            .mockResolvedValueOnce(response({},429,{'Retry-After':'30'}))
+            .mockResolvedValue(response({ok:true}));
+        const transport = setup({now:() => now, sleep:async ms => {now += ms;}, request});
+        await expect(transport.request(google)).rejects.toMatchObject({code:'rate-limit',retryAfterMs:120000});
+        await expect(transport.attempt(book('fallback'))).resolves.toEqual({kind:'rate-limit',retryAfterMs:30000});
+        now = 30000;
+        await expect(transport.request(book('ready'))).resolves.toEqual({ok:true});
+        await expect(transport.request(google)).rejects.toMatchObject({code:'rate-limit',retryAfterMs:90000});
+        expect(request).toHaveBeenCalledTimes(3);
+    });
+
     it('paces four list lanes and coalesced retries, while cached reads bypass the queue', async () => {
         let now = 0;
         const starts: number[] = [];
@@ -147,6 +287,102 @@ describe('metadata dispatch pacing', () => {
         expect(starts).toHaveLength(5);
     });
 
+    it.each([['60', 60000], ['Wed, 23 Dec 2026 00:02:01 GMT', 120000], ['999999999999999999999999', Number.MAX_SAFE_INTEGER]] as const)(
+        'honors a full server deadline (%s) across uncached identities without sleeping the UI or blocking cache and other providers', async (header, duration) => {
+        let now = Date.parse('2026-12-23T00:00:00Z');
+        const starts: string[] = [], sleep = vi.fn(async (ms: number) => {now += ms;});
+        const transport = setup({now: () => now, sleep, request: async req => {
+            starts.push(req.url);
+            return req.url.endsWith('limited') ? response({},429,{'rEtRy-AfTeR': header}) : response({found:true});
+        }});
+        await transport.request(book('cached'));
+        now += 1000;
+        await expect(transport.request(book('limited'))).rejects.toMatchObject({provider:'openLibrary',code:'rate-limit',status:429});
+        await expect(transport.attempt(book('another'))).resolves.toMatchObject({kind:'rate-limit'});
+        expect(await transport.request(book('cached'))).toEqual({found:true});
+        expect(await transport.request(input)).toEqual({found:true});
+        expect(starts).toHaveLength(3);
+        expect(sleep).not.toHaveBeenCalled();
+        if (duration < Number.MAX_SAFE_INTEGER) {
+            now += duration - 1;
+            await expect(transport.request(book('early'))).rejects.toMatchObject({code:'rate-limit',status:429,retryAfterMs:1});
+            now++;
+            expect(await transport.request(book('ready'))).toEqual({found:true});
+            expect(starts).toHaveLength(4);
+        }
+    });
+    it('rechecks pending reads and the bridge fallback when an already-sent request reports 429', async () => {
+        vi.useFakeTimers();
+        const fetch = vi.fn();
+        vi.stubGlobal('activeWindow', {fetch});
+        try {
+            let finish!: (r: RequestUrlResponse) => void;
+            network.request.mockReset().mockImplementationOnce(() => new Promise<RequestUrlResponse>(resolve => {finish=resolve;}))
+                .mockRejectedValueOnce(new Error('net::ERR_FAILED'));
+            const transport = setup({request:undefined});
+            const first = Promise.allSettled([transport.request(book('first'))]);
+            await vi.advanceTimersByTimeAsync(0);
+            const rest = Promise.allSettled([transport.request(book('bridge')),transport.request(book('queued'))]);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(network.request).toHaveBeenCalledTimes(2);
+            finish(response({},429,{'Retry-After':'120'}));
+            await vi.advanceTimersByTimeAsync(4000);
+            for (const actual of [...await first,...await rest])
+                expect(actual).toMatchObject({status:'rejected',reason:{code:'rate-limit',status:429}});
+            expect(network.request).toHaveBeenCalledTimes(2);
+            expect(fetch).not.toHaveBeenCalled();
+        } finally {vi.useRealTimers();vi.unstubAllGlobals();delete (window as Window & {__libraryNetworkStopped?:boolean}).__libraryNetworkStopped;}
+    });
+    it('retains the longest overlapping deadline, even if later observations specify a shorter one', async () => {
+        vi.useFakeTimers();
+        try {
+            const pending: Array<(v: RequestUrlResponse)=>void> = [];
+            const transport = setup({maxRetries:0,request: () => new Promise(resolve=>pending.push(resolve))});
+            const work = Promise.allSettled([transport.request(book('a')),transport.request(book('b'))]);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(pending).toHaveLength(2);
+            pending[0](response({},429,{'Retry-After':'120'})); await vi.advanceTimersByTimeAsync(100);
+            pending[1](response({},429,{'Retry-After':'6'})); await work;
+            expect(await transport.attempt(book('other'))).toEqual({kind:'rate-limit',retryAfterMs:119900});
+        } finally {vi.useRealTimers();}
+    });
+    it('still respects a late response after the caller times out', async () => {
+        vi.useFakeTimers();
+        try {
+            let finish!: (v: RequestUrlResponse)=>void;
+            const request = vi.fn(() => new Promise<RequestUrlResponse>(resolve=>{finish=resolve;}));
+            const transport = setup({timeoutMs:100,request});
+            const work = Promise.allSettled([transport.request(book('late'))]);
+            await vi.advanceTimersByTimeAsync(101);
+            expect((await work)[0]).toMatchObject({status:'rejected',reason:{code:'network'}});
+            finish(response({},429,{'Retry-After':'100'})); await vi.advanceTimersByTimeAsync(0);
+            await expect(transport.request(book('other'))).rejects.toMatchObject({code:'rate-limit',status:429,retryAfterMs:100000});
+            expect(request).toHaveBeenCalledOnce();
+        } finally {vi.useRealTimers();}
+    });
+    it('refuses excess local queue entries as busy, without inventing an upstream HTTP status', async () => {
+        vi.useFakeTimers();
+        try {
+            const request=vi.fn(async () => response({ok:true}));
+            const transport=setup({request});
+            const work=Promise.allSettled(Array.from({length:10},(_,i)=>transport.request(book(String(i)))));
+            await vi.advanceTimersByTimeAsync(6000);
+            const rows=await work;
+            expect(rows.some(row=>row.status==='rejected')).toBe(true);
+            expect(rows.some(row=>row.status==='fulfilled')).toBe(true);
+            for (const row of rows.filter(row=>row.status==='rejected'))
+                expect(row.reason).toMatchObject({code:'busy',status:undefined});
+            expect(request.mock.calls.length).toBe(rows.filter(row=>row.status==='fulfilled').length);
+        } finally {vi.useRealTimers();}
+    });
+    it('backs off for malformed headers and does not retry on an early timer wake', async () => {
+        let now = 0;
+        const sleep = vi.fn(async (ms: number) => {now += ms - 1;});
+        const request = vi.fn(async () => response({},429,{'Retry-After':'???'}));
+        const transport = setup({now:()=>now,sleep,request});
+        await expect(transport.request(book('test'))).rejects.toMatchObject({code:'rate-limit',status:429,retryAfterMs:1});
+        expect(sleep.mock.calls).toEqual([[500]]);expect(request).toHaveBeenCalledOnce();
+    });
     it('shares IGDB data capacity across endpoints, excluding OAuth and unrelated requests', async () => {
         let now = 0;
         const starts: number[] = [];
@@ -183,7 +419,7 @@ describe('metadata dispatch pacing', () => {
         const request = vi.fn(async () => response({}));
         const transport = setup({request, now: () => now, sleep: async () => {now += 6000;}});
         await transport.request(book('a'));
-        await expect(transport.request(book('b'))).rejects.toMatchObject({code:'rate-limit'});
+        await expect(transport.request(book('b'))).rejects.toMatchObject({code:'busy',status:undefined});
         const closing = setup({request, now: () => now, sleep: async () => {closing.dispose();}});
         await closing.request(book('c'));
         await expect(closing.request(book('d'))).rejects.toMatchObject({code:'disposed'});

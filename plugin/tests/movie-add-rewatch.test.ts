@@ -1,3 +1,4 @@
+import * as feedback from '../src/save-feedback';
 import {bindDocumentDefaults} from '../src/document-defaults';
 import {bindTestProviders} from './add-provider-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -197,8 +198,9 @@ const submit = () => document.querySelector<HTMLButtonElement>('.jp-step .mod-ct
 type Place = 'Theater' | 'Plex' | 'Service or format';
 type Journey = {completed: boolean; date: string; where: Place; review: string};
 
-async function submitViewing(root: string, {completed, date, where, review}: Journey, plain = false) {
-    const f = await open(root, completed), path = f.file.path;
+async function submitViewing(root: string, {completed, date, where, review}: Journey, plain = false, input?: string) {
+    const pulse = vi.spyOn(feedback, 'pulseSavedReceipt').mockImplementation(() => {});
+    const f = await open(root, completed, input), path = f.file.path;
     if (plain) bindDocumentDefaults(f.app, () => undefined, () => true, () => true);
     expect(readHistory(f.before.get(path)!)).toEqual(completed ? [initial] : []);
     button('button', 'Library')!.click();
@@ -235,7 +237,11 @@ async function submitViewing(root: string, {completed, date, where, review}: Jou
     await vi.waitFor(() => expect(undo(), document.body.textContent ?? '').toHaveLength(1), {timeout: 4000});
     expect(undo()[0].closest('.jp-foot > .jp-receipts > .jp-message')).not.toBeNull();
     expect(document.querySelector('.notice')).toBeNull();
-    expect(document.querySelector('.jp-summary .jp-link')?.textContent).toBe(completed ? '1 rewatch' : '1 change');
+    const counter = document.querySelector<HTMLButtonElement>('.jp-summary .jp-link');
+    expect(counter?.textContent).toBe(completed ? '1 rewatch' : '1 change');
+    expect(pulse).toHaveBeenCalledExactlyOnceWith(counter, 'log');
+    window.dispatchEvent(new Event('resize'));
+    expect(document.querySelector('.jp-summary .jp-link')).toBe(counter);
     const receipt = undo()[0].closest('.jp-toast')?.textContent;
     const saved = await f.raw.vault.read(f.file);
     const after = new Map(f.texts);
@@ -244,6 +250,8 @@ async function submitViewing(root: string, {completed, date, where, review}: Jou
     undo()[0].click();
     await vi.waitFor(() => expect(document.querySelector('.jp-toast')?.textContent).toContain('Undid ' + title));
     expect(f.texts).toEqual(f.before);
+    expect(pulse).toHaveBeenCalledExactlyOnceWith(counter, 'log');
+    expect(counter?.isConnected).toBe(false);
     expect(f.files.get(path)).toBe(f.file);
     expect(receipt).toContain(f.file.basename);
     expect(receipt).toContain(completed ? 'Rewatch logged' : 'Watched');
@@ -307,6 +315,17 @@ it.each([false,true])('writes a first-watch title grade but never substitutes th
     expect(fm.Rating).toBe(completed ? 'A' : 'B+');
     if (completed) expect(body).not.toContain('library-grade:v1');
     else expect(body).toContain('**B+** <!-- library-grade:v1 -->');
+});
+
+it('a registered rewatch relocates a generated EOF table before Details, and receipt Undo restores the original bytes', async () => {
+    const history = '## Rewatches\n| Date | Grade | Theater | Notes |\n| ---- | ----- | ------- | ----- |\n' + originalRow + '\n';
+    const input = movieBytes(true).replace('---\n## Review','---\n> [!quick-note] Quick note\n> On my list.\n\n## Review')
+        .replace(/^## Completion History\n(?:\|[^\n]*\n)+\n/mu,'').replace('## Sources','## Details') + '\n## Connections\n\n\x60\x60\x60library\nview media-stacks\n\x60\x60\x60\n\n' + history;
+    // The shared journey checks all writes, the actual Undo receipt and exact original bytes.
+    const saved = await submitViewing(chosen, {completed:true,date:later,where:'Plex',review:''}, true, input);
+    expect(saved.indexOf('## Rewatches')).toBeLessThan(saved.indexOf('## Details'));
+    expect(saved).toContain(originalRow);
+    expect(readHistory(saved)).toEqual([{date:later,label:'Rewatched',detail:'B+ · Plex',note:newNote},initial]);
 });
 
 describe('Watch dates in registered Movie Add', () => {

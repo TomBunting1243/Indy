@@ -22,7 +22,7 @@ const scalar: Normalize = value => typeof value === 'number' && Number.isSafeInt
     ? String(value) : text(value);
 const normalized: Normalize = value => text(value)?.toLowerCase();
 const optional = (normalize: Normalize): Normalize => value => value === null || value === '' ? '' : normalize(value);
-const statuses = new Set(['reading', 'queue', 'backlog', 'index', 'completed']);
+const statuses = new Set(['reading', 'queue', 'backlog', 'index', 'completed', 'wishlist']);
 const status: Normalize = value => {
     const label = normalized(value);
     return label && statuses.has(label) ? label : undefined;
@@ -68,10 +68,10 @@ export function peerBookIsbnKey(id: string): string | undefined {
  * code; the parsed values returned below are never rewritten or coerced. */
 export function readBookAddPeerFrontmatter(content: string): Fm {
     const fm = readLiteralBookPeerHeader(content);
-    if (Object.keys(fm).some(key => !names.has(key) && canonicalKeys.has(foldKey(key)))) throw propertiesError();
-    if (coherent(fm, authority.type, normalized) !== 'book' || !coherent(fm, authority.title, text)) throw propertiesError();
+    assertBookLiteralIdentity(fm);
     const state = coherent(fm, authority.status, status);
-    if (!state) throw propertiesError();
+    // A legacy Book may have identity but no lifecycle. A rank or status tag contradicts that absence.
+    if (state === undefined && Object.hasOwn(fm, 'Queue Position')) throw propertiesError();
     if (state === 'queue') {
         const rank = coherent(fm, authority.queue, numericId);
         if (!rank || !Number.isSafeInteger(Number(rank))) throw propertiesError();
@@ -81,9 +81,16 @@ export function readBookAddPeerFrontmatter(content: string): Fm {
         if (!Array.isArray(fm.tags) || strings(fm.tags) === undefined) throw propertiesError();
         for (const tag of fm.tags as readonly string[]) {
             const statusTag = /^#?status\//iu.exec(tag.trim());
-            if (statusTag && status(tag.trim().slice(statusTag[0].length)) !== state) throw propertiesError();
+            if (statusTag && (state === undefined || status(tag.trim().slice(statusTag[0].length)) !== state)) throw propertiesError();
         }
     }
+    return fm;
+}
+
+/** Shared, read-only identity checks. Grants no authority over peers or notes. */
+export function assertBookLiteralIdentity(fm: Fm): void {
+    if (Object.keys(fm).some(key => !names.has(key) && canonicalKeys.has(foldKey(key)))) throw propertiesError();
+    if (coherent(fm, authority.type, normalized) !== 'book' || !coherent(fm, authority.title, text)) throw propertiesError();
     coherent(fm, authority.subtitle, optional(text));
     coherent(fm, authority.canonicalTitle, optional(text));
     coherent(fm, authority.authors, optional(strings));
@@ -101,5 +108,4 @@ export function readBookAddPeerFrontmatter(content: string): Fm {
     const isbns = [coherent(fm, authority.isbn10, optional(propertyIsbn(10))),
         coherent(fm, authority.isbn13, optional(propertyIsbn(13))), coherent(fm, authority.isbn, optional(propertyIsbn()))].filter(Boolean);
     if (new Set(isbns).size > 1) throw propertiesError();
-    return fm;
 }

@@ -70,6 +70,26 @@ function render() {
     return {containerEl, scroller, rows, panel, plugin, details, summary, field, choose, mock};
 }
 
+it('offers linked or downloaded posters for new titles in Metadata services without rewriting notes', async () => {
+    const h = render(), name = 'Download posters for new titles', row = h.rows.get(name)!;
+    expect(row.settingEl.closest('[data-group]')?.getAttribute('data-group')).toBe('Metadata services');
+    expect(row.desc).toContain('links to the online poster or cover');
+    expect(row.desc).toContain('Artwork folder beside the note');
+    expect(row.desc).toContain('run Library: Page actions… and choose Download current poster');
+    expect(row.desc).toContain('If the download fails, the note keeps the online link');
+    expect(row.desc).toContain('Existing notes stay as they are');
+    expect(h.plugin.settings.downloadNewPosters).toBe(false);
+    expect(h.plugin.saveSettings).not.toHaveBeenCalled();
+    for (const value of [true, false]) {
+        h.field(name).click();
+        await settle();
+        expect(h.plugin.settings.downloadNewPosters).toBe(value);
+        h.panel.refresh();
+        expect(h.field(name).classList.contains('is-enabled')).toBe(value);
+    }
+    expect(h.mock.writes).toEqual([]);
+});
+
 it('groups controls by task and keeps the whole panel bound to appearance and motion', async () => {
     const h = render();
     const {containerEl, plugin, panel} = h;

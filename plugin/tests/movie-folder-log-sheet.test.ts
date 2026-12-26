@@ -1,3 +1,4 @@
+import * as feedback from '../src/save-feedback';
 import {readFileSync} from 'node:fs';
 import {bindTestProviders} from './add-provider-fixture';
 import {bindFinishDateDefault} from '../src/finish-date-default';
@@ -304,6 +305,7 @@ describe('selected Movie log sheet', () => {
         const {source, path} = await manualAdd();
         const f = fixture(source, path);
         expect(await f.index()).toMatchObject({Title: title, Type: 'movie', Status: 'Queue'});
+        const pulse = vi.spyOn(feedback, 'pulseSavedReceipt');
         const first = await open(f);
         expect(get('.modal-title').textContent).toBe('Log watch');
         expect(get('.library-finish-identity h3').textContent).toBe(title);
@@ -313,7 +315,9 @@ describe('selected Movie log sheet', () => {
         expect([...first.grade.options].map(option => option.value)).toEqual(['', ...GRADES]);
         expect(first.notes.value).toBe('');
         expect(first.notes.hasAttribute('maxlength')).toBe(false);
-        expect(document.getElementById(first.notes.getAttribute('aria-describedby')!)?.textContent).toContain('280');
+        expect(first.notes.getAttribute('aria-label')).toBe('Viewing notes');
+        expect(first.modal.textContent).not.toContain('One line of plain text');
+        expect(first.notes.getAttribute('aria-invalid')).toBe('false');
         expect(first.save.textContent).toBe('Save');
         expect([...first.modal.querySelectorAll<HTMLElement>('[data-field]')].map(el => el.dataset.field))
             .toEqual(['Watched', 'Watched on', 'Name', 'Theater', 'Grade', 'Viewing notes']);
@@ -323,6 +327,8 @@ describe('selected Movie log sheet', () => {
         first.save.click();
         expect(await first.done).toBe(true);
         expect(first.modal.isConnected).toBe(false);
+        expect(pulse.mock.calls.map(([target, kind]) => [target.ownerDocument, kind])).toEqual([[first.modal.ownerDocument, 'log']]);
+        expect(document.querySelector('.library-toast-label > [data-library-saved-receipt]')).toBeTruthy();
         expect(notices).toHaveBeenCalledOnce();
         expect(recentChanges()).toHaveLength(1);
         const beforeRepeat = new Map(f.texts), fm = await f.index();
@@ -339,6 +345,7 @@ describe('selected Movie log sheet', () => {
         change(repeat.notes, 'Earlier | matinee');
         repeat.save.click();
         expect(await repeat.done).toBe(true);
+        expect(pulse.mock.calls.map(([target, kind]) => [target.ownerDocument, kind])).toEqual([[first.modal.ownerDocument, 'log'], [repeat.modal.ownerDocument, 'log']]);
         expect(notices).toHaveBeenCalledTimes(2);
         expect(recentChanges()).toHaveLength(2);
         expect(document.querySelectorAll('.library-toast-action')).toHaveLength(1);
@@ -424,6 +431,8 @@ describe('selected Movie log sheet', () => {
         }
         change(sheet.date, today);
         change(sheet.notes, 'x'.repeat(281));
+        expect(sheet.error.textContent).toBe('Remove 1 character.');
+        expect(sheet.notes.getAttribute('aria-invalid')).toBe('true');
         expect(sheet.save.disabled).toBe(true);
         change(sheet.notes, '[[Other note]]');
         sheet.save.click();
@@ -432,6 +441,7 @@ describe('selected Movie log sheet', () => {
         expect(f.writes).toEqual([]);
         expect(notices).not.toHaveBeenCalled();
         change(sheet.notes, 'x'.repeat(280));
+        expect(sheet.notes.getAttribute('aria-invalid')).toBe('false');
         expect(sheet.error.textContent).toBe('');
         sheet.save.click();
         expect(await sheet.done).toBe(true);
@@ -498,6 +508,7 @@ describe('selected Movie log sheet', () => {
     });
 
     it('refuses another save or a success receipt after a lost acknowledgement', async () => {
+        const pulse = vi.spyOn(feedback, 'pulseSavedReceipt');
         const f = fixture(), sheet = await open(f);
         const process = f.app.vault.process.bind(f.app.vault);
         vi.spyOn(f.app.vault, 'process').mockImplementationOnce(async (file, edit) => {
@@ -510,6 +521,7 @@ describe('selected Movie log sheet', () => {
         sheet.save.dispatchEvent(new MouseEvent('click'));
         sheet.close.click();
         expect(await sheet.done).toBe(false);
+        expect(pulse).not.toHaveBeenCalled();
         expect(f.writes).toHaveLength(1);
         expect(notices).not.toHaveBeenCalled();
         expect(recentChanges()).toEqual([]);
@@ -636,7 +648,10 @@ describe.each(['desktop', 'mobile'] as const)('selected-folder Movie Log dialog 
         const sheet = await raisedFolderSheet(f);
         expect(sheet.modal.classList.contains('library-mobile-sheet')).toBe(device === 'mobile');
         expect(get('.modal-title').textContent).toBe(heading);
-        expect(sheet.dialog.getAttribute('aria-label')).toBe(heading);
+        expect(sheet.notes.style.getPropertyValue('--no-tooltip')).toBe('true');
+        expect(sheet.close.style.getPropertyValue('--no-tooltip')).toBe('');
+        expect(sheet.dialog.hasAttribute('aria-label')).toBe(false);
+        expect(document.getElementById(sheet.dialog.getAttribute('aria-labelledby')!)).toBe(get('.modal-title'));
         change(sheet.notes, 'Unsaved viewing');
         const remove = vi.spyOn(sheet.close, 'removeEventListener');
         expect(sheet.key(key, true)).toBe(false);
@@ -674,7 +689,7 @@ describe.each(['desktop', 'mobile'] as const)('selected-folder Movie Log dialog 
             expect(sheet.key('Enter')).toBe(true);
             expect(sheet.clicks).toHaveBeenCalledOnce();
             expect(sheet.modal.isConnected).toBe(true);
-            expect(sheet.dialog.getAttribute('aria-label')).toBe('Log watch');
+            expect(document.getElementById(sheet.dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Log watch');
             expect(sheet.save.disabled && sheet.notes.disabled).toBe(true);
             sheet.save.dispatchEvent(new MouseEvent('click'));
             expect(f.texts).toEqual(before);
@@ -703,7 +718,7 @@ describe.each(['desktop', 'mobile'] as const)('selected-folder Movie Log dialog 
         sheet.save.click();
         if (cause === 'lost reply') await vi.waitFor(() => expect(sheet.error.textContent).toBe('Couldn’t confirm the save. Check the movie note before logging this viewing again.'));
         else await vi.waitFor(() => expect(sheet.error.textContent).toMatch(/changed|replaced/i));
-        expect(sheet.dialog.getAttribute('aria-label')).toBe('Log watch');
+        expect(document.getElementById(sheet.dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Log watch');
         expect(sheet.save.disabled && sheet.notes.disabled).toBe(true);
         expect(sheet.notes.value).toBe('Keep this draft');
         const locked = new Map(f.texts);

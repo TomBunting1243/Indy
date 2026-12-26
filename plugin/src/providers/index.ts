@@ -1,3 +1,5 @@
+import {createGoogleBooks} from './google-books';
+export {googleDiscoveryMayFallback} from './google-books';
 import {input, positive, object, rows, address} from './validation';
 import type {SecretId} from '../keys';
 import {ProviderError, ProviderTransport} from './transport';
@@ -221,7 +223,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
             });
         },
         async details(work: string): Promise<OpenLibraryWork> {active('openLibrary'); if (!/^\/works\/OL\d+W$/u.test(work)) throw new ProviderError('openLibrary','input');
-            return readObject({provider:'openLibrary',identity:'work:' + work,url:'https://openlibrary.org' + work + '.json'}, value => {
+            return readObject({provider:'openLibrary',identity:'document:' + work,url:'https://openlibrary.org' + work + '.json'}, value => {
                 if (value.key !== work || typeof value.title !== 'string') throw new ProviderError('openLibrary','payload'); return value as unknown as OpenLibraryWork;
             });
         },
@@ -234,6 +236,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
             });
         },
     };
-    return {tmdb,igdb,openLibrary,clearCache: () => transport.clearCache(),dispose() {disposed = true; oauth = null; oauthFlight = null; transport.dispose();}};
+    const googleBooks = createGoogleBooks(transport, () => keys.get('jack-library-google-books'), () => active('googleBooks'));
+    return {tmdb,igdb,openLibrary,googleBooks,clearCache: () => transport.clearCache(),dispose() {disposed = true; oauth = null; oauthFlight = null; transport.dispose();}};
 }
 export type Providers = ReturnType<typeof createProviders>;
