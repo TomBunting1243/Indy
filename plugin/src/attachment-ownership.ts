@@ -218,12 +218,6 @@ export class AttachmentBatch {
             this.note.owner();
             await restore?.();
             await this.cleanup();
-            if (this.currentPoster && this.madeFolder && this.folder && !this.folder.children.length) {
-                this.identity();
-                await moveToTrash(this.note.app, this.folder);
-                this.note.owner();
-                if (this.note.app.vault.getAbstractFileByPath(this.directory)) throw new AttachmentChanged(this.directory);
-            }
         } catch (cause) {throw this.warning(cause);}
     }
 
@@ -236,7 +230,9 @@ export class AttachmentBatch {
         }
         try {
             await this.cleanup();
-            if (this.madeFolder && this.folder && !this.pending) {
+            // Current poster cleanup owns only the image. An apparently empty
+            // folder can contain unindexed files or gain a child during Trash.
+            if (!this.currentPoster && this.madeFolder && this.folder && !this.pending) {
                 this.identity();
                 if (!this.folder.children.length) {
                     await moveToTrash(this.note.app, this.folder);

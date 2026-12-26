@@ -64,6 +64,8 @@ describe('Download current poster via scoped Page actions',()=>{
         expect(f.action()).toBeNull();expect(undoToast).toHaveBeenCalledOnce();f.expire();f.advance();
         await vi.mocked(undoToast).mock.calls[0][1]!();
         expect(f.texts.get(f.path)).toBe(f.before);expect(f.images.size).toBe(0);
+        expect(f.files.has(f.parent.path+'/Artwork')).toBe(true);
+        expect(f.trash).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({path}));
     });
     it('refuses inactive, stale, unassigned, moved, changed and replaced targets before downloading',async()=>{
         for(const stale of ['inactive','settings','unassigned','moved','root','peer','text','mtime'] as const){
@@ -188,7 +190,8 @@ it.each(['dirty','parent','clean'])('guards Book compensation inside the restore
     await expect(f.action()!()).rejects.toThrow();
     expect(attempts).toBe(2);expect(undoToast).not.toHaveBeenCalled();
     if(fault==='clean') {
-        expect(f.texts.get(f.path)).toBe(f.before);expect(f.images.size).toBe(0);expect(f.files.has(f.root+'/Artwork')).toBe(false);
+        expect(f.texts.get(f.path)).toBe(f.before);expect(f.images.size).toBe(0);expect(f.files.has(f.root+'/Artwork')).toBe(true);
+        expect(f.trash).toHaveBeenCalledOnce();
     }else{
         expect(f.texts.get(f.path)).toContain('display_cover:');expect(f.images.size).toBe(1);expect(f.trash).not.toHaveBeenCalled();
     }
