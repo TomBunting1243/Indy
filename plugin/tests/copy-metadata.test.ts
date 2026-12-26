@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {expect,it} from 'vitest';
 import {copyMetadata} from '../src/copy-metadata';
 it('preserves plain graph aliases, cycles, own proto keys and sparse arrays without leaking objects',()=>{

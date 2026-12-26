@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe,it,expect} from 'vitest';
 import {displayDate,displayGrade,plainQuickNote,gradeOffered} from '../src/display-format';
 describe('shared display formatting',()=>{

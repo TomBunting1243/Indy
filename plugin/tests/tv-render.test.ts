@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {parse} from 'yaml';
 import {renderTvSeason, renderTvShow, type TvRenderMeta, type TvRenderShow} from '../src/tv-render';

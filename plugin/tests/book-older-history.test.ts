@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {bookReadTable, splitMedia, updateBookProgress} from '../src/media-add-writer-core';
 

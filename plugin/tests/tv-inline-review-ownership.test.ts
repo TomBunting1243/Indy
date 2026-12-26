@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {tvEpisodeSections} from '../src/tv-inline-review';
 import {currentEpisodeReview, legacyEpisodeGrade, replaceLegacyEpisodeGrade, seasonEpisodeReview} from '../src/tv-season-review';
