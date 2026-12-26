@@ -117,10 +117,22 @@ describe('paired automatic catalog posters',()=>{
     await expect(f.writer.commit([doc])).rejects.toMatchObject({hasPartialWrites:true});
     expect(f.texts.has(doc.path)).toBe(true);expect(f.binaries.size).toBe(1);expect(f.trash).not.toHaveBeenCalled();
  });
- it('keeps shared image if another unrelated note might refer to it',async()=>{
+ it.each(['canvas','md','resolved'])('retains the poster without failing title Undo when a %s peer appears',async kind=>{
     const f=fixture('movie'),doc=await f.add();const r=await f.writer.commit([doc]);
-    f.addFile('Elsewhere/Peer.canvas','fixture');
+    const peer=f.addFile('Elsewhere/Peer.'+(kind==='canvas'?'canvas':'md'),'fixture');
+    if(kind==='resolved')f.app.metadataCache.resolvedLinks[peer.path]={[String(splitMediaFrontmatter(f.texts.get(doc.path)!).fm.display_cover)]:1};
     await f.writer.undo(r.id);expect(f.texts.has(doc.path)).toBe(false);expect(f.binaries.size).toBe(1);
+ });
+ it('keeps a possibly shared staged poster and reports the original rollback reason',async()=>{
+    const f=fixture('movie'),doc=await f.add();
+    const beforeCreate=()=>{
+        if(!f.binaries.size)return;
+        f.addFile('Elsewhere/Other.md','private');
+        throw Error('Playlist changed');
+    };
+    await expect(f.writer.commit([doc],'Added',{silent:true,beforeCreate})).rejects.toThrow('Playlist changed');
+    expect(f.texts.has(doc.path)).toBe(false);expect(f.binaries.size).toBe(1);
+    expect(f.texts.get('Elsewhere/Other.md')).toBe('private');expect(f.trash).not.toHaveBeenCalled();
  });
  it('a poster-aware group publishes neither title if the selected playlist becomes stale during acquisition',async()=>{
     const f=fixture('movie'),doc=await f.add();let active=true;

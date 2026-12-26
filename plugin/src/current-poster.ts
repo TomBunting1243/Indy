@@ -1,8 +1,10 @@
+import {pinnedGoogleBook} from './book-provider-identities';
+
 /** Only the current title's own raster poster, never a related note's or an arbitrary URL. */
 export function currentPosterUrl(kind: string, fm: Record<string, unknown>): string | null {
     // A remote cover may be displayed without permission to retain it. Never
     // use a Google-owned (or ambiguously attributed) Book as an artwork source.
-    if (kind === 'book' && hasGoogleSource(fm)) return null;
+    if (kind === 'book' && (hasGoogleSource(fm) || pinnedGoogleBook(fm).kind !== 'none')) return null;
     const values = ['display_cover', 'Cover', 'cover', 'Poster', 'poster_url'].filter(key => Object.hasOwn(fm, key)).map(key => fm[key]);
     const url = values[0];
     if (!url || typeof url !== 'string' || values.some(value => value !== url)) return null;

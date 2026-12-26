@@ -192,14 +192,16 @@ export async function stageCreationPoster(app: App, kind: Kind, notePath: string
     try {await verify();} catch (error) {throw partial(path,error);}
     scope.peers.recordImage(file,() => verify());
     return {path,content,verify,enabled: () => !!enabled(),discard: async () => {
-        const guard = await verify(undefined,true);
+        // Once the title is gone, a peer reference means retain the poster. The
+        // stricter group preflight still applies before TV starts removing notes.
+        const guard = await verify();
         if (vault.getAbstractFileByPath(notePath) || await vault.adapter.exists(notePath)) throw changed(notePath);
         const exclusive = await scope.peers.exclusive(file);
         guard();
-        if (vault.getAbstractFileByPath(notePath) || linked(app,path)) throw changed(path);
+        if (vault.getAbstractFileByPath(notePath)) throw changed(notePath);
         // Obsidian does not index plain-string properties or all Canvas references. Even a file
         // whose timestamp did not change may own the image. Do not read private peers to find out.
-        if (!exclusive()) {
+        if (!exclusive() || linked(app,path)) {
             new Notice('Library kept a poster another note or Canvas may use: ' + path);
             return;
         }

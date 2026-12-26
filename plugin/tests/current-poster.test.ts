@@ -64,6 +64,7 @@ it.each([['book', 'https://covers.openlibrary.org/b/isbn/9781234567890-L.jpg'],[
         expect(get.mock.calls[0][1]?.redirect).toBe('error');
     });
 it.each([{'Google Books ID':'abc123'},{google_books_id:123},{'Google Books URL':'malformed'},{URL:'https://books.google.com/books?id=abc'},
+    {URL:'https://books.%67oogle.com/books?id=A'}, {release_date_source:'[volume](https://books.%67oogle.com/books?id=A)'},
     {book_source:'google-books'},{release_date_source:'Google Books'},{Source:{name:'unknown'}}, {Poster:'Local/Artwork/a.jpg'}])(
     'refuses local download when the Book or displayed image has conflicting provenance: %o', fm=>{
         expect(currentPosterUrl('book',{Cover:book,...fm})).toBeNull();
