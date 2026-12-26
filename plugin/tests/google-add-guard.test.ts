@@ -2,10 +2,22 @@ import {expect,it,vi} from 'vitest';
 import {pinnedGoogleBook,canonicalGoogleBooksIdFromUrl,canonicalGoogleBooksUrl} from '../src/book-provider-identities';
 import {renderBook, splitMedia, type BookSeed} from '../src/media-add-writer-core';
 import bookSearchProvider from '../vendor/add-media/bookSearchProvider.js';
+import bookIdentity from '../vendor/add-media/bookIdentity.js';
+import {applyBookMove} from '../vendor/add-media/book-metadata.js';
 
 const id = 'Volume_A-1',url = 'https://books.google.com/books?id='+id;
 it.each([{'Google Books ID':id}, {google_books_id:id},{URL:url},{release_date_source:url},{'Google Books URL':url,'Google Books ID':id}])
 ('recognizes unambiguous Google facts %#', fm => expect(pinnedGoogleBook(fm)).toEqual({kind:'google',id}));
+it('moves an existing volume identified only by release_date_source without replacing personal metadata', () => {
+    const identity = bookIdentity();
+    const original = {Type:'book', Title:'Personal title', Subtitle:'Personal subtitle', release_date_source:url, Status:'Backlog'};
+    const fm = {...original};
+    const item = identity.candidateFromSearchItem({source:'googleBooks', googleBooksId:id, googleBooksUrl:url, title:'Provider title'});
+    const record = identity.recordFromFile({basename:'Personal title'}, fm);
+    expect(identity.matchCandidate(item, [record])).toMatchObject({status:'match', reason:'Google Books ID'});
+    applyBookMove(fm, item, 'Index', '2026-12-26', null, {normalizeStatus:(value:string) => value}, identity);
+    expect(fm).toEqual({...original, Status:'Index', 'Date Modified':'2026-12-26'});
+});
 it.each([
     {'Google Books ID':0},{'Google Books ID':{}},{'Google Books ID':[]},{google_books_id:42},
     {URL:'<'+url+'>'},{URL:'[volume]('+url+')'},{URL:'//books.google.com/books?id=one'},

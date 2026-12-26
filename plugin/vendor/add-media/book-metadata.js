@@ -40,7 +40,7 @@ function applyBookMove(fm, item, destination, today, queuePosition, helpers, ide
     // A work or another edition must never replace existing publication metadata.
     if (item && !item.firstPublished && !["ISBN", "ISBN 10", "ISBN 13", "ISBN10", "ISBN13",
         "Google Books ID", "google_books_id", "Open Library Key", "open_library_key",
-        "Google Books URL", "Open Library URL", "URL", "Publisher", "Pages", "Release Date", "Publish Year"].some(key => fm[key])) {
+        "Google Books URL", "Open Library URL", "URL", "release_date_source", "Publisher", "Pages", "Release Date", "Publish Year"].some(key => fm[key])) {
         applySearchMetadata(fm, item, identity, today);
         if (item.author) fm.Author = [item.author];
         delete fm["Release Phase"];
