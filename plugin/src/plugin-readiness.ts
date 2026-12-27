@@ -191,7 +191,7 @@ export function startReadiness(plugin: LibraryPlugin, context: ReadinessContext)
                     kindOf: file => plugin.api!.pages.kindOf(file) ?? '',
                     metadata: {
                         details: id => plugin.api!.providers.igdb.details(id),
-                        search: query => plugin.api!.providers.igdb.search(query)
+                        search: query => plugin.api!.providers.igdb.search(query, {projection: 'match'})
                     },
                     playSheet: async (file, mode, context, checkBeforeOpen) => {
                         const {finishSheet: S} = await import('./finish-sheet');
