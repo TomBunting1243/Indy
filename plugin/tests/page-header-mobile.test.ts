@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {Component, type TFile} from 'obsidian';
+import {Component, Keymap, type TFile} from 'obsidian';
 import {names} from '../src/media-lens-schemas';
 import {mountPageHeader, type HeaderDeps} from '../src/page-header';
 import {createMockApp, installObsidianDom} from './obsidian-mock';
@@ -156,8 +156,9 @@ it.each([
         if (anchor) {
             expect(anchor.textContent).toBe(name);
             expect(anchor.nextElementSibling).toBe(find);
+            vi.spyOn(Keymap, 'isModEvent').mockReturnValueOnce('tab');
             anchor.dispatchEvent(new MouseEvent('click', {ctrlKey: true, cancelable: true}));
-            expect(openLinkText).toHaveBeenLastCalledWith('People/' + name, file.path, true);
+            expect(openLinkText).toHaveBeenLastCalledWith('People/' + name, file.path, 'tab');
         } else expect(find.textContent).toBe(name);
         expect(openLens).toHaveBeenCalledTimes(index);
         find.click();

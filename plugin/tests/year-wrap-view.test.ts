@@ -12,7 +12,7 @@ vi.mock('../src/mobile-sheet', async original => ({...await original<Record<stri
     onClose() {}
 }}));
 import {createMockApp, installObsidianDom} from './obsidian-mock';
-import type {TFile} from 'obsidian';
+import {Keymap, type TFile} from 'obsidian';
 import {clearYearWrapLines, renderYearWrap} from '../src/year-wrap-view';
 import {libraryPageBytes, openLibraryPage} from '../src/library-pages';
 import type {HomeRows} from '../src/home-model';
@@ -91,9 +91,10 @@ it('opens with the kit lead card: what you finished, the year switch beside it, 
     expect(wrap.textContent).not.toContain('Most listened');
     // Another year opens that year's page; with Cmd it opens in a new tab and this page keeps its own year selected.
     const options = () => [...seg.querySelectorAll<HTMLButtonElement>('.fd-seg__option')], leaf = vi.spyOn(m.raw.workspace, 'getLeaf');
+    vi.spyOn(Keymap, 'isModEvent').mockReturnValueOnce('tab');
     options()[0]!.dispatchEvent(new MouseEvent('click', {bubbles: true, metaKey: true}));
     await vi.waitFor(() => expect(m.opened.at(-1)?.file.path).toBe('Library/Your 2024.md'));
-    expect(leaf).toHaveBeenLastCalledWith(true);
+    expect(leaf).toHaveBeenLastCalledWith('tab');
     expect(options()[1]!.getAttribute('aria-checked')).toBe('true');
 });
 

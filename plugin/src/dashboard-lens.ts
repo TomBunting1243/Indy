@@ -1,6 +1,6 @@
 import {displayGrade} from './display-format';
 import {paintPosterSignals, paintRowGlyphs, posterSignals} from './poster-signals';
-import type {App, TFile} from 'obsidian';
+import {Keymap, type App, type TFile} from 'obsidian';
 import {parse, run, serialize, stringValue, type Lens, type LensDirection} from './lens';
 import {schema as librarySchema, type LibrarySchemaRow, type Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
@@ -146,7 +146,7 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
         link.addEventListener('click', event => {
             event.preventDefault();
             if (!available()) return;
-            void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(row.file);
+            void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(row.file);
         });
     });
     draw(model.items.slice(0, model.limit));

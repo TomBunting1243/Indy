@@ -1,4 +1,4 @@
-import {Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
+import {Keymap, Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
 import {reviewScope, type ReviewScope} from './reviews-scope';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import type {DashboardApi, DashboardDeps} from './dashboard-views';
@@ -79,7 +79,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         const entry = entries.get(path);
         const current = () => !disposed && target.path === path && entry?.file === target
             && entries.get(path) === entry && collection.kind(target) === entry.kind;
-        link.addEventListener('click', event => {event.preventDefault(); if (current()) void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target);});
+        link.addEventListener('click', event => {event.preventDefault(); if (current()) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(target);});
         attachFileMenu(app, link, () => current() ? target : null);
         return link;
     };

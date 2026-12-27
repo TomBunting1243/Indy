@@ -5,7 +5,7 @@ import type {TvAiring} from './tv-airing';
 import {playlistMemberMedium, type PlaylistState} from './playlist-model';
 import {seeAll} from './credits-widget';
 import {paintPosterSignals, posterSignals} from './poster-signals';
-import {Notice, type App, type TFile} from 'obsidian';
+import {Keymap, Notice, type App, type TFile} from 'obsidian';
 import type {Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
 import {recentHighlights} from './book-signals';
@@ -516,7 +516,7 @@ export function displayedFinishGrade(entry: Finish, source?: HistorySource): str
 /** Home and the yearly page share the same shelves, covers, title links and rows. */
 export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover' | 'canOpen'>) {
     const {app} = deps;
-    const open = (target: TFile, event: MouseEvent | KeyboardEvent) => { void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target); };
+    const open = (target: TFile, event: MouseEvent | KeyboardEvent) => { void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(target); };
 
     const titleLink = (parent: HTMLElement, cls: string, target: TFile, medium?: Medium, next?: TFile) => {
         const link = parent.createEl('a', {cls, attr: {href: target.path, 'data-href': target.path}});

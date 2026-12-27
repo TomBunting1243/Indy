@@ -11,7 +11,7 @@ import {isWorkPlaylist, playlistFolderMedium, playlistFolder, playlistState} fro
 import {GRADES, type Medium} from './media-lens-schemas';
 import {cardMoreButton,cardQueueChip} from './quick-sheet';
 import {Menu,Platform,setIcon,parseYaml} from 'obsidian';
-import {showToast,undoToast} from './undo-toast';
+import {QueueMoveInProgress,showToast,undoToast} from './undo-toast';
 import {coverImage} from './cover-pool';
 import {isTrackingFrontmatter,isTrackingKind,isTrackingNote} from './tracking-write-retired';
 import type {App,BasesEntry,BasesView,BasesViewConfig,QueryController,TFile} from 'obsidian';
@@ -707,10 +707,31 @@ export class LibraryBasesRenderer {
         this.track(motion.cancel().finally(()=>{motion.dispose();if(this.motion===motion)this.motion=null;if(this.refreshAfterMotion){this.refreshAfterMotion=false;this.redraw();}}));
     }
     private previewPosition(path:string,position:number|null):void {const entry=this.entries.find(e=>e.file.path===path);if(!entry)return;const pending=this.queuePreview.get(path),stale=pending?.stale??new Set<number|null>();stale.add(entry.queuePosition);if(pending)stale.add(pending.position);this.queuePreview.set(path,{position,stale});entry.queuePosition=position;entry.properties['Queue Position']=position;}
-    private toast(label:string,id:string,path='',prior?:Map<string,number|null>):void {if(this.disposed)return;undoToast(label,()=>{/* Mid-move: the write is still in the journal, so Undo stays offered. */if(this.motion||this.moveBusy){this.toast(label,id,path,prior);return undefined;}const work=(async()=>{const before=captureQueueFrame(this.root);this.moveBusy=true;try{await this.services.journal.undo(id);if(prior)for(const [file,position] of prior)this.previewPosition(file,position);this.moveBusy=false;this.paint();if(path&&before.get(path)?.focused)this.virtual?.reveal(path);await flipQueue(this.root,before,path,180);}catch{throw new Error('Couldn’t undo · file changed');}finally{this.moveBusy=false;if(this.refreshAfterMotion){this.refreshAfterMotion=false;this.redraw();}}})();
-        // Wait for settlement during teardown. The toast owns failure feedback.
-        this.track(work.catch(()=>undefined)); // expected: the original work promise below rejects to the Undo control
-        return work;},'Undo',{duration:7000,doc:this.root.ownerDocument});}
+    private toast(label: string, id: string, path = '', prior?: Map<string, number | null>): void {
+        if (this.disposed) return;
+        undoToast(label, () => {
+            // Nothing has been attempted. Keep this journal entry and its single Recent action.
+            if (this.motion || this.moveBusy || this.services.journal.status().pending) throw new QueueMoveInProgress();
+            const work = (async () => {
+                const before = captureQueueFrame(this.root);
+                this.moveBusy = true;
+                try {
+                    await this.services.journal.undo(id);
+                    if (prior) for (const [file, position] of prior) this.previewPosition(file, position);
+                    this.moveBusy = false;
+                    this.paint();
+                    if (path && before.get(path)?.focused) this.virtual?.reveal(path);
+                    await flipQueue(this.root, before, path, 180);
+                } finally {
+                    this.moveBusy = false;
+                    if (this.refreshAfterMotion) {this.refreshAfterMotion = false; this.redraw();}
+                }
+            })();
+            // Teardown waits for settlement. The toast receives the original failure and retry flags.
+            this.track(work.catch(() => undefined));
+            return work;
+        }, 'Undo', {duration: 7000, doc: this.root.ownerDocument});
+    }
     private failure(label:string,action:()=>void,error:unknown):void {if(error instanceof QueuePartialError){this.toast('Order partly changed · newer edits preserved',error.undoId);return;}showToast(label+' · '+approvedReason(error),[{text:'Retry',run:action}],{duration:7000,doc:this.root.ownerDocument});}
     private bookBatch():BookBatchScope|undefined{return captureOrderScope(this.app,this.services.bookFolders,()=>!this.disposed,(medium,file)=>this.services.index.isScopedMember(medium,file));}
     private async move(path:string,target:number,motion?:QueueDragMotion,expected?:Promise<string|null>,books=this.bookBatch(),file?:TFile):Promise<void> {

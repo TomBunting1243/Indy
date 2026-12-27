@@ -1,3 +1,6 @@
+import {renderMargins} from '../src/margins-view';
+import {keyOf} from '../src/slotbox-note';
+import {checkReadingLink} from './reading-navigation';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 vi.mock('obsidian', async original => {
     const actual = await original<Record<string, unknown>>();
@@ -185,4 +188,39 @@ describe('Reviews collection boundaries', () => {
         s.select({movie:'Films'}); await vi.waitFor(() => expect(s.paths()).toEqual([fresh.path]));
         s.scope.unload(); expect(s.listeners.size + s.indexListeners.size).toBe(0);
     });
+});
+
+it('opens a review title in the pane selected by Obsidian', async () => {
+    const s = setup(1);
+    await s.mount().ready;
+    checkReadingLink(s.app, s.root.querySelector('.lrv-title')!);
+    expect(s.opened.at(-1)?.file).toBe(s.files[0]);
+    s.scope.unload();
+});
+
+it('keeps the source line and linked note separate when navigating Margins', async () => {
+    const s = setup(0);
+    const file = s.addFile('Book.md', ''), note = s.addFile('Thought.md', '');
+    const highlight = {quote: 'Passage', lineStart: 3, lineEnd: 4, readwise: null};
+    const entry = {path: file.path, line: 5, title: 'Book', date: '2026-03-08', book: true, note: 'Thought', quote: 'Passage', highlight};
+    const entries = [entry, {...entry, highlight: null, line: 8}];
+    const subscribe = () => () => {};
+    const index = {watch: vi.fn(), scan: vi.fn(), subscribe, snapshot: () => ({sources: [{path: file.path, entries}], failed: [], status: 'ready'})};
+    const slotbox = {subscribe, forSource: async () => new Map([[keyOf(highlight), note]]), linked: () => true};
+    await renderMargins(s.root, file as never, {app: s.app, scope: s.scope as never, index: index as never, slotbox: slotbox as never, failed: s.failed}).ready;
+    expect(s.failed).not.toHaveBeenCalled();
+    for (const {line} of entries) {
+        const row = s.root.querySelector(`.lmg-row[data-line="${line}"]`)!;
+        for (const selector of ['.lmg-link', '.lmg-source-link']) {
+            checkReadingLink(s.app, row.querySelector(selector)!);
+            expect(s.opened.at(-1)).toEqual({file, options: {eState: {line}}});
+        }
+    }
+    const kept = s.root.querySelector<HTMLButtonElement>('.lmg-in-slotbox')!;
+    checkReadingLink(s.app, kept);
+    expect(s.opened.at(-1)?.file).toBe(note);
+    s.scope.unload();
+    s.opened.length = 0;
+    kept.click();
+    expect(s.opened).toEqual([]);
 });

@@ -165,7 +165,7 @@ describe('bundled Add Notice appearance', () => {
 
     it('retains the actual Retry and Retry Undo actions, with one live row per result', async () => {
         const f = fixture();
-        const undo = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
+        const undo = vi.fn().mockRejectedValueOnce(Object.assign(new Error('busy'), {retryableUndo: true})).mockResolvedValue(undefined);
         const run = vi.fn().mockResolvedValueOnce({failures: [{message: 'offline'}]}).mockResolvedValue({files: [f.file], undo});
         f.service.queue.enqueue({label: 'Adding', title: 'One', destination: 'Queue', retryOnFailure: true, run});
         await vi.waitFor(() => expect(f.row()?.textContent).toContain('Retry'));

@@ -35,3 +35,16 @@ it('keeps authored paths distinct while plain text resolves only through eligibl
     expect(resolveName(h.app,'Private',index,source)).toEqual({state:'missing'});
     expect(resolveName(h.app,'[[Missing/A]]',index,source)).toEqual({state:'ambiguous'});
 });
+
+it('preserves a window destination for an existing reference and opens in place without a gesture', async () => {
+    const {createReferenceNames} = await import('../src/reference-names');
+    const {Keymap} = await import('obsidian');
+    const h = createMockApp(), person = h.addFile('Library/People/Robin.md', '');
+    const names = createReferenceNames(h.app), anchor = document.createElement('a');
+    const leaf = vi.spyOn(h.app.workspace, 'getLeaf');
+    vi.spyOn(Keymap, 'isModEvent').mockReturnValueOnce('window');
+    names.tap('[[Library/People/Robin]]', 'Author', anchor, new MouseEvent('click', {metaKey: true, altKey: true, shiftKey: true}));
+    names.tap('[[Library/People/Robin]]', 'Author', anchor);
+    expect(leaf.mock.calls).toEqual([['window'], [false]]);
+    expect(h.opened.map(open => open.file)).toEqual([person, person]);
+});

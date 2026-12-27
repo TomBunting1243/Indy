@@ -169,6 +169,22 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
 
     const inline = new Set();
     const toast = (message, actions = [], duration = 7000, sheet, onMessageMounted) => {
+        // The picker owns inline feedback. The mounted TV pulse is only for
+        // legacy notices. On current hosts Obsidian owns the entire receipt.
+        const native = duration > 0 && typeof Notice.prototype?.addButton === "function";
+        if (native && !sheet?.showReceipt) {
+            const receipt = new Notice(message, duration);
+            let claimed = false;
+            for (const { text, run } of actions) {
+                receipt.addButton(text, () => {
+                    // Obsidian dismisses before calling us. Open and Undo share one claim.
+                    if (claimed || disposed) return;
+                    claimed = true;
+                    run();
+                });
+            }
+            return receipt;
+        }
         const fragment = document.createDocumentFragment();
         const wrap = fragment.createDiv({ cls: sheet && !duration && !actions.length ? "jp-progress" : "jp-toast" });
         const messageEl = wrap.createSpan({ text: message });
@@ -182,11 +198,11 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
             remove?.();
             notice?.hide();
         };
-        actions.forEach(({ text, run }) => {
+        actions.forEach(({ text, run, recovery }) => {
             const button = wrap.createEl("button", { text });
             button.addEventListener("click", event => {
                 event.stopPropagation();
-                if (used || (remove && (!wrap.isConnected || disposed))) return;
+                if (used || (disposed && !recovery) || (remove && !wrap.isConnected)) return;
                 hide();
                 run();
             });
@@ -209,6 +225,11 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
                 return { hide };
             }
         }
+        if (native) {
+            // A retiring sheet can decline the row before it mounts.
+            used = true;
+            return toast(message, actions, duration);
+        }
         notice = new Notice(fragment, duration);
         release = bindAddChild(wrap, "library-add-toast", notice);
         if (onMessageMounted && messageEl.isConnected) onMessageMounted(messageEl);
@@ -224,7 +245,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
                 showScopedMovieRecovery(recovery, error.message);
             }
         };
-        const actions = recovery.canRetry() ? [{text: "Retry recovery", run: retry}] : [];
+        const actions = recovery.canRetry() ? [{text: "Retry recovery", run: retry, recovery: true}] : [];
         toast(addProblem(message, "Some changes may remain. Check the movie note before continuing."), actions, 0);
     };
 
@@ -292,9 +313,16 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
                 await result.undo();
             } catch (error) {
                 if (disposed) return;
-                undoClaimed = false;
-                const reason = addProblem(error, "Check the affected notes before trying Undo again.");
-                report(`Couldn't undo ${job.title || job.label} · ${reason}`, [{ text: "Retry Undo", run: undo }], 12000);
+                // Only the writer can certify that this continuation still owns
+                // a safe remainder. Partial writes alone do not grant a retry.
+                // Silent WriteQueue creations retain an undoId. Never dispatch
+                // that ID here, since result.undo already owns the original ID.
+                const retryable = error instanceof Error && (error.retryableUndo === true
+                    || (typeof error.undoId === "string" && error.undoId.length > 0));
+                if (retryable) undoClaimed = false;
+                const reason = addProblem(error, retryable ? "Check the affected notes before trying Undo again."
+                    : "Check the affected notes before continuing.");
+                report(`Couldn't undo ${job.title || job.label} · ${reason}`, retryable ? [{ text: "Retry Undo", run: undo }] : [], 12000);
                 return;
             }
             if (disposed) return;
@@ -313,7 +341,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
             const reason = addProblem(failed[0]?.message, uncertain
                 ? "Some changes may remain. Check the notes before continuing."
                 : "Check the selected notes and folder before continuing.");
-            const retry = job.retryOnFailure && !files.length && !result.hasPartialWrites;
+            const retry = job.retryOnFailure && !files.length && !uncertain;
             const actions = files.length || result.hasPartialWrites ? undoActions : [];
             if (retry) {
                 let used = false;

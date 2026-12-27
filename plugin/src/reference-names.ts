@@ -70,7 +70,7 @@ export function createReferenceNames(app: App, index?: Map<string, TFile | null>
             const found = resolveName(app, name, aliases(), sourcePath);
             if (found.state === 'ambiguous') {new Notice(name.trim().startsWith('[[') ? 'Couldn’t find that linked note.' : 'Several pages match this name.'); return;}
             if (found.state === 'junk') return;
-            if (found.state === 'page') {void app.workspace.getLeaf(event && Keymap.isModEvent(event) ? 'tab' : false).openFile(found.file); return;}
+            if (found.state === 'page') {void app.workspace.getLeaf(event ? Keymap.isModEvent(event) : false).openFile(found.file); return;}
             const known = kindOfSource(source);
             if (known) {make(name, known); return;}
             const menu = new Menu();

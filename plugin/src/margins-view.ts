@@ -1,4 +1,4 @@
-import {DropdownComponent, SearchComponent, ToggleComponent, type App, type Component, type TFile} from 'obsidian';
+import {Keymap, DropdownComponent, SearchComponent, ToggleComponent, type App, type Component, type TFile} from 'obsidian';
 import {beginFolio} from './dashboard-hub';
 import {hiddenLabel, hiddenText, glyph} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
@@ -66,13 +66,13 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
             if (mine !== row.version || !canOpen(file, entry.path)) return;
             const key = keyOf(entry.highlight!), match = matches.get(key);
             const label = [entry.book ? '' : entry.outlet, entry.title, displayDate(entry.date, row.label === 'From your margins' || entry.date.slice(0, 4) !== row.label)].filter(Boolean).join(' · ');
-            row.source.empty();const source = row.source.createEl('a', {cls: 'lmg-source-link', text: label, attr: {href: entry.path, 'data-href': entry.path}});source.addEventListener('click', event => {event.preventDefault();if (canOpen(file, entry.path)) void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(file, {eState: {line: entry.line}});});row.action.empty();
+            row.source.empty();const source = row.source.createEl('a', {cls: 'lmg-source-link', text: label, attr: {href: entry.path, 'data-href': entry.path}});source.addEventListener('click', event => {event.preventDefault();if (canOpen(file, entry.path)) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file, {eState: {line: entry.line}});});row.action.empty();
             const matchPath = match?.path;
             if (match && matchPath && slotbox.linked(file, match, matchPath, key)) {
                 const link = row.source.createEl('button', {cls: 'lmg-in-slotbox', text: 'Open note', attr: {type: 'button'}});
                 link.addEventListener('click', event => {
                     if (canOpen(file, entry.path) && slotbox.linked(file, match, matchPath, key)) {
-                        void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(match);
+                        void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(match);
                     }
                 });
                 row.el.addClass('is-kept');
@@ -94,8 +94,8 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         link.createDiv({cls: 'lmg-note', text: entry.note});
         if (entry.quote) link.createDiv({cls: 'lmg-quote', text: entry.quote});
         const source = copy.createDiv({cls: 'lmg-source'}), meta = source.createEl('a', {cls: 'lmg-source-link', text: [entry.book ? '' : entry.outlet, entry.title, displayDate(entry.date, picked || entry.date.slice(0, 4) !== label)].filter(Boolean).join(' · '), attr: {href: entry.path, 'data-href': entry.path}});
-        meta.addEventListener('click', event => {event.preventDefault();if (file && canOpen(file, entry.path)) void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(file, {eState: {line: entry.line}});});
-        link.addEventListener('click', event => {event.preventDefault();if (file && canOpen(file, entry.path)) void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(file, {eState: {line: entry.line}});});
+        meta.addEventListener('click', event => {event.preventDefault();if (file && canOpen(file, entry.path)) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file, {eState: {line: entry.line}});});
+        link.addEventListener('click', event => {event.preventDefault();if (file && canOpen(file, entry.path)) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file, {eState: {line: entry.line}});});
         if (file) attachFileMenu(app, link, () => canOpen(file, entry.path) ? file : null);
         const action = el.createDiv({cls: 'lmg-action'}), item: Row = {el, entry, action, source, label, version: 0};
         rows.set(key, item);item.ready = slotboxState(item);return el;

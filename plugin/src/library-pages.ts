@@ -6,7 +6,7 @@ import {parseHubInput} from './hub-input';
 import {inspectMarkdown} from './markdown-regions';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {moveToTrash} from './trash';
-import {MarkdownView, Notice, type App, type TFile} from 'obsidian';
+import {Keymap, MarkdownView, Notice, type App, type TFile} from 'obsidian';
 import {undoNotice} from './production-edits';
 
 export type LibraryPage = 'Reviews' | 'Margins' | number;
@@ -118,6 +118,6 @@ export async function openLibraryPage(app: App, page: LibraryPage, event: MouseE
             new Notice(`Another note already uses this path. ${path}`);
             return;
         }
-        await app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(file);
+        await app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file);
     } catch {new Notice(`Couldn’t verify ${path}. Check the page before trying again.`);}
 }
