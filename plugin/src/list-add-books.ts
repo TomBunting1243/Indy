@@ -52,13 +52,14 @@ function documentSeed(doc: OpenLibraryWork | OpenLibraryEdition, key: string): R
         published: date((doc as OpenLibraryWork).first_publish_date), firstPublished: true};
 }
 
-export async function lookupBooks(source: Catalogue, title: string, link: MediaLink | null, verifyParent = false): Promise<ReviewedSeed[]> {
+export async function lookupBooks(source: Catalogue, title: string, link: MediaLink | null, verifyParent = false, check?: () => void): Promise<ReviewedSeed[]> {
     if (link) {
         let seed: ReviewedSeed | null;
         if (link.source === 'isbn' && isbnKey(link.id, undefined)) {
             const hit = await source.isbn(link.id);
             seed = hit?.key ? editionSeed(hit, hit.key, link.id) : null;
             if (seed && verifyParent) {
+                check?.();
                 const doc = documentSeed(await source.document(seed.id), seed.id);
                 if (doc && doc.title === seed.title && isbnKey(doc.isbn13 || doc.isbn10, undefined) === isbnKey(link.id, undefined)) {
                     seed.verifiedWork = doc.verifiedWork;
@@ -70,6 +71,7 @@ export async function lookupBooks(source: Catalogue, title: string, link: MediaL
                 seed = documentSeed(await source.document(key), key);
                 const isbn = seed?.isbn13 || seed?.isbn10;
                 if (seed && isbn && (!seed.authors.length || !seed.cover)) {
+                    check?.();
                     const detail = await enrichEdition({...seed, key, isbn}, source) as {authors: string[]; cover?: string};
                     seed.authors = detail.authors;
                     seed.cover = detail.cover;
@@ -112,7 +114,7 @@ export async function lookupBookCatalogues(p: Pick<Providers, 'openLibrary' | 'g
     current = () => true, verifyParent = false, info: BookLookupInfo = {}, openOnly = false): Promise<ReviewedSeed[]> {
     const check = () => {if (!current()) throw new Error('Book search is no longer active');};
     check();
-    if (link && link.source !== 'isbn' && link.source !== 'googlebooks') return lookupBooks(p.openLibrary, title, link, verifyParent);
+    if (link && link.source !== 'isbn' && link.source !== 'googlebooks') return lookupBooks(p.openLibrary, title, link, verifyParent, check);
     if (link?.source === 'isbn' && !isbnKey(link.id, undefined) || !link && (!title || /^isbn(?:-1[03])?:/iu.test(title) || /https?:\/\/|[\w.-]+\.\w+\/|books\.google\./iu.test(title))) return [];
     const pinned = link?.source === 'googlebooks';
     if (openOnly && pinned) return [];
@@ -149,7 +151,7 @@ export async function lookupBookCatalogues(p: Pick<Providers, 'openLibrary' | 'g
     }
     check();
     if (pinned) {info.note = 'Configure Google Books to look up this volume.'; return [];}
-    return lookupBooks(p.openLibrary, title, link, verifyParent);
+    return lookupBooks(p.openLibrary, title, link, verifyParent, check);
 }
 
 export async function reviewCatalogueBook(p: Pick<Providers, 'openLibrary' | 'googleBooks'>, seed: ReviewedSeed, requested?: string): Promise<BookSeed> {
