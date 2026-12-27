@@ -100,12 +100,14 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
     destroyers.push(deps.hidden.subscribe(paint));
     const fetch = async () => {
         try {
+            // Another pane may have finished while this one waited off screen.
+            const available = cached ?? session.sources.get(identity);
             let pending = session.pending.get(identity);
-            if (!cached && !pending) {
+            if (!available && !pending) {
                 pending = (medium === 'game' ? deps.providers.igdb.similar(id).then(games => games.map(game => ({id: game.id, title: game.name, year: game.first_release_date ? String(new Date(game.first_release_date * 1000).getUTCFullYear()) : '', cover: game.cover?.image_id ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : ''}))) : deps.providers.tmdb.recommendations(medium, id).then(titles => titles.map(title => ({id: title.id, title: title.title ?? title.name ?? '', year: (title.release_date ?? title.first_air_date ?? '').slice(0, 4), cover: title.poster_path ? `https://image.tmdb.org/t/p/w342${title.poster_path}` : ''})))).then(value => {session.sources.set(identity, value); return value;}).finally(() => session.pending.delete(identity));
                 session.pending.set(identity, pending);
             }
-            sources = cached ?? await pending!;
+            sources = available ?? await pending!;
             if (alive) {loaded = true; paint();}
         } catch {if (alive) empty(false);}
     };
