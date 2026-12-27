@@ -97,11 +97,23 @@ async function projection(deps: TheaterDeps, theater: string) {
         for (const entry of batch) if (entry) result.push(entry);
     }
     for (const path of cache.keys()) if (!paths.has(path)) cache.delete(path);
+    const candidates = new Map<string, TFile[]>();
     return theaterFilms(result.filter(({film}) => current(film)).map(({record}) => record), theater, (value, source) => {
         const link = /^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/u.exec(value.trim()), target = link?.[1];
         if (!target) return null;
-        // Bare names must resolve uniquely; do not silently pick one of two same-name places.
-        if (!target.includes('/') && app.vault.getMarkdownFiles().filter(f => f.basename === target.replace(/\.md$/u, '') && isTheaterFile(app, f)).length !== 1) return null;
+        if (!target.includes('/')) {
+            // Share only the ordered candidates during this synchronous pass. Pending
+            // theaters still need their metadata and revision checked on every visit.
+            const name = target.replace(/\.md$/u, '');
+            let files = candidates.get(name);
+            if (!files) {
+                files = app.vault.getMarkdownFiles().filter(file => file.basename === name);
+                candidates.set(name, files);
+            }
+            let matches = 0;
+            for (const file of files) if (isTheaterFile(app, file)) matches++;
+            if (matches !== 1) return null;
+        }
         const resolved = app.metadataCache.getFirstLinkpathDest(target, source);
         return resolved && isTheaterFile(app, resolved) ? resolved.path : null;
     });
