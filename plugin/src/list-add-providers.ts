@@ -30,6 +30,13 @@ export class ListProviders {
             return {source: 'search', id: item.id, name: item.name || candidate.title, date, year: date.slice(0, 4) || 'TBA', releaseYear: date.slice(0, 4) || 'TBA', overview: item.overview ?? '', poster: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : '', backdrop: item.backdrop_path ? `https://image.tmdb.org/t/p/w780${item.backdrop_path}` : '', network: '', networks: [], status: '', rank: 0, popularity: (item as TmdbDetails & {popularity?: number}).popularity ?? 0, voteCount: item.vote_count ?? 0, voteAverage: item.vote_average ?? 0, genreNames: item.genres?.map(genre => genre.name) ?? []};
         });
     }
+    private async lookupDetails(medium: 'movie' | 'tv', id: number, current: () => boolean): Promise<ListCandidate> {
+        if (!current()) throw new Error('List search is no longer active');
+        const details = await this.providers.tmdb.details(medium, id);
+        // Back and Find can reuse this provider while the old request is pending.
+        if (!current()) throw new Error('List search is no longer active');
+        return this.remember(details, id);
+    }
     async lookup(entry: BulkEntry, current = () => true, info: BookLookupInfo = {}, openOnly = false): Promise<ListCandidate[]> {
         const {providers: p, medium} = this, link = entry.link;
         if (medium === 'book') {
@@ -49,12 +56,12 @@ export class ListProviders {
         }
         if (link) {
             if (link.medium && link.medium !== medium) return [];
-            if ((medium === 'movie' || medium === 'tv') && link.source === 'tmdb') return [this.remember(await p.tmdb.details(medium, Number(link.id)), Number(link.id))];
+            if ((medium === 'movie' || medium === 'tv') && link.source === 'tmdb') return [await this.lookupDetails(medium, Number(link.id), current)];
             if ((medium === 'movie' || medium === 'tv') && link.source === 'imdb') {
                 const result = await p.tmdb.request(`find/${link.id}` as `find/tt${number}`, {external_source: 'imdb_id'}) as TmdbFind;
                 const choices = [];
                 for (const item of (medium === 'movie' ? result.movie_results : result.tv_results).slice(0, 5)) {
-                    const choice = this.remember(await p.tmdb.details(medium, item.id), item.id);
+                    const choice = await this.lookupDetails(medium, item.id, current);
                     if (choice.imdbId && choice.imdbId.toLowerCase() !== link.id.toLowerCase()) continue;
                     choices.push(choice);
                 }
@@ -68,7 +75,7 @@ export class ListProviders {
             // Search responses have no director/creator. Fetch the one match or the five choices, within this lookup lane.
             const display = match.candidates;
             for (const item of display) {
-                const details = this.remember(await p.tmdb.details(medium, Number(item.id)), Number(item.id));
+                const details = await this.lookupDetails(medium, Number(item.id), current);
                 Object.assign(item, details);
             }
             return candidates;
