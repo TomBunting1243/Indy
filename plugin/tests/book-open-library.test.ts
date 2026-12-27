@@ -12,7 +12,7 @@ it('sends only usable requests to Open Library and rejects unusable work identit
     expect((await provider.search('  ')).items).toEqual([]);
     expect(search).not.toHaveBeenCalled();
     const result = await provider.search('Work', {limit: 60});
-    expect(search.mock.calls).toEqual([['Work', {limit: 60}]]);
+    expect(search.mock.calls).toEqual([['Work', {limit: 60, projection: 'work'}]]);
     expect(google).not.toHaveBeenCalled();
     expect(result.providers).toEqual(['openLibrary']);
     expect(result.items).toHaveLength(1);

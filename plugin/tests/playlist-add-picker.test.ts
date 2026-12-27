@@ -67,7 +67,7 @@ describe('playlist catalogue picker', () => {
             expect(f.books).not.toHaveBeenCalled();
             expect(f.get('a"b\\c').at(-1)).toMatchObject({note: 'PC', pick: {id: 'game', source: 'igdb'}});
         }
-        else {expect(f.books).toHaveBeenCalledWith('a"b\\c', {limit: 10}); expect(f.request).not.toHaveBeenCalled(); expect(f.get('a"b\\c').at(-1)).toMatchObject({title: 'Book', note: 'Author · 2026 · Work', pick: {id: '/works/OL1W', source: 'openlibrary'}});}
+        else {expect(f.books).toHaveBeenCalledWith('a"b\\c', {limit: 10, projection: 'work'}); expect(f.request).not.toHaveBeenCalled(); expect(f.get('a"b\\c').at(-1)).toMatchObject({title: 'Book', note: 'Author · 2026 · Work', pick: {id: '/works/OL1W', source: 'openlibrary'}});}
     });
 });
 
@@ -105,7 +105,7 @@ it('keeps Open Library duplicates visible and routes only a unique offered local
         undefined, {ids: new Set(bookFiles.keys()), active: () => true, bookFiles: bookFiles as never});
     modal.getSuggestions('harbor');
     await vi.advanceTimersByTimeAsync(260);
-    expect(search).toHaveBeenCalledWith('harbor', {limit: 10});
+    expect(search).toHaveBeenCalledWith('harbor', {limit: 10, projection: 'work'});
     const rows = modal.getSuggestions('harbor');
     expect(rows.slice(0, 2).map(row => row.kind)).toEqual(['library', 'catalogue']);
     const results = rows.filter(row => row.kind === 'catalogue');
@@ -367,7 +367,7 @@ describe('Google Books in the standalone playlist picker', () => {
         modal.getSuggestions('other');await vi.advanceTimersByTimeAsync(260);modal.onChooseSuggestion(old);expect(open).not.toHaveBeenCalled();
         const manual=modal.getSuggestions('other').find(r=>r.kind==='status' && r.searchOpen)!;
         modal.selectSuggestion(manual,new KeyboardEvent('keydown',{key:'Enter'})); await vi.advanceTimersByTimeAsync(0);
-        expect(open).toHaveBeenCalledExactlyOnceWith('other',{limit:10});
+        expect(open).toHaveBeenCalledExactlyOnceWith('other',{limit: 10, projection: 'work'});
     });
     it.each(['ancestor','modal','detached','closed'])('blocks post-key-check fallback on %s and never dispatches a stale selection',async mode=>{
         const {modal,configured,open,catalogue}=books();

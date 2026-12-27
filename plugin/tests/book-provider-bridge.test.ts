@@ -14,7 +14,7 @@ describe('book provider bridge', () => {
         const response = await provider.search('Book', {limit: 60});
         expect(response.items).toHaveLength(1);
         expect(response.warnings).toEqual([]);
-        expect(search).toHaveBeenCalledExactlyOnceWith('Book', {limit: 60});
+        expect(search).toHaveBeenCalledExactlyOnceWith('Book', {limit: 60, projection: 'work'});
         expect(requestUrl).not.toHaveBeenCalled();
         expect(response.items[0].providerIds).toEqual({openLibrary: '/works/OL1W'});
         expect(provider.toPlaylistItem(response.items[0])).toMatchObject({

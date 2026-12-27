@@ -59,7 +59,7 @@ it('keeps Book work identity, release dates and HTTPS covers on the owner client
     expect(result.items).toHaveLength(1);
     expect(adapter.toPlaylistItem(result.items[0])).toMatchObject({key: '/works/OL12W', firstPublished: true,
         publishedDate: '1981', cover: 'https://covers.openlibrary.org/b/id/42-M.jpg'});
-    expect(openLibrary.search).toHaveBeenCalledWith('Example', {limit: 60});
+    expect(openLibrary.search).toHaveBeenCalledWith('Example', {limit: 60, projection: 'work'});
 });
 
 it('requires the requested edition key before accepting edition dates and covers', () => {

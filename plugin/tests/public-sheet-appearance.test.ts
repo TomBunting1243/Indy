@@ -315,7 +315,7 @@ it('binds a Book update without an ID and preserves the search field on a switch
     const matchRoot = prompt('library-book-update-picker', 'Find this book on Open Library');
     const field = matchRoot.querySelector('input')!;
     expect(field.value).toBe('North');
-    expect(search).toHaveBeenCalledExactlyOnceWith('North', {limit: 12});
+    expect(search).toHaveBeenCalledExactlyOnceWith('North', {limit: 12, projection: 'work'});
     field.value = 'Northern light';
     field.dispatchEvent(new Event('input'));
     await vi.waitFor(() => expect(matchRoot.querySelector('.suggestion-item')?.firstChild?.textContent).toBe('Northern light'));
@@ -328,7 +328,7 @@ it('binds a Book update without an ID and preserves the search field on a switch
     expect(document.activeElement).toBe(field);
     cancel(matchRoot);
     await match;
-    expect(search.mock.calls).toEqual([['North', {limit: 12}], ['Northern light', {limit: 12}]]);
+    expect(search.mock.calls).toEqual([['North', {limit: 12, projection: 'work'}], ['Northern light', {limit: 12, projection: 'work'}]]);
     expect(details).not.toHaveBeenCalled();
     expect(edit).not.toHaveBeenCalled();
     expect(h.writes).toEqual([]);
