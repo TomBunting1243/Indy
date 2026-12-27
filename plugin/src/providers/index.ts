@@ -201,7 +201,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
     const openLibrary = {
         async searchCovers(title: string, author: string): Promise<number[]> {
             active('openLibrary');
-            const params = {title: input('openLibrary', title), author: author.trim() ? input('openLibrary', author) : '', limit: 12};
+            const params = {title: input('openLibrary', title), author: author.trim() ? input('openLibrary', author) : '', limit: 12, fields: 'cover_i'};
             return readObject({provider:'openLibrary', identity:'covers:' + JSON.stringify(params), url:address('https://openlibrary.org/search.json', params)}, value =>
                 rows('openLibrary', value.docs).map(doc => object('openLibrary', doc).cover_i).filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0));
         },
