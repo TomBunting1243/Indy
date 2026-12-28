@@ -67,7 +67,9 @@ describe('More like this session', () => {
         expect(f.session.pending.size).toBe(0);
         expect(second.host.querySelector('.is-placeholder')).not.toBeNull();
         second.show(); await f.settle();
-        expect(f.session.empty.has('B.md')).toBe(true);
+        expect(f.session.empty.has('B.md')).toBe(false);
+        expect(second.names()).toEqual([]);
+        expect(second.host.querySelector('.library-more-like-restore')?.textContent).toBe('Show hidden');
         expect(f.mount('C.md').names()).toEqual(first.names());
         expect(f.recommendations).toHaveBeenCalledOnce();
     });

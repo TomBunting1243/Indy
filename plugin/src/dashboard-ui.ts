@@ -38,7 +38,12 @@ export function menuFrom(anchor: HTMLElement, entries: MenuEntry[]): Menu {
  * Skipped while the block is off-screen; it catches up when it scrolls into view. Cleaned up with `scope`.
  */
 export function live(app: App, scope: Component, root: HTMLElement, depends: (path: string) => boolean, rerun: () => void,
-    {delay = 700, watch}: {delay?: number; watch?: (schedule: () => void) => () => void} = {}): void {
+    {delay = 700, watch, refreshDetached = false}: {
+        delay?: number;
+        watch?: (schedule: () => void) => () => void;
+        /** Reading can reattach a mounted block without sending another index event. */
+        refreshDetached?: boolean;
+    } = {}): void {
     const win = root.win ?? window;
     const Observer = (win as unknown as {IntersectionObserver?: typeof IntersectionObserver}).IntersectionObserver;
     let timer = 0;
@@ -57,7 +62,14 @@ export function live(app: App, scope: Component, root: HTMLElement, depends: (pa
     const schedule = (wait = delay) => {
         win.clearTimeout(timer);
         timer = win.setTimeout(() => {
-            if (!root.isConnected) return;
+            if (!root.isConnected) {
+                if (refreshDetached) {
+                    waiting?.disconnect();
+                    waiting = null;
+                    rerun();
+                }
+                return;
+            }
             if (visible()) rerun(); else rerunWhenVisible();
         }, wait);
     };

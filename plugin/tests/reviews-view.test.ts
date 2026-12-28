@@ -67,6 +67,93 @@ function setup(n = 2) {
     const mount = () => renderReviews(root, files[0] as unknown as import('obsidian').TFile, {app: mock.app, api, collection: reviewScope(mock.app, () => ({revision: 1, selection: undefined})), scope: scope as unknown as import('obsidian').Component, cover: () => '', failed});
     return {...mock, root, scope, files, read, failed, mount};
 }
+describe('Rediscovering older reviews', () => {
+    async function archive(n: number) {
+        const s = setup(n);
+        for (const [index, file] of s.files.entries()) {
+            // The first three count towards recency even when too short to feature.
+            if (index < 3 && index !== 1) continue;
+            s.texts.set(file.path, s.texts.get(file.path)!.replace('A fine review.', 'word '.repeat(30)));
+        }
+        const view = s.mount();
+        await view.ready;
+        const pick = () => s.root.querySelector<HTMLElement>('.lrv-archive .is-archive')?.dataset.path;
+        const switcher = () => s.root.querySelector<HTMLButtonElement>('.lrv-another');
+        const rows = () => [...s.root.querySelectorAll<HTMLElement>('.lrv-year .lrv-row')];
+        return {...s, view, pick, switcher, rows};
+    }
+    it.each([2, 3, 4])('keeps all %i reviews in the year and only features older writing', async n => {
+        const s = await archive(n);
+        expect(s.rows().map(item => item.dataset.path)).toEqual(s.files.map(file => file.path));
+        expect(s.pick()).toBe(s.files[3]?.path);
+        expect(s.switcher()).toBeNull();
+        expect(s.root.querySelector('.lrv-year .lhm-count')?.textContent).toBe(String(n));
+        s.scope.unload();
+    });
+    it('changes only the featured entry, keeps the selection through filters and retires stale controls', async () => {
+        const s = await archive(5);
+        const initial = s.pick(), another = s.switcher()!, annual = s.rows()[1];
+        expect(s.files.slice(3).map(file => file.path)).toContain(initial);
+        const expand = annual.querySelector<HTMLButtonElement>('.lrv-expand')!;
+        expand.click();
+        another.focus();
+        another.click();
+        expect(document.activeElement).toBe(another);
+        expect(s.rows()[1]).toBe(annual);
+        expect(expand.getAttribute('aria-expanded')).toBe('true');
+        const selected = s.pick()!;
+        expect(selected).not.toBe(initial);
+        expect(s.root.querySelector('.lrv-archive [role="status"]')?.textContent).toBe(s.files.find(file => file.path === selected)?.basename);
+        const search = s.root.querySelector('input')!;
+        search.value = 'word'; search.dispatchEvent(new Event('input'));
+        expect(s.pick()).toBeUndefined();
+        search.value = ''; search.dispatchEvent(new Event('input'));
+        another.click();
+        expect(s.pick()).toBe(selected);
+        const toggle = s.root.querySelector<HTMLButtonElement>('.lrv-toggle button')!;
+        toggle.click(); expect(s.pick()).toBeUndefined();
+        toggle.click(); expect(s.pick()).toBe(selected);
+        expect(s.read).toHaveBeenCalledTimes(5);
+        s.texts.set(selected, '---\nType: movie\n---\n## Review\nShorter.');
+        s.view.refresh([selected]);
+        await vi.waitFor(() => expect(s.pick()).toBe(initial));
+        expect(s.switcher()).toBeNull();
+        expect(s.rows()).toHaveLength(5);
+        s.texts.set(initial!, '---\nType: movie\n---\n## Review\n');
+        s.view.refresh([initial!]);
+        await vi.waitFor(() => expect(s.root.querySelector('.lrv-archive')).toBeNull());
+        expect(s.rows()).toHaveLength(4);
+        expect(s.writes).toEqual([]);
+        expect(s.failed).not.toHaveBeenCalled();
+        s.scope.unload();
+    });
+    it('ignores a detached Markdown response after a switch and preserves the choice through refresh', async () => {
+        const s = await archive(5);
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => {release = resolve;});
+        vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(async (_app, _text, target) => {
+            await pending;
+            target.textContent = 'Late result';
+        });
+        const prior = s.root.querySelector<HTMLElement>('.lrv-archive .lrv-row')!;
+        prior.querySelector<HTMLButtonElement>('.lrv-expand')!.click();
+        s.switcher()!.click();
+        const selected = s.pick()!;
+        release();
+        await pending;
+        await Promise.resolve();
+        expect(prior.textContent).not.toContain('Late result');
+        expect(s.root.textContent).not.toContain('Late result');
+        s.texts.set(selected, s.texts.get(selected)! + 'Edited words.');
+        s.view.refresh([selected]);
+        await vi.waitFor(() => expect(s.root.querySelector('.lrv-archive')?.textContent).toContain('Edited words.'));
+        expect(s.pick()).toBe(selected);
+        const stale = s.switcher()!;
+        s.scope.unload();
+        stale.click();
+        expect(s.pick()).toBe(selected);
+    });
+});
 describe('Reviews collection boundaries', () => {
     it('ignores a delayed return to Reviews after leaving Highlights', async () => {
         const s = setup(0);
@@ -93,6 +180,22 @@ describe('Reviews collection boundaries', () => {
         expect(read).toHaveBeenCalledOnce();
         expect(s.writes).toEqual([]);
     });
+    it.each([[8, '8 reviews', '1 of 8 reviews', '0 of 8 reviews'], [1, '1 review', '1 of 1 review', '0 of 1 review']] as const)(
+        'uses the denominator for the review noun with %i available', async (n, initial, one, none) => {
+            const s = setup(n);
+            s.texts.set(s.files[0].path, '---\nType: movie\n---\n## Review\nA striking conclusion.');
+            await s.mount().ready;
+            const count = () => s.root.querySelector('.lhm-head .lhm-count')?.textContent;
+            const search = s.root.querySelector('input')!;
+            expect(count()).toBe(initial);
+            search.value = 'striking'; search.dispatchEvent(new Event('input'));
+            expect(count()).toBe(one);
+            search.value = 'missing'; search.dispatchEvent(new Event('input'));
+            expect(count()).toBe(none);
+            expect(s.writes).toEqual([]);
+            s.scope.unload();
+        }
+    );
     it.each(['view unload', 'plugin reload'])('retires a deferred Highlights shortcut across %s', async reason => {
         const s = setup(0);
         await s.mount().ready;

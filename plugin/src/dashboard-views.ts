@@ -21,7 +21,7 @@ import {openStalledSheet, waitingLabel, type StalledActions, type StalledEntry} 
 import {keepUntil} from './engaged';
 import {HOME_MEDIA} from './home-model';
 import {renderYearHeader} from './year-header';
-import {renderLensWidget, lensWidgetMedium, type LensWidgetArgs} from './dashboard-lens';
+import {renderLensWidget, lensWidgetMedium, isStockShelf, type LensWidgetArgs, type ShelfState} from './dashboard-lens';
 import {renderLibraryLens} from './library-lens';
 import {savedStore, LENS_STORE} from './saved-lenses';
 import {live} from './dashboard-ui';
@@ -124,7 +124,9 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
                 previous = current;
             });
         });
-        live(app, scope, root, depends, redraw, {delay, watch});
+        live(app, scope, root, depends, redraw, {
+            delay, watch, refreshDetached: name === 'media-lens' && isStockShelf(args),
+        });
     };
     const canOpen = (medium: Medium, file: TFile) => index.scopedFolderPath?.(medium) === undefined
         || index.isScopedMember?.(medium, file) === true;
@@ -165,7 +167,7 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             if (book) live(app, owner, root, path => {
                 if (!isScopedBookPath(path, book)) return false;
                 changed.add(path);return true;
-            }, () => {highlights.refresh([...changed]);changed.clear();}, {delay: 600});
+            }, () => {highlights.refresh([...changed]);changed.clear();}, {delay: 600, refreshDetached: true});
             void highlights.ready.catch(onFailure);
         };
         scope.register(() => child?.unload());
@@ -226,7 +228,12 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
     if (name === 'library-year') {
 
         const def = mediaDef(args.medium);
-        const draw = () => renderYearHeader(root, file, args, {app, rows: medium => index.rows(medium), runCommand: (id, options) => api.commands.run(id, options)});
+        let releaseYear: (() => void) | undefined;
+        scope.register(() => releaseYear?.());
+        const draw = () => {
+            releaseYear?.();
+            releaseYear = renderYearHeader(root, file, args, {app, rows: medium => index.rows(medium), runCommand: (id, options) => api.commands.run(id, options)});
+        };
         draw();
         watchMedia([def.key], () => { try { draw(); } catch { failed(root, name); } }, path => path === file.path);
         return;
@@ -312,11 +319,20 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
                 : current.filter(row => onHubShelf(row, key, status.status));
         };
         let paint = 0;
-        const active = () => !unloaded && (!lensArgs.saved || deps.active?.() !== false);
-        const draw = async () => { const mine = ++paint; await renderLensWidget(root, lensArgs,
-            {app, rows, canOpen: file => canOpen(key, file),
+        const shelf: ShelfState | undefined = isStockShelf(lensArgs) ? {} : undefined;
+        let scheduledScope = index.mediaScopeRevision;
+        const active = () => !unloaded && (shelf ? file.path === path && deps.active?.() !== false
+            : !lensArgs.saved || deps.active?.() !== false);
+        const draw = async () => {
+            const mine = ++paint, generation = index.mediaScopeRevision;
+            scheduledScope = generation;
+            await renderLensWidget(root, lensArgs, {
+                app, rows, shelf, quickSheet: deps.quickSheet,
+                canOpen: target => (!shelf || generation === index.mediaScopeRevision) && canOpen(key, target),
                 pending: () => index.isMediaPending?.(key) === true,
-                unavailable: () => index.scopedFolderPath?.(key) === null}, () => mine === paint && active()); };
+                unavailable: () => index.scopedFolderPath?.(key) === null,
+            }, () => mine === paint && active());
+        };
         const redraw = () => { draw().catch(() => { if (active()) failed(root, name); }); };
         // A queued save or removal can commit while the first read is in flight.
         if (lensArgs.saved && active()) {
@@ -327,7 +343,15 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
         await draw();
         if (!active()) return;
         if (inMotion) redrawOnKeep(deps, scope, root, name, redraw);
-        watchMedia([key], redraw, path => path === LENS_STORE, 700);
+        watchMedia([key], redraw, path => {
+            // A revision can change without a path under this particular shelf.
+            // Don't restart the debounce on every unrelated event until it paints.
+            if (shelf && scheduledScope !== index.mediaScopeRevision) {
+                scheduledScope = index.mediaScopeRevision;
+                return true;
+            }
+            return path === LENS_STORE;
+        }, 700);
         return;
     }
     const def = mediaDef(args.medium);

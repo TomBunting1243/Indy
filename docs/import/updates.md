@@ -150,7 +150,7 @@ Library checks for an English article URL in `Wikipedia`, `Wikipedia URL`, `wiki
 
 ### Keep sections in the note
 
-![Little Women Wikipedia chooser with Lead and Production checked and Preview and Keep in note available](../images/updates-wikipedia.png)
+![Wikipedia sections for Little Women with Lead and Production selected](../images/updates-wikipedia.png)
 
 **Choose sections…** requests the full article. The initial selection includes the **Lead** when present and recognized production and reception sections. The extract filters headings such as Plot and Episodes, but any article text can contain spoilers.
 

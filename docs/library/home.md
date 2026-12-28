@@ -2,7 +2,7 @@
 
 Run **Library: Open Library home** in Obsidian’s command palette to see current activity and finish history for titles in your selected Movies, TV, Books and Games folders. Home opens `Library/Library.md`. If the note is missing, **Create note** adds it. To create Home and several collection pages together, use [Home and collection pages](../setup/folders.md#home-and-collection-pages). For the first five titles in your queue, use **Library: Open Now** or the Library ribbon icon to reveal the Now pane in the right sidebar.
 
-![Library totals, four collection tiles, Search Library, Saved items and Continue](../images/home-overview.png)
+![Library totals, four collection tiles, Search Library and Saved items](../images/home-overview.png)
 
 ## Library
 
@@ -19,7 +19,7 @@ Run **Library: Open Library home** in Obsidian’s command palette to see curren
 
 Obsidian remembers **All** or **Not started** on this device. The **Libraries** chevron by the title opens the page menu, with a check beside the current page and counts for indexed collections. With the count switch focused, use the arrow keys to cycle, Home for **All** or End for **Not started**.
 
-![Not started counts for each collection with the Continue shelf still visible](../images/home-not-started.png)
+![Not started counts for the four collections](../images/home-not-started.png)
 
 ### Title menus
 
@@ -36,9 +36,9 @@ Select a title to open its note. On Home, hold Command or Ctrl while opening a t
 
 ## Continue and recent activity
 
-![Continue with playlist progress, New episodes and Highlighted lately](../images/home-activity.png)
+![Recently added with five movie covers and Covers and List controls](../images/home-activity.png)
 
-**Continue** shows up to 16 entries. The count includes entries beyond the visible strip. Scroll sideways for more covers. Active shows, books and games appear in order of last activity, followed by unfinished playlists you follow and then movies in queue position order. A playlist uses its next title’s artwork, shows the number finished and opens the playlist. Progress bars appear where progress is available.
+**Continue** starts with up to 16 entries. **Show 𝑛 more** reveals up to 16 more. From three entries, choose **Covers** or **List**. The count includes entries beyond the visible strip. Scroll sideways for more covers. Active shows, books and games appear in order of last activity, followed by unfinished playlists you follow and then movies in queue position order. A playlist uses its next title’s artwork, shows the number finished and opens the playlist. Progress bars appear where progress is available.
 
 **Waiting on you** opens the [catch-up choices](catch-up.md) for shows and games without recent activity. It can appear even if Continue has no covers.
 
@@ -46,7 +46,7 @@ Select a title to open its note. On Home, hold Command or Ctrl while opening a t
 | --- | --- |
 | **New episodes** | Up to five shows at first, newest air date first. **Latest aired** gives the air date. A count tells you how many episodes are ahead in the same season. **Season … is out** appears when the next season has begun. Library needs viewing progress and a latest regular episode within the past 90 days. |
 | **Highlighted lately** | Up to five books with a `Date Last Read` in the last 30 days that aren’t Reading or Completed. **Start reading** changes the book to Reading and moves it into Continue. **Undo** reverses the change. |
-| **Recently added** | The newest 16 titles by `Date Added`, using the file’s creation day when the property is missing or invalid. |
+| **Recently added** | Starts with the newest 16 titles by `Date Added`, using the file’s creation day when the property is missing or invalid. **Show 𝑛 more** reveals up to 16 more. From three titles, choose **Covers** or **List**. |
 | **Coming up** | Up to eight entries at first, earliest date first. Includes releases, series debuts and upcoming episodes from today through 30 days ahead. A season premiere can appear up to 180 days ahead. Set `Suppress From Upcoming` to `true` on the title to hide it. |
 
 **See all …** expands New episodes or Coming up. **Show less** restores the shorter list. Empty cards disappear. Coming up skips ordinary release dates for completed or abandoned titles. A returning show can still have an upcoming episode.
@@ -62,7 +62,7 @@ The **… so far** section counts finishes from January 1 through today. **Movie
 Library uses `Date Completed`, plus movie `Rewatches` and book `Rereads`. A month such as `2025-04` counts in April and sorts after that month’s dated entries. An undated finish contributes no month.
 
 - Hover over or focus a bar to preview the month’s breakdown by collection. On a touch screen, drag across the bars and release on a month.
-- Select a bar to replace **Recently finished** with all finishes in that month. Select it again or choose **Show recent** for the latest eight finishes, with dates, grades and repeat labels where available.
+- Select a bar to replace **Recently finished** with all finishes in that month. On a narrow chart, choose a month from **Last 12 months**. Select the bar again, choose **Last 12 months** on a narrow chart or use **Show recent** for the latest eight finishes, with dates, grades and repeat labels where available.
 - **… in past years** shows the same calendar month in earlier years. Each title appears once at its most recent matching finish, highest grades first.
 - **Reviews** opens [your reviews](writing.md) at `Library/Reviews.md`. The button appears when a collection has titles or the Reviews note already exists.
 - **Your 2026** appears under **2026 so far** after the first dated finish of the year. The year changes with the calendar.
@@ -81,9 +81,9 @@ For example, **Your 2026** opens `Library/Your 2026.md`. The year switch offers 
 | **Your number ones** | One graded finish per collection. `Year Rank` takes priority only for titles released in the recap year. Higher grades win ties, then the latest finish. Select the title to open it. |
 | **… was your busiest month** | The month with the most finishes. The earlier month wins a tie. The chart separates collections by color. |
 | **First and latest** or **First and last** | The earliest and latest entries when there are at least two finishes. |
-| **Your line** | **Pick a line…** reads the year’s reviews. **Find a line** matches all entered words across a sentence and its title. Eligible sentences have 6–40 words. Selecting one saves `Favourite Line` and a `Favourite Line From` link on the recap. **Change…** replaces the choice. If no lines qualify, the empty card can disappear when the picker closes. |
+| **Your line** | **Pick a line…** reads the year’s reviews. **Find a line** matches all entered words across a sentence, title, medium and finish date. Eligible sentences have 6–40 words. Selecting one saves `Favourite Line` and a `Favourite Line From` link on the recap. **Change…** replaces the choice. If no lines qualify, the empty card can disappear when the picker closes. |
 
-![Pick a line with two excerpts and the title of each review](../images/recap-line.png)
+![Two identical lines from Little Women distinguished by Movie and Book and their dates](../images/recap-line.png)
 
 If the recap or the source review changes while you’re choosing a line, Library can refuse to save it. Reopen **Pick a line…** to load the current text. **Undo** in [Recent changes](../help/undo.md) restores the previous recap.
 
@@ -115,9 +115,9 @@ Turn on **Settings → Library → Media pages → Interactive Library blocks** 
 
 ## Now
 
-![Now sidebar with Up next and Recent changes including Undo](../images/home-now.png)
+![Now shows five of seven queued titles and Show 2 more](../images/home-now.png)
 
-**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, episode progress or creator, network or platform information. Choose the row to open the note. **Nothing queued yet** offers **Set up Library**. Add a title to Queue from a collection or title note to populate this list.
+**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, episode progress or creator, network or platform information. Choose the row to open the note. When more titles are queued, **Show 𝑛 more** reveals the next group and **Show fewer** returns to five. **Nothing queued yet** offers **Set up Library**. Add a title to Queue from a collection or title note to populate this list.
 
 **Recent changes** shows up to three changes from the current session. Use the action beside an entry, such as **Undo**, while available. **See all …** opens the longer list when there are more than three.
 

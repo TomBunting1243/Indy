@@ -78,10 +78,14 @@ export class HighlightsIndex {
         this.watched++;
         if (this.watched === 1) {
             const vault = this.app.vault, metadata = this.app.metadataCache;
-            const changed = (file: {path: string}) => {if (this.affected(file.path)) this.invalidate([file.path]);};
             const structural = (paths: string[], folder: boolean) => {
                 if (!paths.some(path => this.affected(path))) return;
                 void this.refresh(paths, undefined, folder).catch(() => {if (!this.disposed) {this.status = 'partial';this.changed();}});
+            };
+            const changed = (file: {path: string}) => {
+                // Only Markdown has a subsequent metadata change to complete the refresh.
+                if (file instanceof TFolder) structural([file.path], true);
+                else if (file.path.endsWith('.md') && this.inScope(file.path)) this.invalidate([file.path], true, false);
             };
             const refs = [vault.on('modify', changed), vault.on('create', changed), vault.on('delete', file => structural([file.path], !(file instanceof TFile))),
                 vault.on('rename', (file, old) => structural([old, file.path], !(file instanceof TFile)))];

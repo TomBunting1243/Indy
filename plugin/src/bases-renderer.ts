@@ -802,7 +802,14 @@ export class LibraryBasesRenderer {
             const controller=this.nativeController as QueryController&{currentFile?:{basename?:string};file?:{basename?:string};fileView?:{file?:{basename?:string}}};const baseName=controller.currentFile?.basename??controller.file?.basename??controller.fileView?.file?.basename??this.root.closest<HTMLElement>('[data-path]')?.dataset.path?.split('/').at(-1)?.replace(/\.base$/u,'')??'Collection';
             const services=ui&&renderRaw?{title:this.config.name,baseName,chartUi:ui.chartUi,renderer:renderRaw}:undefined,groups=this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData:null;
             this.scroll.replaceChildren();
-            if(!groups){cleanup=renderChart(this.scroll,model,services).destroy;this.cleanupChart=cleanup;return;}
+            const current=()=>!this.disposed&&this.root.isConnected&&generation===this.generation&&pass===this.chartPass;
+            const open=(entry:LibraryBaseEntry,path:string,newTab:boolean)=>{
+                if(!current()||entry.file.path!==path||!isLiveBaseEntry(this.app,entry))return;
+                void this.app.workspace.getLeaf(newTab?'tab':false).openFile(entry.file).catch(error=>{
+                    if(current())showFailure(error,'Couldn’t open this note. Try again.');
+                });
+            };
+            if(!groups){cleanup=renderChart(this.scroll,model,services,{current,open}).destroy;this.cleanupChart=cleanup;return;}
             const byFile=new Map(this.entries.map(entry=>[entry.file,entry])),keys=groups.map((_group,i)=>'chart-group:'+i),heights=groups.map(()=>320);
             const mounted=new Map<string,{row:HTMLElement;index:number;destroy:()=>void}>();let virtual:VirtualRows|undefined,failed=false;
             const destroy=(key:string)=>{const instance=mounted.get(key);if(instance){mounted.delete(key);instance.destroy();}};
@@ -822,7 +829,7 @@ export class LibraryBasesRenderer {
                 for(const [oldKey,instance] of mounted)if(instance.row===row)destroy(oldKey);
                 row.replaceChildren();const group=groups[index],heading=row.createDiv({cls:'library-bases-group-heading',text:groupHeading(group.key)});heading.createSpan({text:String(group.entries.length)});
                 const host=row.createDiv(),groupedModel=aggregateChart(group.entries.map(entry=>byFile.get(entry.file)!).filter(Boolean),chartOptions,renderRaw?'chart':'table');
-                mounted.set(key,{row,index,destroy:renderChart(host,groupedModel,services).destroy});
+                mounted.set(key,{row,index,destroy:renderChart(host,groupedModel,services,{current,open,resized:sync}).destroy});
                 }catch(error){fail(error);}
             });
             // Grouped charts keep at most 8 ChartJS instances live: no read-ahead rows for them.

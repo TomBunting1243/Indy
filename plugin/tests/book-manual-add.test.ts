@@ -210,6 +210,15 @@ async function addOnlySelected(f: ReturnType<typeof fixture>, title: string, yea
     return fm;
 }
 
+it('shows all three Books search options in the short hint', async () => {
+    const f = fixture();
+    await f.open();
+    const input = document.querySelector<HTMLInputElement>('.jp-sheet .jp-input')!;
+    expect(input.placeholder).toBe('Title, author or ISBN');
+    expect(input.value).toBe('');
+    expect(f.openLibrary).not.toHaveBeenCalled();
+});
+
 it('can add an unrelated Book to Queue after setting a marked legacy title to Index, then undo both exactly', async () => {
     const f = fixture();
     const before = ['\uFEFF---', 'Type: book', 'Title: Local field notes', 'Author: A. Example', '---',

@@ -3,6 +3,9 @@
 
 
 body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-preview).folio-hub .fp-hub-title{display:none}
+/* Annual cards can sit inside another hub. Only their own visible native title replaces the heading. */
+body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-preview).folio-hub .library-year-header .fp-hub-title{display:block}
+body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-preview) .library-year-header .fp-hub-title.library-year-duplicate:not(.markdown-embed *,.internal-embed *,.markdown-embed-content *){display:none}
 /* Stock indexes can be frontmatter-free. Leave the generated heading in
    place for navigation and reveal the editable line when the cursor reaches it. */
 body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-preview) .library-index-title:not(.markdown-embed *){display:none}
@@ -201,9 +204,10 @@ body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-
 
 /* A short stock status section uses the same thumb and title scale as
    the current shelf. Saved searches and authored lenses keep their layout. */
-.media-lens.jui[data-folio-appearance] > .jui-card.library-hub-status-list > .media-lens-list {
+.media-lens.jui[data-folio-appearance] > .jui-card.library-hub-status-list .media-lens-list {
   border-top: 0;
-  & > .media-lens-item {
+  & .media-lens-item {
+    flex: 1;
     min-height: 72px;
     gap: 12px;
     padding: 8px 0;
@@ -220,6 +224,151 @@ body.show-inline-title :is(.markdown-preview-view,.markdown-source-view.is-live-
     & .media-lens-title { font-size: var(--folio-type-15); font-weight: var(--font-semibold, 600); white-space: normal; }
     & .media-lens-meta { font-size: var(--folio-type-13); color: var(--lib-quiet); }
     & .library-cover-grade { font-weight: var(--font-semibold, 600); color: var(--text-normal); }
+  }
+}
+
+/* The note, including a split or a Live Preview block, owns the breakpoint. */
+.media-lens.jui > .jui-card.library-hub-stock {
+  container: library-hub-stock / inline-size;
+  & .library-hub-tile { position: relative; min-width: 0; }
+  & .library-hub-tile[hidden], & .library-hub-detail, & button.library-hub-choice { display: none; }
+  & .media-lens-list > .library-hub-tile:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    &:not(:last-child) { border-bottom: 1px solid var(--lib-line); }
+    & a.media-lens-item { border-bottom: 0; }
+  }
+  & > button.library-see-all {
+    min-height: 44px;
+    margin: 0 16px 8px;
+    padding-block: 8px;
+  }
+  & button.library-hub-quick { width: 44px; min-height: 44px; flex: none; padding: 0; z-index: 2; }
+  & :is(button.library-hub-quick, button.library-hub-choice) > * { pointer-events: none; }
+
+  & .media-lens-posters {
+    padding: 16px;
+    & a.media-lens-item { display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--text-normal); }
+    & .media-lens-title { display: block; overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+    & .media-lens-cover { height: 144px; transform: none; color: var(--lib-quiet); }
+    & button.library-hub-quick {
+      position: absolute;
+      inset-block-start: 4px;
+      inset-inline-end: 4px;
+      height: 44px;
+      gap: 0;
+      background: transparent;
+      color: var(--fd-text);
+      box-shadow: none;
+      & > .fd-icon {
+        box-sizing: border-box;
+        width: 28px;
+        height: 28px;
+        padding: 6px;
+        border-radius: 50%;
+        background: var(--fd-surface);
+        box-shadow: inset 0 0 0 1px var(--fd-border);
+      }
+      &:hover > .fd-icon {
+        background: var(--background-secondary);
+        box-shadow: inset 0 0 0 1px var(--text-muted);
+      }
+      &:focus-visible > .fd-icon { outline: 2px solid var(--lib-ring); outline-offset: 2px; }
+      @media (forced-colors: active) {
+        & > .fd-icon, &:hover > .fd-icon { background: ButtonFace; color: ButtonText; outline: 1px solid ButtonText; }
+        &:focus-visible > .fd-icon { outline-color: Highlight; }
+      }
+    }
+  }
+}
+@container library-hub-stock (width < 760px) {
+  .media-lens.jui > .library-hub-stock .library-hub-shelf .media-lens-posters.is-open {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 88px), 1fr));
+    gap: 12px;
+    & .media-lens-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+  }
+}
+/* Keep the flush card's rounded clipping without making it the sticky
+   inspector's scroll container. The note or editor owns vertical scroll. */
+body:not(.is-mobile) .media-lens.jui > .jui-card.library-hub-stock:has(.library-hub-detail) {
+  overflow: clip;
+}
+@container library-hub-stock (min-width: 760px) {
+  body:not(.is-mobile) .media-lens.jui .library-hub-shelf:has(.library-hub-detail) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 272px;
+    padding: 16px;
+    gap: 16px;
+    & .media-lens-posters {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(auto-fill, 96px);
+      padding: 0;
+      align-content: start;
+      overflow: visible;
+    }
+    /* Only the text is an open-note hit target in this layout. The 144px
+       cover and its 8px gap stay out of the link's focus rectangle. */
+    & a.media-lens-item { position: static; margin-block-start: 152px; transform: none; }
+    & .media-lens-cover {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      pointer-events: none;
+    }
+    & button.library-hub-quick { display: none; }
+    & button.library-hub-choice {
+      z-index: 2;
+      display: flex;
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      width: 96px;
+      height: 144px;
+      padding: 0;
+      background: transparent;
+      border-radius: var(--radius-m, 8px);
+      &:hover { background: var(--background-modifier-hover); }
+      &[aria-pressed=true] { box-shadow: 0 0 0 2px var(--interactive-accent); }
+      &:focus-visible { outline: 2px solid var(--text-normal); outline-offset: 4px; }
+    }
+    & .library-hub-detail {
+      position: sticky;
+      inset-block-start: 16px;
+      align-self: start;
+      max-block-size: 70dvh;
+      overflow-y: auto;
+      scroll-padding-block: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 4px 4px 4px 16px;
+      & > * { flex: none; max-width: 100%; }
+      border-inline-start: 1px solid var(--lib-line);
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-size: var(--fd-type-13);
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+    }
+    & a.library-hub-title {
+      font-size: var(--fd-type-18);
+      font-weight: var(--fd-weight-strong);
+      line-height: 1.25;
+      color: var(--text-normal);
+      text-decoration: none;
+      &:hover { text-decoration: underline; }
+    }
+    & .library-hub-summary, & .library-hub-facts span:nth-child(odd) { color: var(--lib-quiet); }
+    & .library-hub-facts {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 4px 12px;
+      width: 100%;
+      margin-block-start: 8px;
+    }
+    & button.library-hub-detail-quick { margin-block-start: 8px; min-height: 44px; }
   }
 }
 

@@ -98,14 +98,19 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
 
     let historyRequest = 0, closeHistory: (() => void) | undefined;
     const historyReady = () => current() && plugin.runtimeReady && !!plugin.librarySuggest && plugin.index.isReady;
-    const showHistory = (timeline = false) => {
+    const showHistory = (timeline = false, direct?: import('./page-header').HeaderHistory, invoker?: HTMLButtonElement) => {
         if (!historyReady()) return;
         const request = ++historyRequest;
         const active = () => request === historyRequest && historyReady();
         closeHistory?.();
         closeHistory = undefined;
         void import('./title-history').then(({openTitleHistory}) => {
-            if (active()) closeHistory = openTitleHistory(plugin, active, timeline);
+            if (!active()) return;
+            if (direct) {
+                if (!invoker?.isConnected || !direct.current()) return;
+                invoker.focus({preventScroll: true});
+            }
+            closeHistory = openTitleHistory(plugin, active, timeline, direct);
         }).catch(() => {if (active()) new obsidian.Notice('Couldn’t open title history. Try again.');});
     };
     const showTimeline = () => showHistory(true);
@@ -135,12 +140,15 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         if (!checking) showSaved();
         return true;
     }});
+    const showHeaderHistory: NonNullable<LibraryPlugin['showHeaderHistory']> = (target, invoker) => showHistory(false, target, invoker);
+    plugin.showHeaderHistory = showHeaderHistory;
     plugin.showTitleHistory = showHistory;
     plugin.showTimeline = showTimeline;
     plugin.register(() => {
         historyRequest++;
         closeHistory?.();
         closeHistory = undefined;
+        if (plugin.showHeaderHistory === showHeaderHistory) plugin.showHeaderHistory = undefined;
         if (plugin.showTitleHistory === showHistory) plugin.showTitleHistory = undefined;
         if (plugin.showTimeline === showTimeline) plugin.showTimeline = undefined;
     });

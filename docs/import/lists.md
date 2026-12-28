@@ -52,6 +52,8 @@ The heading counts selected rows, titles already in the library and choices stil
 | **Check conflicting book identities in your library.** | Compare the ISBNs and Open Library keys in the matching notes before importing the book. |
 | **Not checked** | A lookup failed or stopped early. Choose **Try again** to retry those rows. You can also use **Back** and run **Find** with the same text. |
 
+On a long list with multiple unresolved choices, **Next match** moves to the next row needing a decision. Repeated presses move through the choices and return to the first. Choosing **None of these** keeps that row available to revisit.
+
 Check **Work** or **Edition** beside a book match. An ISBN lookup needs an edition with a matching ISBN. If Open Library cannot verify it, use **Back** to correct the number or try an edition link.
 
 ## Status and playlist

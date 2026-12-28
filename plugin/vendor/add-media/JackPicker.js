@@ -260,6 +260,30 @@ function JackPicker() {
         };
         const lensText = () => Lens.serialize(liveLens(), schema);
 
+        // A recommendation is a one-shot ordering hint for this first remote page.
+        // Keep the original row object for selection, preview and subsequent pages.
+        let hint = config.initialRecommendation, recommended = null;
+        const retireRecommendation = () => { hint = null; recommended = null; };
+        const initialSearch = lens => config.remote && config.lens?.text && input.value === config.lens.text
+            && !lens.tokens.length && !lens.sort && !lens.direction && !lens.group;
+        const firstPageRecommendation = rows => {
+            const seed = hint;
+            hint = null;
+            if (!seed || !initialSearch(liveLens()) || seed.medium !== config.mediaKind
+                || !["movie", "tv", "game"].includes(seed.medium) || seed.provider !== config.scope
+                || seed.provider !== (seed.medium === "game" ? "igdb" : "tmdb")
+                || !Number.isSafeInteger(seed.id) || seed.id <= 0) return null;
+            // A retiring origin cannot turn a successful provider request into an error.
+            try { if (seed.current && !seed.current()) return null; } catch { return null; }
+            const matches = rows.filter(row => row && !row.file && !row.manual && !row.local
+                && (row.source == null || row.source === seed.provider || (seed.medium === "tv" && row.source === "search"))
+                && (row.id === seed.id || row.id === String(seed.id))
+                && (row.medium == null || row.medium === seed.medium)
+                && (row.media_type == null || row.media_type === seed.medium)
+                && (row.provider == null || row.provider === seed.provider));
+            return matches.length === 1 ? matches[0] : null;
+        };
+
         const commitTyped = ({ keepFragment = false } = {}) => {
             const value = input.value;
             const fragmentMatch = keepFragment ? value.match(/(\S*)$/u) : null;
@@ -680,11 +704,11 @@ function JackPicker() {
         };
 
         const optionId = index => `${inputName.id}-result-${index}`;
-        const itemSignature = (item, swipe) => [state.view, config.compact, swipe, item.title, item.year, item.meta, item.metaShort, item.film?.coming, item.badge, item.cover].join("|");
+        const itemSignature = (item, swipe, row) => [row === recommended, state.view, config.compact, swipe, item.title, item.year, item.meta, item.metaShort, item.film?.coming, item.badge, item.cover].join("|");
         const resultMeta = text => config.compact && config.mediaKind === "tv"
             ? text.replace(/★ (?=\d)/gu, "★\u00a0") : text;
-        const gridCaption = (el, item) => {
-            const meta = [item.film?.coming || item.year, item.metaShort ?? item.meta].filter(Boolean).join(" · ");
+        const gridCaption = (el, item, row) => {
+            const meta = [row === recommended && "Recommended", item.film?.coming || item.year, item.metaShort ?? item.meta].filter(Boolean).join(" · ");
             if (meta) {
                 const caption = el.createDiv({ cls: "jp-meta", text: resultMeta(meta) });
                 // A film's complete list caption already includes the short
@@ -701,7 +725,7 @@ function JackPicker() {
             const selected = Boolean(config.isSelected?.(row));
             const grid = state.view === "grid";
             const swipe = Boolean(config.compact && !grid && config.swipe);
-            const signature = itemSignature(item, swipe);
+            const signature = itemSignature(item, swipe, row);
             const cached = elementCache.get(row);
             if (cached?.signature === signature) {
                 cached.button.dataset.index = String(index);
@@ -731,7 +755,7 @@ function JackPicker() {
                 }
                 icon(cover.createSpan({ cls: "jp-check", attr: { "aria-hidden": "true" } }), "check");
                 el.createDiv({ cls: "jp-name", text: item.title });
-                gridCaption(el, item);
+                gridCaption(el, item, row);
             } else {
                 coverEl(el, item);
                 const copy = el.createDiv({ cls: "jp-copy" });
@@ -740,10 +764,11 @@ function JackPicker() {
                 if (when) name.createEl("small", { text: String(when) });
                 // Phones give the title the full width: the badge leads the detail line.
                 const badgeInline = config.compact && item.badge;
-                if (item.meta || badgeInline) {
+                const facts = row === recommended ? ["Recommended", item.meta].filter(Boolean).join(" · ") : item.meta;
+                if (facts || badgeInline) {
                     const meta = copy.createDiv({ cls: "jp-meta" });
                     if (badgeInline) meta.createSpan({ cls: `jp-badge is-inline${item.badgeTone ? ` is-${item.badgeTone}` : ""}`, text: item.badge });
-                    if (item.meta) meta.appendText(resultMeta(item.meta));
+                    if (facts) meta.appendText(resultMeta(facts));
                 }
                 const trail = el.createDiv({ cls: "jp-trail", attr: { "aria-hidden": "true" } });
                 if (item.badge && !badgeInline) trail.removeAttribute("aria-hidden");
@@ -957,13 +982,13 @@ function JackPicker() {
                 const el = cached.button, grid = state.view === "grid";
                 if (grid) {
                     el.querySelector(":scope > .jp-meta")?.remove();
-                    gridCaption(el, item);
+                    gridCaption(el, item, row);
                 } else {
                     const name = el.querySelector(".jp-name");
                     name.querySelector("small")?.remove();
                     if (item.year) name.createEl("small", { text: String(item.year) });
                 }
-                cached.signature = itemSignature(item, Boolean(config.compact && !grid && config.swipe));
+                cached.signature = itemSignature(item, Boolean(config.compact && !grid && config.swipe), row);
             }
         };
         const syncMovieYear = (row, item) => {
@@ -1326,6 +1351,7 @@ function JackPicker() {
             if (!remote) return;
             const key = remote.key(lens);
             if (key === state.remoteKey) return;
+            if (state.requestId || key == null) retireRecommendation();
             const requestId = ++state.requestId;
             state.remoteKey = key;
             win.clearTimeout(remoteTimer);
@@ -1339,6 +1365,7 @@ function JackPicker() {
                     const rows = await remote.fetch(lens, 1);
                     if (requestId !== state.requestId) return;
                     state.rows = rows || [];
+                    recommended = firstPageRecommendation(state.rows);
                     state.page = 1;
                     state.hasMore = Boolean(remote.pageSize && state.rows.length >= remote.pageSize);
                 } catch (error) {
@@ -1412,6 +1439,15 @@ function JackPicker() {
                 const filterLens = config.remote ? { ...lens, text: "" } : lens;
                 state.result = Lens.run(state.rows, filterLens, resultsSchema, { prepared: state.prepared, facets: facetKeys });
             }
+            if (recommended) {
+                const { items, groups } = state.result;
+                if (!initialSearch(lens) || !items.includes(recommended) || groups.length !== 1 || groups[0][0]) {
+                    retireRecommendation();
+                } else {
+                    const ordered = [recommended, ...items.filter(row => row !== recommended)];
+                    state.result = { ...state.result, items: ordered, groups: [["", ordered]] };
+                }
+            }
             // Recently added also uses an empty sort key. An explicit choice supplies a direction.
             if (config.mediaKind && config.scope === "local" && !config.remote && !lens.sort && !lens.direction && !lens.group && lens.text) {
                 const query = Lens.fold(lens.text);
@@ -1442,12 +1478,14 @@ function JackPicker() {
 
         const update = () => {
             state.active = -1;
+            if ((hint || recommended) && !initialSearch(liveLens())) retireRecommendation();
             if (config.remote) runRemote(liveLens());
             compute();
         };
 
         /* ---------------------------------------------- keyboard */
         input.addEventListener("input", () => {
+            retireRecommendation();
             state.startersOpen = false;
             if (/\s$/u.test(input.value) && commitTyped()) { /* token committed */ }
             state.suggestActive = 0;
@@ -1464,6 +1502,7 @@ function JackPicker() {
         });
         // Links and lists are intents, not search text: hand them to the sheet.
         input.addEventListener("paste", (event) => {
+            if (hint || recommended) { retireRecommendation(); compute(); }
             const text = event.clipboardData?.getData("text/plain") || "";
             if (!config.onPaste || !text.trim()) return;
             const trimmed = text.trim();
@@ -1610,6 +1649,7 @@ function JackPicker() {
             get searchRevision() { return state.requestId; },
             get items() { return state.result?.items || []; },
             setRows(rows) {
+                retireRecommendation();
                 state.rows = rows || [];
                 state.prepared = null;
                 compute({ keepScroll: config.compact && Boolean(config.mediaKind) });
@@ -1625,6 +1665,7 @@ function JackPicker() {
             get hasAside() { return Boolean(aside && aside.offsetWidth > 0); },
             /** Show exactly these rows (a resolved link) until the lens changes. */
             pin(rows, { text = "", error = null } = {}) {
+                retireRecommendation();
                 win.clearTimeout(remoteTimer);
                 state.error = error;
                 input.value = text;
@@ -1651,6 +1692,7 @@ function JackPicker() {
             focus() { input.focus(); },
             destroy() {
                 destroyed = true;
+                retireRecommendation();
                 closePeek?.();
                 for (const box of previewTokens.keys()) retirePreview(box);
                 interrupt();
@@ -2005,6 +2047,8 @@ function JackPicker() {
                     app: appRef, obsidian, Lens: spec.Lens,
                     id: `${spec.id}:${this.source}`,
                     mediaKind,
+                    initialRecommendation: this.picker || !spec.initialSearch || spec.initialSearch !== this.lensBySource[this.source].text
+                        ? undefined : spec.initialRecommendation,
                     singular: one,
                     schema: source.schema,
                     bookSearch: source.bookSearch,

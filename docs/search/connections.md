@@ -45,12 +45,12 @@ Library stores ordered links in `library_connections_pinned` and exclusions in `
 
 For a movie, show or game with `Status` set to `Completed` and a `Rating` of B, B+, A−, A or A+, Library can also request recommendations. Look at the end of **Details** for a movie or game and above **Credits** for a show.
 
-![More like this shows Sense and Sensibility in the library and a plus on Wuthering Heights](../images/connections-recommendations.png)
-
 Library can request recommendations automatically as the section approaches the visible part of the note. Movies and shows send `tmdb_id` to TMDB. Games send `IGDB ID` to IGDB for similar games. The service must be configured and the ID valid. Library can reuse results during the session while offline. If there are no suggestions, the row can disappear.
 
-Up to 12 distinct recommendations appear in provider order. Library skips the current title, hidden suggestions and titles graded C, C−, D+, D, D− or F. Select an existing title to open its note in a new tab. A **+** opens Add with the suggested title for review.
+Up to 12 distinct recommendations appear in provider order. Use **Show all** to expand a shelf and **Show fewer** to collapse it. A single suggestion offers **Show details** and **Show less**. Library skips the current title, hidden suggestions and titles graded C, C−, D+, D, D− or F. Select an existing title to open its note in a new tab. A **+** opens Add with the suggested title for review. When the initial results contain one exact supported edition, it can appear first with **Recommended**. Select the edition and confirm Add to save it.
 
-Right-click or press and hold a suggestion for **Hide here**. **More like this options** (•••) also lists **Hide** followed by each title and **Show** followed by the hidden count to restore all. Use **Undo** in the notice to reverse the change. Library saves these exclusions in plugin settings by note path, separately from Connections links.
+![Add movie results for Little Women with the 1994 edition labeled Recommended and its details alongside](../images/connections-recommendations.png)
+
+Right-click or press and hold a suggestion for **Hide here**. **More like this options** (•••) also lists **Hide** followed by each title and **Show** followed by the hidden count to restore all. When every suggestion is hidden, **Show hidden** restores available suggestions. Use **Undo** in the notice to reverse the change. Library saves these exclusions in plugin settings by note path, separately from Connections links.
 
 [Configure catalog services](../setup/services.md) · [Add a title](../import/add.md) · [Arrange note sections](../customize/templates.md)

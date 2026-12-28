@@ -1,14 +1,14 @@
 # Save or export search
 
-On the collection index, choose **Search movies**, **Search TV shows**, **Search books** or **Search games**, then **Save or export…** above the results. Use **Name** to label the search, playlist or section in a note. Leave it blank to use the suggested name.
+On the collection index, choose **Search movies**, **Search TV shows**, **Search books** or **Search games**, then **Save or export…** above the results. Choose **Search**, **Playlist** or **In a note** as the destination. Use **Name** to label the search, playlist or section in a note. Leave it blank to use the suggested name.
 
-![Save or export the Greta Gerwig search with playlist and note options](../images/saved-export.png)
+![Save or export search with Search selected and a name for the saved search](../images/saved-export.png)
 
 | Control | What it keeps |
 | --- | --- |
-| **Save search** | The query and filters for this collection. Reopening the search uses the currently selected folder. Sort and grouping stay in the search screen. |
-| **Create playlist…** | A snapshot of the current matches in result order. Later edits to the playlist leave the saved search alone. |
-| **Use in a note** | A live Library widget or embedded Obsidian Base. **Show as** and **Show** apply only to this export. |
+| **Search** → **Save search** | The query and filters for this collection. Reopening the search uses the currently selected folder. Sort and grouping stay in the search screen. |
+| **Playlist** → **Create playlist…** | A snapshot of the current matches in result order. Later edits to the playlist leave the saved search alone. |
+| **In a note** → **Copy Markdown** | A live Library widget or embedded Obsidian Base. **Show as** and **Show up to** apply only to this export. |
 
 ## Saved items
 
@@ -33,7 +33,7 @@ If this device has no local saved searches yet, Library can read an existing sav
 
 ## Create playlist
 
-Wait for indexing to finish. Choose **Create playlist…** in the export window or inside a saved search. **Filter titles** applies to the whole saved result set. For example, if 45 books match and only 40 appear on screen, the review includes all 45 unless you narrow the list.
+Wait for indexing to finish. Choose **Playlist** and then **Create playlist…** in the export window, or choose **Create playlist…** inside a saved search. **Filter titles** applies to the whole saved result set. For example, if 45 books match and only 40 appear on screen, the review includes all 45 unless you narrow the list.
 
 ![Books published since 2000 playlist preview with its destination and five numbered results](../images/saved-review.png)
 
@@ -47,7 +47,7 @@ A saved search finds new matches each time you run it. For example, save `status
 
 ## Use in a note
 
-**Show** offers **12** (default), **24** or **48** titles. The search count is the number found before that limit. All four formats omit grouping.
+Choose **In a note**. **Show up to** offers **12** (default), **24** or **48** titles. The search count is the number found before that limit. All four formats omit grouping.
 
 | Show as | Result |
 | --- | --- |
@@ -69,7 +69,7 @@ The exported Library block embeds the query in `lens`, so it works on another de
 
 ### How this Base matches
 
-![Base Table export with an omitted runtime filter and Copy Markdown disabled](../images/saved-omissions.png)
+![In a note with Base Table selected, an omitted runtime filter and disabled Copy Markdown](../images/saved-omissions.png)
 
 A Base keeps the folder path at export time. Movies and Games search the folder directly. Books and TV include subfolders. Choose a valid media folder before exporting a Base.
 

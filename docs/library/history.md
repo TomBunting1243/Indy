@@ -2,11 +2,11 @@
 
 Timeline shows dated activity from titles in your selected Movies, TV, Books and Games folders. Run **Library: View timeline** from Obsidian’s command palette or select **Timeline** on Library home. To look up a single title, use **Library: View title history**. To record activity, use **Library: Log…**.
 
-![Timeline with year and media filters and dated activity in newest-first order](../images/history-timeline.png)
+![Timeline with Piranesi selected and three reading entries in the adjacent preview](../images/history-timeline.png)
 
 ## Timeline controls
 
-Entries appear newest first. Each row identifies the note by title and vault path. The summary counts entries and distinct titles separately. Two watches of one movie count as two entries and one title.
+Entries appear newest first. Rows show a title and add a path when needed to distinguish matching titles. The summary counts entries and distinct titles separately. Two watches of one movie count as two entries and one title.
 
 | Control | Effect |
 | --- | --- |
@@ -14,11 +14,11 @@ Entries appear newest first. Each row identifies the note by title and vault pat
 | **Medium** | Starts at **All media**. Choose **Movie**, **TV**, **Book** or **Game**. Both filters apply together. |
 | **Show more entries** | Reveals up to 40 more matches from the dates already loaded. Changing a filter returns to the first 40. |
 | **Read details from 12 more notes** | Reads another group of activity notes. The number drops for the last group. Additional dates and details can change the results. |
-| Entry | Opens the history for that title. |
+| Entry | On a wide desktop, selects an event and shows its title history beside the list. On a narrow screen, opens the title history. |
 | **Find a title** | Leaves Timeline and opens the title picker, including titles without dated activity. |
 | **Done** | Closes Timeline. Reopening starts with both filters cleared. |
 
-Timeline can display dates from properties while it reads details from note bodies. Check the count of notes read before treating a year as complete. For dates recorded only in TV episode reviews, use **Find a title**.
+On a wide desktop, use **Full history…** in the selected title’s preview to open its full history, or **Open note** to visit the source. Arrow keys move between visible entries. The preview can show a limited range around the selected event. Timeline can display dates from properties while it reads details from note bodies. Check the count of notes read before treating a year as complete. For dates recorded only in TV episode reviews, use **Find a title**.
 
 ## View title history
 
@@ -33,7 +33,7 @@ Timeline can display dates from properties while it reads details from note bodi
 | Book | **Read** with a page number and any session note, **Finished reading** and **Reread**. |
 | Game | **Started playing**, **Played** and **Finished playing**. Sessions show the playthrough number, hours and any session note. |
 
-**Open note** opens the source. **Back to titles** returns to the search with its query. If you selected a Timeline row, **Back to timeline** restores the filters and tries to return to that entry. **Done** closes the sheet. If the note or collection changed while the sheet was open, choose the title again for a fresh reading.
+A title header can offer **History** for its own activity. **Open note** opens the source when available. **Back to titles** returns to the search with its query. If you selected a Timeline row, **Back to timeline** restores the filters and tries to return to that entry. **Done** closes the sheet. If the note or collection changed while the sheet was open, choose the title again for a fresh reading.
 
 ## Log…
 

@@ -699,7 +699,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                     bookSearch: true,
                     schema: searchSchema,
                     view: "list",
-                    placeholder: () => "Search books by title, author or ISBN",
+                    placeholder: () => "Title, author or ISBN",
                     remote: {
                         delay: 400,
                         key: (lens) => {

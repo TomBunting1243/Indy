@@ -91,7 +91,7 @@ export function displayHeader(file: TFile, display: NonNullable<ReturnType<typeo
         return target && target.path === path ? app.vault.getResourcePath(target) : '';
     };
     return {
-        app, allowDelete: false, displayCurrent: display.current, openLens: deps.openLens,
+        app, allowDelete: false, displayCurrent: display.current, openLens: deps.openLens, bindHistory: deps.bindHistory?.bind(deps),
         bindDisplayOwner: current => {owner = current;},
         bindAppearance: root => deps.bindAppearance?.(root),
         bindTitle: (root, update) => deps.bindTitle?.(root, update),

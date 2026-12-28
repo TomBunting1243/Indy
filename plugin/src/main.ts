@@ -252,7 +252,7 @@ export default class LibraryPlugin extends Plugin {
                 const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
                 return api.images.display(fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url, 'cover', file.path);
             },
-            openAdd: (medium, title) => this.editorSurfaces.openAdd(medium, title)
+            openAdd: (medium, title, recommendation) => this.editorSurfaces.openAdd(medium, title, recommendation)
         };
     }
     readonly titleWikipedia = new HiddenStore({
@@ -327,6 +327,7 @@ export default class LibraryPlugin extends Plugin {
     private startupGeneration = 0;
     private recentSheet?: RecentChangesSheet;
     showTitleHistory?: () => void;
+    showHeaderHistory?: (target: import('./page-header').HeaderHistory, invoker: HTMLButtonElement) => void;
     showTimeline?: () => void;
     showSaved?: () => void;
     private priorRuntime = true;

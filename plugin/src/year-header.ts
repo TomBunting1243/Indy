@@ -63,7 +63,56 @@ export function openAnnual(app: App, key: string, target: TFile, event: MouseEve
     }
 }
 
-export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<string, unknown>, deps: YearHeaderDeps): void {
+const annualName = (title: string) => title.trim().normalize('NFC').toLowerCase();
+
+/** Only the native title in this block's own sizer can replace the generated heading. */
+function bindAnnualTitle(card: HTMLElement, heading: HTMLElement, file: TFile, name: string) {
+    const win = heading.ownerDocument.defaultView;
+    if (!win) return;
+    let title: HTMLElement | undefined;
+    const sync = () => {
+        const matches = heading.isConnected && title?.isConnected && annualName(file.basename) === name
+            && annualName(title.textContent ?? '') === name && !title.closest('[hidden],[aria-hidden="true"]')
+            && title.checkVisibility?.({opacityProperty: true, visibilityProperty: true}) && title.getClientRects().length > 0;
+        heading.classList.toggle('library-year-duplicate', !!matches);
+    };
+    const size = win.ResizeObserver && new win.ResizeObserver(sync);
+    const changes = new win.MutationObserver(records => {
+        if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
+            node.nodeType === 1 && (node as Element).matches('.inline-title,.mod-header')))) mount();
+        else if (records.some(record => title?.contains(record.target))) sync();
+    });
+    function mount() {
+        changes.disconnect();
+        size?.disconnect();
+        title = undefined;
+        const sizer = heading.closest('.markdown-preview-sizer,.cm-sizer');
+        const host = sizer?.closest('.markdown-preview-view,.markdown-source-view');
+        const reading = sizer?.matches('.markdown-preview-sizer');
+        if (heading.isConnected && sizer && host?.matches(reading ? '.markdown-preview-view' : '.markdown-source-view.is-live-preview')
+            && !heading.closest('.markdown-embed,.internal-embed,.markdown-embed-content')) {
+            const headers = sizer.querySelectorAll(':scope > .mod-header');
+            const parent = !reading ? sizer : headers.length === 1 ? headers[0] : null;
+            changes.observe(sizer, {childList: true});
+            if (parent) {
+                if (reading) changes.observe(parent, {childList: true});
+                const titles = parent.querySelectorAll<HTMLElement>(':scope > .inline-title');
+                if (titles.length === 1) {
+                    title = titles[0];
+                    changes.observe(title, {subtree: true, childList: true, characterData: true, attributes: true,
+                        attributeFilter: ['hidden', 'aria-hidden', 'class', 'style']});
+                    size?.observe(title);
+                }
+            }
+        }
+        sync();
+    }
+    const off = card.onNodeInserted?.(mount);
+    mount();
+    return () => {off?.(); changes.disconnect(); size?.disconnect(); heading.classList.remove('library-year-duplicate');};
+}
+
+export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<string, unknown>, deps: YearHeaderDeps): (() => void) | undefined {
     const {app} = deps, fm = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
     const medium = mediumOf(fm['Media Type']), year = Number(fm.Year);
     const genre = String(fm['Require Genre'] ?? '').trim();
@@ -77,7 +126,7 @@ export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<st
     const card = box.createDiv({cls: 'fp-card fp-hub library-ui library-year-header'});
     const top = card.createDiv({cls: 'fp-hub-top'});
     const titles = top.createDiv({cls: 'fp-copy'});
-    titles.createDiv({cls: 'fp-hub-title', text: Number.isInteger(year) ? `${year} in ${genre || (medium === 'tv' ? 'TV' : LABEL[medium].toLowerCase())}` : LABEL[medium]});
+    const heading = titles.createDiv({cls: 'fp-hub-title', text: Number.isInteger(year) ? `${year} in ${genre || (medium === 'tv' ? 'TV' : LABEL[medium].toLowerCase())}` : LABEL[medium]});
     if (Number.isInteger(year)) {
         const stats = yearStats(medium, year, deps.rows(medium).filter(row => !genre || names(row.frontmatter.Genres).some(name => name.toLowerCase() === genre.toLowerCase())).map(row => row.frontmatter as Record<string, unknown>), today());
         titles.createDiv({cls: 'fp-identity', text: [`${stats.finished} ${FINISHED[medium]}`, stats.coming ? `${stats.coming} upcoming` : ''].filter(Boolean).join(' · ')});
@@ -110,4 +159,7 @@ export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<st
         if (step === -1) years.createSpan({cls: 'library-year-current', text: String(year)});
     }
     nav.createEl('button', {cls: 'library-wrap lhm-clear', text: `Your ${year}`, attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, year, event);});
+    const name = annualName(heading.textContent ?? '');
+    if (!genre && name === annualName(file.basename)) return bindAnnualTitle(card, heading, file, name);
+    return undefined;
 }
