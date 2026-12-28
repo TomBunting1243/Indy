@@ -20,6 +20,7 @@ function fixture(legacy = false) {
     });
     const notices: Notice[] = [];
     class Notice {
+        containerEl = document.createElement('div');
         buttons = new Map<string, () => void>();
         hide = vi.fn();
         constructor(readonly message: string | DocumentFragment, readonly duration: number) {
@@ -45,6 +46,8 @@ it('finishes progress with a timed host receipt and runs only the chosen action 
     expect(notices[0]).toMatchObject({message: 'Adding…', duration: 0});
     expect(notices[0].hide).toHaveBeenCalledOnce();
     expect(notices[1]).toMatchObject({message: 'One → Queue', duration: 7000});
+    expect(notices[0].containerEl.hasAttribute('data-library-native-action')).toBe(false);
+    expect(notices[1].containerEl.hasAttribute('data-library-native-action')).toBe(true);
     expect([...notices[1].buttons.keys()]).toEqual(['Open', 'Undo']);
     expect(undo).not.toHaveBeenCalled();
     const press = notices[1].buttons.get('Undo')!;
@@ -54,6 +57,7 @@ it('finishes progress with a timed host receipt and runs only the chosen action 
     await vi.waitFor(() => expect(notices[2]).toMatchObject({message: 'Undid One', duration: 3000}));
     expect(undo).toHaveBeenCalledOnce();
     expect(notices[2].buttons.size).toBe(0);
+    expect(notices[2].containerEl.hasAttribute('data-library-native-action')).toBe(false);
 });
 
 it('keeps an inline action until retirement, hands off only remaining time and rejects stale input', () => {
@@ -89,6 +93,7 @@ it('handles a declined inline receipt, preserves explicit retry and keeps persis
     expect(run).toHaveBeenCalledOnce();
     queue.toast('Recovery', [], 0);
     expect(notices[1].message).toBeInstanceOf(DocumentFragment);
+    expect(notices[1].containerEl.hasAttribute('data-library-native-action')).toBe(false);
 });
 
 it('keeps the timed TV List Add receipt native even with a legacy pulse callback', async () => {
@@ -168,6 +173,7 @@ for (const legacy of [false, true]) {
             return button?.click.bind(button);
         };
         await vi.waitFor(() => expect(notices).toHaveLength(1));
+        if (legacy) expect(notices[0].containerEl.hasAttribute('data-library-native-action')).toBe(false);
         const press = action(0, 'Undo')!;
         press();
         await vi.waitFor(() => expect(notices).toHaveLength(2));

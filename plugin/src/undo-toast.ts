@@ -295,6 +295,7 @@ function nativeToast(label: string, actions: ToastAction[], options: ToastOption
                 else result(action.done, DONE);
             } finally {busy = false;}
         };
+        offered.containerEl?.setAttribute('data-library-native-action', '');
         offered.addButton(title, () => {void press(false);});
         if (recorded && entry) entry.press = report => press(true, report);
     };
