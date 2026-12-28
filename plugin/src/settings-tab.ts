@@ -21,7 +21,7 @@ const sectionCommandsLabel = "Collection section commands";
 
 // A vertical scroll can cancel the pointer but still commit a native range
 // change just after touchend. Keep the preview local to this slider gesture.
-function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) => void, signal: AbortSignal) {
+function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPreview: (hours: number) => void, signal: AbortSignal) {
     const options = {signal, passive: true};
     let gesture: {pointer: number; touch?: number; start: number; confirmed?: number; abandoned?: number} | undefined;
     // An input event previews a value. Only change submits it, sometimes
@@ -88,7 +88,7 @@ function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) =
     input.addEventListener("touchcancel", finish, options);
     input.addEventListener("touchend", finish, options);
     const discard = (value: number) => {
-        if (restoring) return true;
+        if (restoring || signal.aborted || !control.contains(input)) return true;
         previewing = false;
         if (gesture?.abandoned === undefined) return false;
         const {start, abandoned, confirmed = start} = gesture;
@@ -99,6 +99,7 @@ function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) =
     };
     return {
         discard,
+        previewing: () => previewing,
         deferRestore(model: LibrarySettings) {
             // A prior save may settle during this drag or while its cancelled
             // change is still pending. Rebase cancellation without moving the thumb.
@@ -124,6 +125,7 @@ export class SettingsPanel {
     private documentEditor?: import("./document-editor").DocumentEditor;
     private templateControls?: AbortController;
     private cacheTouch?: AbortController;
+    private keepCacheControl?: () => boolean;
 
     constructor(private readonly app: App, private plugin: LibraryPlugin & {autoHeader?: Pick<AutoHeader, 'schedule'>}, private readonly tab: {containerEl: HTMLElement}) {}
     private get containerEl(): HTMLElement {return this.tab.containerEl;}
@@ -159,6 +161,7 @@ export class SettingsPanel {
     }
 
     hide() {
+        this.keepCacheControl = undefined;
         this.cacheTouch?.abort();
         this.templateControls?.abort();
         this.clearHeaderWarning();
@@ -196,6 +199,10 @@ export class SettingsPanel {
     }
 
     display() {
+        // Obsidian redisplays the open tab after a config notification. Do not
+        // detach the live range between input and change or during its save.
+        if (this.keepCacheControl?.()) return;
+        this.keepCacheControl = undefined;
         this.cacheTouch?.abort();
         const parent = this.containerEl, doc = parent.ownerDocument, active = doc.activeElement;
         const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? parent;
@@ -350,7 +357,7 @@ export class SettingsPanel {
             if (gesture?.discard(value)) return;
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
-            const request = new SettingsEdit(model => edit(model, value));
+            const request = new SettingsEdit(model => edit(model, value), gesture ? "mobile-cache" : undefined);
             const pending: {restoreReopened?: () => void} = {};
             this.pageChanges.set(key, pending);
             const latest = () => !this.plugin.disposed && this.pageChanges.get(key) === pending;
@@ -454,10 +461,14 @@ export class SettingsPanel {
                             if (input && Platform.isMobile) {
                                 slider.setInstant(false);
                                 this.cacheTouch = new AbortController();
-                                gesture = guardCacheScroll(input, value => {
+                                gesture = guardCacheScroll(input, setting.controlEl, value => {
                                     slider.setValue(value);
                                     display(value);
                                 }, this.cacheTouch.signal);
+                                const model = this.plugin.settings, cache = gesture;
+                                this.keepCacheControl = () => !this.plugin.disposed && model === this.plugin.settings
+                                    && input.isConnected && setting.controlEl.contains(input) && this.containerEl.contains(input)
+                                    && (cache.previewing() || this.pageChanges.has("metadata"));
                             }
                             this.pageControl(setting, "metadata", slider, model => {
                                 const value = model.cacheMinutes.metadata / 60;

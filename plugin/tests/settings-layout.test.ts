@@ -1,9 +1,10 @@
+import {webcrypto} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {afterEach, expect, it, vi} from 'vitest';
 import {SettingsPanel} from '../src/settings-tab';
 import {DEFAULT_SETTINGS} from '../src/settings';
 import {ButtonComponent, createMockApp, DropdownComponent, installObsidianDom, Platform, Setting, SettingGroup, ToggleComponent} from './obsidian-mock';
-import {deferred, settle} from './settings-reload-harness';
+import {deferred, settingsReloadHarness, settle} from './settings-reload-harness';
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -11,7 +12,7 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-function render(notifyOnSet = false) {
+function render(notifyOnSet = false, runtime?: ReturnType<typeof settingsReloadHarness>['context']) {
     installObsidianDom();
     vi.stubGlobal('LIBRARY_BUILD', 'synthetic');
     const mock = createMockApp(), scroller = document.body.createDiv({cls: 'vertical-tab-content'});
@@ -74,7 +75,13 @@ function render(notifyOnSet = false) {
         folioAppearance: {current: () => 'apple', choose: vi.fn(), subscribe: () => () => {}, bind: vi.fn(() => () => {})},
         motionPreference: {enabled: false, bindSettings: () => () => {}},
     };
+    if (runtime) {
+        Object.defineProperty(plugin, 'settings', {get: () => runtime.settings});
+        plugin.saveSettings.mockImplementation(() => runtime.mediaFolderSettings.saveOrdinary());
+        plugin.onExternalSettingsChange.mockImplementation(() => runtime.onExternalSettingsChange());
+    }
     const panel = new SettingsPanel(mock.app, plugin as never, {containerEl});
+    if (runtime) Object.assign(runtime, {settingTab: {containerEl, refresh: () => panel.refresh()}});
     panel.display();
     const details = (id: string) => containerEl.querySelector<HTMLDetailsElement>('details[data-library-disclosure=' + id + ']')!;
     const summary = (id: string) => details(id).querySelector('summary')!;
@@ -335,6 +342,205 @@ it.each(['release', 'cancel', 'idle', 'other control', 'external reload'])(
             expect(plugin.saveSettings).toHaveBeenCalledTimes(['release', 'other control'].includes(mode) ? 2 : 1);
             panel.hide();
         } finally { Platform.isMobile = wasMobile; }
+    });
+
+function dragCache(slider: HTMLInputElement, hours: number) {
+    slider.dispatchEvent(Object.assign(new Event('pointerdown'), {pointerId: 3, pointerType: 'touch', isPrimary: true}));
+    slider.valueAsNumber = hours;
+    slider.dispatchEvent(new Event('input'));
+}
+function finishCache(slider: HTMLInputElement, cancel = false) {
+    slider.dispatchEvent(Object.assign(new Event(cancel ? 'pointercancel' : 'pointerup'), {pointerId: 3}));
+    slider.dispatchEvent(new Event('change'));
+}
+
+it.each(['idle', 'active', 'hidden', 'detached', 'changed model', 'desktop'])(
+    'keeps only a live mobile metadata preview through host display (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = mode !== 'desktop';
+        try {
+            const {plugin, panel, field} = render(true);
+            const original = field('Metadata cache') as HTMLInputElement;
+            if (mode !== 'idle') dragCache(original, 58);
+            if (mode === 'hidden') panel.hide();
+            if (mode === 'detached') original.remove();
+            if (mode === 'changed model') plugin.settings = structuredClone(plugin.settings);
+            panel.display();
+            expect(field('Metadata cache') === original).toBe(mode === 'active');
+            finishCache(original);
+            await settle();
+            expect(plugin.saveSettings).toHaveBeenCalledTimes(mode === 'active' || mode === 'desktop' ? 1 : 0);
+            panel.hide();
+        } finally { Platform.isMobile = wasMobile; }
+    });
+
+it.each(['release before notice', 'release during load', 'release before readback', 'cancel third touch', 'keydown',
+    'unrelated edit', 'divergence', 'three saves', 'second settled during load'])(
+    'protects submitted mobile cache edits across confirmed notifications (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = true;
+        vi.stubGlobal('crypto', webcrypto);
+        const h = settingsReloadHarness();
+        try {
+            await h.reload();
+            const {plugin, panel, field} = render(true, h.context);
+            const model = plugin.settings, cache = () => field('Metadata cache') as HTMLInputElement;
+            const current = cache(), first = deferred<void>(), published = deferred<void>();
+            const wait = async () => {
+                await Promise.allSettled(plugin.saveSettings.mock.results.map(result => result.value));
+                await settle();
+            };
+            h.gate(1, first.promise);
+            h.beforeProcess(() => published.resolve());
+            dragCache(current, 37);
+            finishCache(current);
+            await published.promise;
+            dragCache(current, 58);
+            // Stop before the second transform so the notification still reads 37.
+            const entered = deferred<void>(), proceed = deferred<void>(), process = h.adapter.process;
+            vi.spyOn(h.adapter, 'process').mockImplementationOnce(async (path, transform) => {
+                entered.resolve();
+                await proceed.promise;
+                return process(path, transform);
+            });
+            if (mode === 'release before readback') finishCache(current);
+            first.resolve();
+            await plugin.saveSettings.mock.results[0].value;
+            await settle();
+            const delayed = mode.endsWith('during load') ? h.deferLoad() : undefined;
+            const notice = delayed && h.reload();
+            if (delayed) await delayed.started.promise;
+            if (mode !== 'release before readback') finishCache(current);
+            await entered.promise;
+            if (mode === 'divergence') h.externalText(JSON.stringify({...JSON.parse(h.disk()), other: 'external'}));
+            if (mode === 'cancel third touch') { dragCache(current, 49); finishCache(current, true); }
+            if (mode === 'keydown') current.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab'}));
+            if (mode === 'unrelated edit') field('Download posters for new titles').click();
+            if (mode === 'second settled during load') { proceed.resolve(); await wait(); }
+            delayed?.release.resolve();
+            await (notice ?? h.reload());
+            panel.display(); // Obsidian refreshCurrentPage -> renderTab after the notification.
+            const retained = plugin.settings === model && (mode === 'second settled during load' || cache() === current);
+            proceed.resolve();
+            await wait();
+            const valid = mode !== 'divergence';
+            expect(h.writes).toHaveLength(mode === 'unrelated edit' ? 3 : valid ? 2 : 1);
+            expect(retained).toBe(valid);
+            expect(plugin.settings.cacheMinutes.metadata).toBe((valid ? 58 : 37) * 60);
+            if (mode === 'three saves' || mode === 'second settled during load') {
+                const third = cache();
+                dragCache(third, 62);
+                await h.reload();
+                panel.display();
+                expect(plugin.settings === model).toBe(true);
+                expect(cache() === third).toBe(true);
+                finishCache(third);
+                await wait();
+                expect(h.writes).toHaveLength(3);
+            }
+            await h.reload();
+            const expected = mode === 'three saves' || mode === 'second settled during load' ? 62 : valid ? 58 : 37;
+            expect(cache().valueAsNumber).toBe(expected);
+            expect(JSON.parse(h.disk()).cacheMinutes.metadata).toBe(expected * 60);
+            if (mode === 'unrelated edit') expect(plugin.settings.downloadNewPosters).toBe(true);
+            panel.hide();
+        } finally {
+            Platform.isMobile = wasMobile;
+            await h.dispose();
+        }
+    });
+
+it.each(['early notice', 'late notice', 'reopen', 'cancel', 'opaque change', 'sorted change', 'folder change',
+    'replay', 'superseded', 'disconnected', 'interruption', 'failed load', 'no preview', 'moved slider',
+    'model replaced', 'readback failure', 'unavailable digest', 'sorted notice first', 'overlapping reload', 'model diverged'])(
+    'handles a real metadata save and settings snapshot during a mobile drag (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = true;
+        vi.stubGlobal('crypto', mode === 'unavailable digest' ? {} : webcrypto);
+        const h = settingsReloadHarness();
+        try {
+            await h.reload();
+            const {plugin, panel, field, containerEl} = render(true, h.context);
+            const model = plugin.settings, cache = () => field('Metadata cache') as HTMLInputElement;
+            const gate = deferred<void>(), published = deferred<void>();
+            h.gate(1, gate.promise);
+            h.beforeProcess(() => published.resolve());
+            if (mode === 'interruption') h.rejectAfter.add(1);
+            if (mode === 'readback failure') h.failReadAt(1);
+            dragCache(cache(), 37);
+            finishCache(cache());
+            await published.promise;
+            if (mode === 'reopen') { panel.hide(); panel.display(); }
+            const current = cache();
+            if (mode !== 'no preview') dragCache(current, 58);
+            if (mode === 'early notice') await h.reload();
+            gate.resolve();
+            await Promise.allSettled(plugin.saveSettings.mock.results.map(result => result.value));
+            await settle();
+            if (mode === 'opaque change') h.externalText(JSON.stringify({...JSON.parse(h.disk()), other: 'different'}));
+            if (mode === 'sorted change') h.externalText(JSON.stringify({...JSON.parse(h.disk()), sorted: {'b.md': ['new']}}));
+            if (mode === 'folder change') h.externalText(JSON.stringify({...JSON.parse(h.disk()), mediaFolders: {version: 1, paths: {movie: 'Movies'}}}));
+            if (mode === 'disconnected') containerEl.remove();
+            if (mode === 'moved slider') document.body.append(current);
+            if (mode === 'model diverged') model.wishlistEnabled = !model.wishlistEnabled;
+            if (mode === 'model replaced') h.context.settings = structuredClone(model);
+            if (mode === 'sorted notice first') await h.reload(true);
+            if (mode === 'overlapping reload') {
+                const blocked = h.deferLoad(), first = h.reload();
+                await blocked.started.promise;
+                await h.reload();
+                blocked.release.resolve();
+                await first;
+            }
+            if (mode === 'superseded') { finishCache(current, true); dragCache(current, 45); }
+            if (mode === 'no preview') dragCache(current, 58);
+            if (mode === 'failed load') {
+                h.context.loadData.mockRejectedValueOnce(Error('unreadable'));
+                await expect(h.reload()).rejects.toThrow('unreadable');
+            }
+            if (!['early notice', 'interruption', 'readback failure', 'overlapping reload'].includes(mode)) await h.reload();
+            if (mode === 'moved slider' || mode === 'disconnected') {
+                finishCache(current);
+                await settle();
+                expect(h.writes).toHaveLength(1);
+                expect(plugin.settings.cacheMinutes.metadata).toBe(37 * 60);
+                panel.hide();
+                return;
+            }
+            panel.display(); // Host redraw follows the plugin's notification callback.
+            const retained = ['late notice', 'reopen', 'cancel', 'sorted notice first', 'no preview', 'superseded'].includes(mode);
+            const next = mode === 'superseded' ? 45 : 58;
+            if (retained || mode === 'replay') {
+                expect(plugin.settings === model).toBe(true);
+                expect(cache() === current).toBe(true);
+                expect(current.valueAsNumber).toBe(next);
+                expect(current.getAttribute('aria-valuetext')).toBe(next + ' hours');
+                expect(plugin.settings.cacheMinutes.metadata).toBe(37 * 60);
+                expect(h.context.mediaFolderSettings.readRevision()).toBeDefined();
+                if (mode === 'replay') await h.reload();
+            }
+            if (retained) {
+                finishCache(current, mode === 'cancel');
+                await Promise.all(plugin.saveSettings.mock.results.map(result => result.value));
+                await h.reload();
+                expect(cache().valueAsNumber).toBe(mode === 'cancel' ? 37 : next);
+                expect(JSON.parse(h.disk()).cacheMinutes.metadata).toBe((mode === 'cancel' ? 37 : next) * 60);
+                expect(h.writes).toHaveLength(mode === 'cancel' ? 1 : 2);
+            } else {
+                expect(plugin.settings === model).toBe(false);
+                expect(cache() === current).toBe(false);
+                finishCache(current);
+                await settle();
+                expect(h.writes).toHaveLength(1);
+                expect(plugin.settings.cacheMinutes.metadata).toBe(37 * 60);
+                if (mode === 'sorted change') expect(plugin.settings.sorted).toEqual({'b.md': ['new']});
+                if (mode === 'folder change') expect(plugin.settings.mediaFolders?.paths.movie).toBe('Movies');
+            }
+            panel.hide();
+        } finally {
+            Platform.isMobile = wasMobile;
+            await h.dispose();
+        }
     });
 
 it('groups controls by task and keeps the whole panel bound to appearance and motion', async () => {

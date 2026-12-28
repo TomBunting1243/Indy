@@ -415,6 +415,7 @@ export default class LibraryPlugin extends Plugin {
         this.register(() => {
             this.disposed = true;
             this.settingTab?.hide();
+            this.mediaFolderSettings.clearCacheEcho();
             void this.sortedHost.close();
             this.recentSheet?.dispose();
             this.librarySetup?.dispose?.();
@@ -726,7 +727,8 @@ export default class LibraryPlugin extends Plugin {
             }
             if (this.settings.mediaFolders === undefined) delete next.mediaFolders;
             else next.mediaFolders = this.settings.mediaFolders;
-            this.settings = {...next, sorted: this.settings.sorted};
+            const cacheEcho = folderSnapshot !== undefined && this.mediaFolderSettings.isCacheEcho(folderSnapshot);
+            if (!cacheEcho) this.settings = {...next, sorted: this.settings.sorted};
             refreshWishlist(this.app);
             this.tvAiring?.setEnabled(this.settings.checkTvEpisodes === true);
             this.refreshSectionCommands?.();
@@ -734,7 +736,7 @@ export default class LibraryPlugin extends Plugin {
             this.sorted.changed();
             this.moreLikeHidden.changed();
             this.titleWikipedia.changed();
-            if (this.settingTab?.containerEl.isConnected) this.settingTab.refresh();
+            if (!cacheEcho && this.settingTab?.containerEl.isConnected) this.settingTab.refresh();
         } finally {
             if (folderSnapshot !== undefined) this.mediaFolderSettings.finishSnapshot(folderSnapshot);
             this.settingsRefreshSettled = Math.max(refresh, this.settingsRefreshSettled);
