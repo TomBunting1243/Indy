@@ -4,8 +4,24 @@ import {installObsidianDom} from './obsidian-mock';
 import {HiddenStore} from '../src/hidden-store';
 import {mountMoreLikeThis, type MoreLikeDeps} from '../src/more-like-this-view';
 
+import {clearRecentChanges, recentChanges, undoRecent} from '../src/undo-toast';
+
+const {menu, buttons} = vi.hoisted(() => ({menu: new Map<string, () => void>(), buttons: [] as Array<() => void>}));
+vi.mock('obsidian', async importOriginal => {
+    const mock = await importOriginal<typeof import('./obsidian-mock')>();
+    return {...mock, Menu: class {
+        constructor() {menu.clear();}
+        addItem(build: Parameters<typeof mock.Menu.prototype.addItem>[0]) {
+            build({setTitle: (text: string) => ({onClick: (run: () => void) => menu.set(text, run)})});
+        }
+        addSeparator() {}
+        showAtMouseEvent() {}
+    }, Notice: class extends mock.Notice {
+        addButton(text: string, run: () => void) {if (text === 'Undo') buttons.push(run);}
+    }};
+});
 installObsidianDom();
-afterEach(() => {vi.unstubAllGlobals(); document.body.replaceChildren();});
+afterEach(() => {clearRecentChanges(); menu.clear(); buttons.length = 0; vi.unstubAllGlobals(); document.body.replaceChildren();});
 
 function fixture() {
     const observers = new Map<Element, () => void>();
@@ -20,18 +36,18 @@ function fixture() {
     const similar = vi.fn(async () => [{id: 2, name: 'Game'}]);
     const session: MoreLikeDeps['session'] = {sources: new Map(), pending: new Map(), empty: new Set(), painted: new Set()};
     const mount = (path: string, kind = 'movie', overrides: Partial<MoreLikeDeps> = {}) => {
-        const host = document.body.createDiv();
+        const host = document.body.createDiv(), file = {path} as TFile;
         const deps: MoreLikeDeps = {
-            app: {metadataCache: {getFileCache: () => ({frontmatter: {tmdb_id: 1, 'IGDB ID': 1}})}} as unknown as App,
+            app: {vault: {getFileByPath: () => file}, metadataCache: {getFileCache: () => ({frontmatter: {tmdb_id: 1, 'IGDB ID': 1}})}} as unknown as App,
             kindOf: () => kind, rows: () => [], cover: () => '', openAdd: vi.fn(),
             hidden: new HiddenStore({read: () => ({}), write: vi.fn()}),
             providers: {tmdb: {recommendations}, igdb: {similar}} as unknown as MoreLikeDeps['providers'],
             session, ...overrides
         };
-        const {destroy} = mountMoreLikeThis(host, {path} as TFile, deps);
+        const {destroy} = mountMoreLikeThis(host, file, deps);
         const show = () => observers.get(host)!();
         const names = () => Array.from(host.querySelectorAll('.library-more-like-name'), el => el.textContent);
-        return {host, show, names, destroy};
+        return {host, show, names, destroy, file};
     };
     // Await actual provider settlement, including the view's pending-entry cleanup.
     const settle = async () => {await Promise.allSettled(session.pending.values());};
@@ -98,4 +114,37 @@ describe('More like this session', () => {
         expect(f.recommendations).toHaveBeenCalledTimes(2);
         expect(b.names()).toEqual(['movie', 'Other']);
     });
+});
+
+it('refuses an older recommendation Notice, keeps the latest Recent Undo and checks file identity', async () => {
+    const f = fixture();
+    f.recommendations.mockResolvedValueOnce([{id: 2, title: 'A'}, {id: 3, title: 'B'}, {id: 4, title: 'C'}]);
+    let marks: Record<string, string[]> = {};
+    const write = vi.fn(async (next: typeof marks) => {marks = next;});
+    const shelf = f.mount('Title.md', 'movie', {hidden: new HiddenStore({read: () => marks, write})});
+    shelf.show(); await f.settle();
+    const choose = async (label: string) => {
+        shelf.host.querySelector<HTMLButtonElement>('.library-more-like-options')!.click();
+        menu.get(label)!();
+        await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    await choose('Hide A'); await choose('Hide B');
+    expect(shelf.names()).toEqual(['C']);
+    const [latest, older] = recentChanges();
+    buttons[0]();
+    await vi.waitFor(() => expect(older.busy).toBe(false));
+    expect(marks['Title.md']).toEqual(['tmdb:2', 'tmdb:3']);
+    expect(older.stale).toBe(true);
+    await undoRecent(latest.id);
+    expect(shelf.names()).toEqual(['B', 'C']);
+    await choose('Hide B');
+    await choose('Show 2 hidden');
+    expect(write).toHaveBeenCalledTimes(5);
+    expect(shelf.names()).toEqual(['A', 'B', 'C']);
+    await undoRecent(recentChanges()[0].id);
+    expect(shelf.names()).toEqual(['C']);
+    shelf.file.path = 'Renamed.md';
+    await undoRecent(recentChanges()[0].id);
+    expect(write).toHaveBeenCalledTimes(6);
+    expect(recentChanges()[0].stale).toBe(true);
 });
