@@ -55,9 +55,9 @@ export class PeopleIndex {
                 const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
                 if (!fm || String(fm.Type ?? '').toLowerCase() !== medium || (medium === 'tv' && fm.Series !== true)) continue;
                 for (const person of peopleOf(fm[PEOPLE_FIELD[medium]])) {
-                    const path = this.app.metadataCache.getFirstLinkpathDest(person.target, file.path)?.path ?? '';
-                    const row = map.get(person.key) ?? {...person, path, titles: [], seen: 0, grades: []};
-                    if (!row.path && path) row.path = path;
+                    const row = map.get(person.key) ?? {...person, path: '', titles: [], seen: 0, grades: []};
+                    // A miss can resolve from a later title. Keep the first successful destination.
+                    if (!row.path) row.path = this.app.metadataCache.getFirstLinkpathDest(person.target, file.path)?.path ?? '';
                     row.titles.push(file);
                     if (medium === 'movie' ? movieViewCount(fm) > 0 : fm.Status === 'Completed') {
                         row.seen++;
