@@ -24,6 +24,8 @@ export interface HubDeps {
     openLens?(query: string, sort?: string): void;
     app: App;
     rows: MediaRow[];
+    /** Waiting, counts and shelf share this draw’s TV snapshot. */
+    tvGroups?: ReturnType<typeof hubSplit>;
     cover(file: TFile): string;
 
     coverFile?(file: TFile): TFile | null; thumbnails?: Thumbnails;
@@ -93,7 +95,7 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
     const nowMs = Date.now(), held = (path: string) => deps.heldUntil?.(path) ?? '';
     const lengths = includes('lengths') && def.key === 'game' && deps.openLens ? backlogLengths(rows) : undefined;
     const shelf = includes('now') && mode !== 'off' && !(mode === 'active' && def.key === 'movie')
-        ? hubStrip(def, rows, nowMs, held, mode === 'active') : undefined;
+        ? hubStrip(def, rows, nowMs, held, mode === 'active', deps.tvGroups) : undefined;
     if ((section === 'lengths' && !lengths?.timed) || (section === 'now' && !shelf?.rows.length)
         || (section === 'attention' && !deps.attention?.length)) {
         clearFolio(root);
@@ -190,7 +192,7 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         hiddenLabel(card, segments, `${def.label} sections`);
 
         const counts = statusCounts(rows, def.key);
-        const split = hubSplit(def, rows, nowMs, held);
+        const split = deps.tvGroups ?? hubSplit(def, rows, nowMs, held);
         const segmentCount = (entry: MediaDef['statuses'][number]): number =>
             isActiveHubStatus(def, entry.status) ? split.active.length : counts.get(entry.status) ?? 0;
         for (const entry of def.statuses) {

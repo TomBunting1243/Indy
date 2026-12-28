@@ -238,7 +238,11 @@ export class EditorSurfaces extends Component {
    return result;
   }catch(error){if(error instanceof QueuePartialError)this.groupNotice(`${error.remaining} notes changed · newer edits preserved`,error.undoId);throw error;}
  }
- private groupNotice(label:string,id:string){undoToast(label,()=>this.journal.undo(id).catch(()=>{throw new Error('Undo unavailable · newer edits preserved');}));}
+ private groupNotice(label:string,id:string){undoToast(label,()=>this.journal.undo(id).catch(error=>{
+  // Only the journal can certify a busy move or a remaining Book recovery.
+  if(error instanceof Error && 'retryableUndo' in error && error.retryableUndo===true)throw error;
+  throw new Error('Undo unavailable · newer edits preserved');
+ }));}
  /** Fallback callbacks do not own title edits. Each production bridge supplies its own. */
  rate(_file:TFile,_grade:string|undefined):Promise<never>{return Promise.reject(new Error('Grading is unavailable for this note.'));}
  log(_file:TFile):Promise<never>{return Promise.reject(new Error('Logging is unavailable for this note.'));}

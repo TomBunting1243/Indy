@@ -2,6 +2,15 @@ import type {TFile} from 'obsidian';
 import type LibraryPlugin from './main';
 import {personalNoteActions, type FolderPersonal} from './folder-personal';
 import type {HeaderActions} from './page-header';
+import type {GameMetadataProvider} from './native-title-metadata';
+import type {Providers} from './providers';
+
+function gameMetadata(igdb: Providers['igdb']): GameMetadataProvider {
+    return {
+        details: id => igdb.details(id),
+        search: query => igdb.search(query, {projection: 'match'})
+    };
+}
 
 /** Keep the personal actions. Only a selected, indexed title gets a provider review. */
 export function scopedTitleActions(plugin: LibraryPlugin, file: TFile, personal: FolderPersonal): HeaderActions {
@@ -35,7 +44,7 @@ export function scopedTitleActions(plugin: LibraryPlugin, file: TFile, personal:
                     search: query => providers.tmdb.search('movie', query),
                     images: id => providers.tmdb.images('movie', id)
                 }}
-                : {kind, provider: providers.igdb}, current);
+                : {kind, provider: gameMetadata(providers.igdb)}, current);
         }
     };
 }

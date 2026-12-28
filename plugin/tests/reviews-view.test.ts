@@ -1,3 +1,6 @@
+import {renderHighlights} from '../src/highlights-view';
+import {keyOf} from '../src/slotbox-note';
+import {checkReadingLink} from './reading-navigation';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 vi.mock('obsidian', async original => {
     const actual = await original<Record<string, unknown>>();
@@ -33,6 +36,7 @@ vi.mock('../src/tv-page-widgets', () => ({arrive: vi.fn()}));
 import type {DashboardApi} from '../src/dashboard-views';
 import {MarkdownRenderer} from 'obsidian';
 import {renderReviews} from '../src/reviews-view';
+import {ProductionEdits} from '../src/production-edits';
 import {reviewScope} from '../src/reviews-scope';
 import {Component, createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 const observers: Array<{targets: Set<Element>; fire(): void}> = [];
@@ -64,6 +68,52 @@ function setup(n = 2) {
     return {...mock, root, scope, files, read, failed, mount};
 }
 describe('Reviews collection boundaries', () => {
+    it('ignores a delayed return to Reviews after leaving Highlights', async () => {
+        const s = setup(0);
+        const page = s.addFile('Library/Highlights.md', '');
+        const subscribe = () => () => {};
+        const index = {watch: vi.fn(), scan: vi.fn(), subscribe, snapshot: () => ({sources: [], failed: [], status: 'ready'})};
+        await renderHighlights(s.root, page as never, {
+            app: s.app, scope: s.scope as never, index: index as never, slotbox: {subscribe} as never, failed: s.failed
+        }).ready;
+        expect(s.failed).not.toHaveBeenCalled();
+        const text = '```library\nview library-reviews {}\n```\n';
+        s.addFile('Library/Reviews.md', text);
+        let release!: (text: string) => void;
+        const read = vi.spyOn(s.raw.vault, 'read').mockReturnValueOnce(new Promise(resolve => {release = resolve;}));
+        const button = s.root.querySelector<HTMLButtonElement>('.lhm-head button')!;
+        expect(button.textContent).toBe('Reviews');
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        s.scope.unload();
+        release(text);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(s.opened).toEqual([]);
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        expect(s.writes).toEqual([]);
+    });
+    it.each(['view unload', 'plugin reload'])('retires a deferred Highlights shortcut across %s', async reason => {
+        const s = setup(0);
+        await s.mount().ready;
+        const text = '```library\nview library-margins {}\n```\n';
+        s.addFile('Library/Margins.md', text);
+        let release!: (text: string) => void;
+        const read = vi.spyOn(s.raw.vault, 'read').mockReturnValueOnce(new Promise(resolve => {release = resolve;}));
+        const button = s.root.querySelector<HTMLButtonElement>('.lhm-head button')!;
+        expect(button.textContent).toBe('Highlights');
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        if (reason === 'view unload') s.scope.unload();
+        else {ProductionEdits.dispose(s.app); ProductionEdits.beginSession(s.app);}
+        release(text);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        expect(s.opened).toEqual([]);
+        expect(s.writes).toEqual([]);
+        s.scope.unload();
+    });
     async function fixture() {
         const {mountDashboardView} = await import('../src/dashboard-views');
         const s = setup(0);
@@ -185,4 +235,39 @@ describe('Reviews collection boundaries', () => {
         s.select({movie:'Films'}); await vi.waitFor(() => expect(s.paths()).toEqual([fresh.path]));
         s.scope.unload(); expect(s.listeners.size + s.indexListeners.size).toBe(0);
     });
+});
+
+it('opens a review title in the pane selected by Obsidian', async () => {
+    const s = setup(1);
+    await s.mount().ready;
+    checkReadingLink(s.app, s.root.querySelector('.lrv-title')!);
+    expect(s.opened.at(-1)?.file).toBe(s.files[0]);
+    s.scope.unload();
+});
+
+it('keeps the source line and linked note separate when navigating Highlights', async () => {
+    const s = setup(0);
+    const file = s.addFile('Book.md', ''), note = s.addFile('Thought.md', '');
+    const highlight = {quote: 'Passage', lineStart: 3, lineEnd: 4, readwise: null};
+    const entry = {path: file.path, line: 5, title: 'Book', date: '2026-03-08', book: true, note: 'Thought', quote: 'Passage', highlight};
+    const entries = [entry, {...entry, highlight: null, line: 8}];
+    const subscribe = () => () => {};
+    const index = {watch: vi.fn(), scan: vi.fn(), subscribe, snapshot: () => ({sources: [{path: file.path, entries}], failed: [], status: 'ready'})};
+    const slotbox = {subscribe, forSource: async () => new Map([[keyOf(highlight), note]]), linked: () => true};
+    await renderHighlights(s.root, file as never, {app: s.app, scope: s.scope as never, index: index as never, slotbox: slotbox as never, failed: s.failed}).ready;
+    expect(s.failed).not.toHaveBeenCalled();
+    for (const {line} of entries) {
+        const row = s.root.querySelector(`.lmg-row[data-line="${line}"]`)!;
+        for (const selector of ['.lmg-link', '.lmg-source-link']) {
+            checkReadingLink(s.app, row.querySelector(selector)!);
+            expect(s.opened.at(-1)).toEqual({file, options: {eState: {line}}});
+        }
+    }
+    const kept = s.root.querySelector<HTMLButtonElement>('.lmg-in-slotbox')!;
+    checkReadingLink(s.app, kept);
+    expect(s.opened.at(-1)?.file).toBe(note);
+    s.scope.unload();
+    s.opened.length = 0;
+    kept.click();
+    expect(s.opened).toEqual([]);
 });

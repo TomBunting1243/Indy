@@ -184,7 +184,15 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
             active('igdb'); if (!['games','external_games'].includes(endpoint) || typeof body !== 'string' || !body.trim() || body.length > 20000 || [...body].some(char => char.charCodeAt(0) < 32 && !['\n','\r','\t'].includes(char))) throw new ProviderError('igdb','input');
             return igdbQuery(endpoint,'request:' + endpoint + ':' + body,body, result => result);
         },
-        async search(query: string, {limit = 20, offset = 0}: {limit?: number; offset?: number} = {}): Promise<IgdbGame[]> {query = input('igdb',query); positive('igdb',limit,50); positive('igdb',offset,10000,0); const quoted = query.replace(/\\/gu,'\\\\').replace(/"/gu,'\\"'); return igdbCall('search:' + JSON.stringify({query,limit,offset}),`search "${quoted}"; fields ${gameFields}; limit ${limit}; offset ${offset};`);},
+        async search(query: string, {limit = 20, offset = 0, projection}: {limit?: number; offset?: number; projection?: 'match'} = {}): Promise<IgdbGame[]> {
+            query = input('igdb', query);
+            positive('igdb', limit, 50);
+            positive('igdb', offset, 10000, 0);
+            const quoted = query.replace(/\\/gu,'\\\\').replace(/"/gu,'\\"');
+            const fields = projection === 'match' ? 'id,name,first_release_date,cover.image_id,platforms.name' : gameFields;
+            const identity = (projection === 'match' ? 'match:' : 'search:') + JSON.stringify({query, limit, offset});
+            return igdbCall(identity, `search "${quoted}"; fields ${fields}; limit ${limit}; offset ${offset};`);
+        },
         async similar(id: number): Promise<IgdbGame[]> {
             positive('igdb', id);
             return igdbQuery('games', 'similar:' + id, `fields similar_games.id,similar_games.name,similar_games.first_release_date,similar_games.cover.image_id; where id = ${id}; limit 1;`, result => {
@@ -201,7 +209,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
     const openLibrary = {
         async searchCovers(title: string, author: string): Promise<number[]> {
             active('openLibrary');
-            const params = {title: input('openLibrary', title), author: author.trim() ? input('openLibrary', author) : '', limit: 12};
+            const params = {title: input('openLibrary', title), author: author.trim() ? input('openLibrary', author) : '', limit: 12, fields: 'cover_i'};
             return readObject({provider:'openLibrary', identity:'covers:' + JSON.stringify(params), url:address('https://openlibrary.org/search.json', params)}, value =>
                 rows('openLibrary', value.docs).map(doc => object('openLibrary', doc).cover_i).filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0));
         },
@@ -212,7 +220,16 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
                 return value as unknown as OpenLibraryWork | OpenLibraryEdition;
             });
         },
-        async search(query: string, {page = 1, limit = 20}: {page?: number; limit?: number} = {}): Promise<OpenLibrarySearch> {active('openLibrary'); query = input('openLibrary',query); positive('openLibrary',page,500); positive('openLibrary',limit,100); const params = {q:query,page,limit,fields:"key,title,subtitle,author_name,first_publish_year,publish_date,isbn,cover_i,cover_edition_key,publisher,number_of_pages_median,subject"};
+        async search(query: string, {page = 1, limit = 20, projection}: {page?: number; limit?: number; projection?: 'work'} = {}): Promise<OpenLibrarySearch> {
+            active('openLibrary');
+            query = input('openLibrary', query);
+            positive('openLibrary', page, 500);
+            positive('openLibrary', limit, 100);
+            // Work pickers never use metadata aggregated across editions. Keep the full response for other callers.
+            const fields = projection === 'work'
+                ? 'key,title,subtitle,author_name,first_publish_year,cover_i,cover_edition_key,subject'
+                : 'key,title,subtitle,author_name,first_publish_year,publish_date,isbn,cover_i,cover_edition_key,publisher,number_of_pages_median,subject';
+            const params = {q: query, page, limit, fields};
             return readObject({provider:'openLibrary',identity:'search:' + JSON.stringify(params),url:address('https://openlibrary.org/search.json',params)}, value => {
                 if (typeof value.numFound !== 'number' || typeof value.start !== 'number') throw new ProviderError('openLibrary','payload');
                 for (const item of rows('openLibrary',value.docs)) {

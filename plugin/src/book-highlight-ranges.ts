@@ -1,6 +1,6 @@
-import {prepareArticleBookMargins, type HighlightMargins} from './article-book-margins';
-import {marginSpan} from './margin-note-span';
-import {marginsIn} from './margins-model';
+import {prepareArticleBookHighlights, type HighlightAnnotations} from './article-book-highlights';
+import {highlightNoteSpan} from './highlight-note-span';
+import {highlightNotesIn} from './highlights-model';
 import type {NoteLines} from './page-rhythm';
 import {highlightsIn, passageLines, quoteLink} from './slotbox-note';
 
@@ -10,7 +10,7 @@ export interface BookHighlightRange {
     first: number;
     last: number;
     index: number;
-    row: HighlightMargins;
+    row: HighlightAnnotations;
     lines: readonly string[];
     text: string;
 }
@@ -20,7 +20,7 @@ export function supportedBookLines(lines: readonly string[], start: number, end:
     for (let i = start; i < end; i++) {
         const line = lines[i];
         if (!line.trim()) {quotedNote = false; continue;}
-        const note = marginSpan(lines, i);
+        const note = highlightNoteSpan(lines, i);
         if (note) {
             if (!note.closed || note.end >= end || /<|!\[|https?:\/\//iu.test(note.note)
                 || note.note.replace(/\[\[[^[\]\n]+\]\]/gu, '').includes('[')) return false;
@@ -50,7 +50,7 @@ export function mixedBookHighlights(note: NoteLines): MixedHighlights {
     if (known) return known;
     const {text} = note, lines = passageLines(text), highlights = highlightsIn(text);
     const sections = new Map<number, BookHighlightRange[]>(), starts = new Map<number, BookHighlightRange>();
-    const rows = prepareArticleBookMargins(highlights, marginsIn(text, highlights)).all;
+    const rows = prepareArticleBookHighlights(highlights, highlightNotesIn(text, highlights)).all;
     rows.forEach((row, index) => {
         const {lineStart: first, lineEnd} = row.highlight;
         const heading = note.h2[first];
@@ -71,7 +71,7 @@ export function mixedBookHighlights(note: NoteLines): MixedHighlights {
         const boundaries = [first];
         let last = lineEnd;
         for (const entry of row.notes) {
-            const span = marginSpan(lines, entry.line);
+            const span = highlightNoteSpan(lines, entry.line);
             if (!span?.closed || span.note !== entry.note || entry.note.includes('[')) return;
             if (entry.line <= lineEnd) continue;
             for (let i = last + 1; i < entry.line; i++) if (lines[i].trim()) return;
@@ -102,7 +102,7 @@ export function readingBookHighlight(note: NoteLines, first: number, last: numbe
     if (!range || last > range.last || last < first) return;
     const {row, lines} = range;
     if (last !== row.highlight.lineEnd && !row.notes.some(n => n.line > row.highlight.lineEnd
-        && n.line >= first && marginSpan(lines, n.line)?.end === last)) return;
+        && n.line >= first && highlightNoteSpan(lines, n.line)?.end === last)) return;
     return {...range, first, last};
 }
 

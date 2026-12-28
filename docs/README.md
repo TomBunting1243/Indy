@@ -127,7 +127,7 @@ Run **Library: Open Movies** for the collection or **Library: Open Library home*
 | Import | [Add media](import/add.md) · [Add from a list](import/lists.md) · [Update info](import/updates.md) · [Artwork and screenshots](import/artwork.md) |
 | Search | [Search controls](search/search.md) · [Syntax and field names](search/syntax.md) · [Saved searches, playlists and export](search/saved.md) · [Connections and recommendations](search/connections.md) |
 | Library pages | [Home and Now](library/home.md) · [Movies, TV, Books and Games](library/collections.md) · [Playlists](library/playlists.md) · [Catch up](library/catch-up.md) |
-| Activity and writing | [Timeline and title history](library/history.md) · [Reviews, Margins and highlights](library/writing.md) · [Reference pages](library/references.md) |
+| Activity and writing | [Timeline and title history](library/history.md) · [Reviews and Highlights](library/writing.md) · [Reference pages](library/references.md) |
 | Bases | [Create a Base](bases/bases.md) · [Six layouts and their options](bases/views.md) · [Selection, reordering and editing](bases/actions.md) |
 | Interactive notes | [Page actions and Quick note](notes/controls.md) · [Movies](notes/movies.md) · [TV shows, seasons and episodes](notes/tv.md) · [Books](notes/books.md) · [Games](notes/games.md) |
 | Customization | [Arrange templates](customize/templates.md) · [Appearance, motion and shortcuts](customize/appearance.md) |

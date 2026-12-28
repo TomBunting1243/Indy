@@ -386,7 +386,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
         };
 
         let previousDestination = "";
-        let comingSummary = "";
+        let comingSummary = "", comingRemote;
         const comingExtras = {
             sorts: [{ key: "soonest", label: "Soonest", get: (row) => row.coming_date, direction: "asc" }],
             groups: [{ key: "month", label: "Month", get: (row) => Schemas.comingMonth(row.coming_date, Date.now()) }]
@@ -408,7 +408,13 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
             initialSearch: options.initialSearch || "",
             destinations,
             idleSummary: (current) => current.source === "coming" ? comingSummary : "",
-            onSource: (key, current) => {
+            onSource(key, current) {
+                // A delayed saved-search update can call fetch on a destroyed picker.
+                // Give each Coming soon mount its own remote before JackPicker renders it.
+                if (key === "coming") {
+                    comingRemote = { ...this.sources.coming.remote };
+                    this.sources.coming.remote = comingRemote;
+                }
                 if (target) return;
                 if (key === "coming") { previousDestination = current.destination; current.destination = "Index"; }
                 else if (previousDestination) { current.destination = previousDestination; previousDestination = ""; }
@@ -503,15 +509,20 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                     remote: {
                         delay: 260,
                         key: (lens) => Schemas.tmdbComingFor(lens, genreMap, "tv", Date.now(), 1).key,
-                        fetch: async (lens, page = 1) => {
-                            if (page !== 1) return [];
+                        async fetch(lens, page = 1) {
+                            if (page !== 1 || this !== comingRemote) return [];
+                            const picker = sheet.picker, revision = picker.searchRevision;
+                            const current = () => sheet.source === "coming" && sheet.modalEl.isConnected && !sheet.modalEl.inert
+                                && sheet.picker === picker && picker.root.isConnected && picker.searchRevision === revision;
+                            if (!current()) return [];
                             const now = Date.now();
                             comingSummary = "";
                             await genresReady();
-                            if (sheet?.source !== "coming" || !sheet.modalEl.isConnected) return [];
+                            if (!current()) return [];
                             scoped.check();
                             const requests = [1, 2, 3].map((number) => Schemas.tmdbComingFor(lens, genreMap, "tv", now, number));
                             const pages = await Promise.all(requests.map((request) => tmdb(request.endpoint, request.params)));
+                            if (!current()) return [];
                             let rows = annotate(pages.flatMap((data) => data?.results || []));
                             rows = rows.map((row) => ({ ...row, coming_date: row.coming_date || Schemas.comingDate(row, "tv") })).filter((row) => Schemas.inComingWindow(row.coming_date, now));
                             if (Number(pages[0]?.total_results) > 60) comingSummary = `60 of ${pages[0].total_results}`;

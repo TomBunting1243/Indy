@@ -278,7 +278,8 @@ export function playlistCompletedDate(fm: Record<string, unknown>): number {
 export function playlistSorts(app: App, state: PlaylistState): PlaylistSorts {
     const rows = state.entries.map(({file}) => {const fm = front(app, file); return {file, title: playlistSortTitle(fm, file), release: playlistReleaseDate(fm), completed: playlistCompletedDate(fm)};});
     type Row = typeof rows[number];
-    const az = (a: Row, b: Row) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base', numeric: true});
+    const collator = new Intl.Collator(undefined, {sensitivity: 'base', numeric: true});
+    const az = (a: Row, b: Row) => collator.compare(a.title, b.title);
     const compare = (a: number, b: number) => a < b ? -1 : a > b ? 1 : 0;
     const release = (a: Row, b: Row) => compare(a.release, b.release) || az(a, b);
     return {release: [...rows].sort(release).map(row => row.file), verb: [...rows].sort((a, b) => compare(a.completed, b.completed) || (a.completed === Infinity ? release(a, b) : az(a, b))).map(row => row.file), az: [...rows].sort(az).map(row => row.file)};

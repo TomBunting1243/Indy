@@ -418,12 +418,18 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
             const requestedKinds = kind[1].toLowerCase().split(',') as Medium[];
             const kinds = [...new Set(requestedKinds)];
             const rest = query.slice(kind[0].length);
-            return kinds.filter(medium => !scope || medium === scope).flatMap(medium => {
+            const results: LinkSuggestion[] = [];
+            for (const medium of kinds) {
+                if (limit >= 0 && results.length >= limit) break;
+                if (scope && medium !== scope) continue;
                 const own = rows.filter(entry => entry.medium === medium && this.inLibrary(entry));
                 const lens = parse(rest, SCHEMAS[medium]);
                 const items = (lens.tokens.length || lens.text) ? run(own.map(entry => entry.row) as unknown as LibrarySchemaRow[], lens, SCHEMAS[medium]).items as unknown as MediaRow[] : own.map(entry => entry.row);
-                return items.slice(0, limit).map(row => ({kind: 'link' as const, medium, row}));
-            }).slice(0, limit);
+                // Negative limits retain slice semantics both per kind and across the combined list.
+                const remaining = limit < 0 ? limit : limit - results.length;
+                for (const row of items.slice(0, remaining)) results.push({kind: 'link', medium, row});
+            }
+            return limit < 0 ? results.slice(0, limit) : results;
         }
         // Title search is scoped to Library notes. Only isolated, unscoped hosts can supply preview pages.
         const matches = this.searchIndex ? rankIndexedSearch(this.searchIndex, query, limit, entry =>

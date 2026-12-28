@@ -2,7 +2,7 @@
 
 
 import {openLibraryPage} from './library-pages';
-import {Notice, type App, type TFile} from 'obsidian';
+import {Keymap, Notice, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
 import type {Medium as LensMedium} from './media-lens-schemas';
 import {beginFolio} from './dashboard-hub';
@@ -59,7 +59,7 @@ export function annualNotes(app: App, genre = ''): Map<string, TFile> {
 
 export function openAnnual(app: App, key: string, target: TFile, event: MouseEvent | KeyboardEvent, genre = ''): void {
     if (annualNotes(app, genre).get(key) === target && app.vault.getFileByPath(target.path) === target) {
-        void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target);
+        void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(target);
     }
 }
 

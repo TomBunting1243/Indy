@@ -1,3 +1,4 @@
+import {editorsAgree, UNSAVED_EDITOR} from './editor-write-guard';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {bindWatchServices, rememberWatchService} from './watch-services';
 import {serviceName, theaterChoice, WATCH_MODES} from './watch-source';
@@ -130,6 +131,10 @@ export function createMovieAddCreationHost(app: App, readSelection: () => MediaF
                         scopedExisting: movieLibraryUtils.bindReplacement(app, active, {
                             file, path, expectedProviderIds, check: guard, verifyPlaylists: guard.verifyBytes, isChild,
                             resolveAuthoredPlaylist: (link: string) => guard.resolveAuthored?.(link, path),
+                            checkEditor(target: TFile, text: string, recovery: boolean) {
+                                if (!editorsAgree(app, target, text)) throw Error(recovery
+                                    ? 'Movie Add: newer edits prevent Undo.' : 'Movie Add: ' + UNSAVED_EDITOR);
+                            },
                             checkOriginal: () => checkOriginalMovieRoot(app.vault, scope),
                             isMovie: isScopedMovieNote,
                             appendMovieReview, deferMovieReview, planMovieAddRewatch,

@@ -1,3 +1,4 @@
+import {checkReadingLink} from './reading-navigation';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {Component as ObsidianComponent, TFile as ObsidianFile} from 'obsidian';
 import {parse as parseYaml} from 'yaml';
@@ -215,4 +216,13 @@ it('uses the same TV eligibility in Search and Add for typed series, Playlists a
     const filters = JSON.stringify(lensFilters('tv', {text: '', tokens: []}, undefined, folder).filters);
     expect(filters).toContain('file.path.lower().startsWith');
     expect(filters).toContain('TV/Series');
+});
+
+it('opens Lens and Home book cards in the pane selected by Obsidian', async () => {
+    const f = await setup();
+    const lens = await f.mount('media-lens', {medium: 'book', layout: 'list'});
+    const home = await f.mount('library-home', {});
+    checkReadingLink(f.h.app, lens.querySelector('.media-lens-item')!);
+    checkReadingLink(f.h.app, home.querySelector(`[data-href="${f.book.path}"]`)!);
+    expect(f.h.opened.every(open => open.file === f.book)).toBe(true);
 });

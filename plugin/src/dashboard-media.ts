@@ -125,8 +125,8 @@ export function hubSplit(def: MediaDef, rows: MediaRow[], now: number, heldUntil
 }
 export const isActiveHubStatus = (def: MediaDef, status: string): boolean =>
     (def.key === 'tv' || def.key === 'game') && def.statuses[0].status === status;
-export function hubStrip(def: MediaDef, rows: MediaRow[], now: number, heldUntil: (path: string) => string, activeOnly = false): {title: string; rows: MediaRow[]} {
-    const {active} = hubSplit(def, rows, now, heldUntil);
+export function hubStrip(def: MediaDef, rows: MediaRow[], now: number, heldUntil: (path: string) => string, activeOnly = false, split = hubSplit(def, rows, now, heldUntil)): {title: string; rows: MediaRow[]} {
+    const {active} = split;
     return activeOnly || active.length ? {title: hubNowTitle(def), rows: active} : {title: 'Up next', rows: rows.filter(row => clean(fmOf(row).Status) === 'Queue').sort(byQueuePosition)};
 }
 export const hubNowTitle = (def: MediaDef) => (def.key === 'movie' ? 'Up next' : def.statuses[0].label);

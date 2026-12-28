@@ -1,7 +1,7 @@
 import {inspectMarkdown} from './markdown-regions';
 
-export const marginNoteLine = /^((?:>[ \t]?)?\*\*Note:[ \t]*)(.+?)(\*\*)?[ \t]*$/u;
-export const marginFormatError = 'Keep the note in one paragraph. Check the Markdown and copy your draft before trying again.';
+export const highlightNoteLine = /^((?:>[ \t]?)?\*\*Note:[ \t]*)(.+?)(\*\*)?[ \t]*$/u;
+export const highlightNoteFormatError = 'Keep the note in one paragraph. Check the Markdown and copy your draft before trying again.';
 export const quotePrefix = (line: string) => /^>[ \t]?/u.exec(line)?.[0] ?? '';
 
 // Only a whole, same-level paragraph owns its closing delimiter. An older
@@ -15,8 +15,8 @@ function simpleInline(line: string): boolean {
     return !plain.includes('**') && (!plain.endsWith('*') || /\*[^*]+\*$/u.test(plain));
 }
 
-export function marginSpan(lines: readonly string[], start: number) {
-    const first = marginNoteLine.exec(lines[start]);
+export function highlightNoteSpan(lines: readonly string[], start: number) {
+    const first = highlightNoteLine.exec(lines[start]);
     if (!first) return;
     const prefix = first[1], quoted = prefix.startsWith('>'), parts: string[] = [];
     // A fence inside a quote has its own extent. Inspect only that run with
@@ -55,7 +55,7 @@ export function marginSpan(lines: readonly string[], start: number) {
 export function passageText(lines: readonly string[], start = 0, end = lines.length - 1): string {
     const parts: string[] = [];
     for (let i = start; i <= end; i++) {
-        const span = marginSpan(lines, i);
+        const span = highlightNoteSpan(lines, i);
         if (span) i = span.end;
         else parts.push(lines[i].slice(quotePrefix(lines[i]).length));
     }

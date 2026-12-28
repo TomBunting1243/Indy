@@ -1,31 +1,31 @@
-import type {marginsIn} from './margins-model';
+import type {highlightNotesIn} from './highlights-model';
 import type {Highlight} from './slotbox-note';
 
 export type DeepReadonly<T> = T extends readonly (infer Item)[] ? readonly DeepReadonly<Item>[] : T extends object ? {readonly [Key in keyof T]: DeepReadonly<T[Key]>} : T;
-export type SourceMargin = DeepReadonly<ReturnType<typeof marginsIn>[number]>;
-export interface HighlightMargins {
+export type SourceAnnotation = DeepReadonly<ReturnType<typeof highlightNotesIn>[number]>;
+export interface HighlightAnnotations {
     readonly highlight: Readonly<Highlight>;
-    readonly notes: readonly SourceMargin[];
+    readonly notes: readonly SourceAnnotation[];
 }
-export interface ArticleBookMargins {
-    /** The exact Margins entries, in source order; no note words are reconstructed. */
-    readonly notes: readonly SourceMargin[];
+export interface ArticleBookHighlights {
+    /** The exact highlight notes, in source order; no note words are reconstructed. */
+    readonly notes: readonly SourceAnnotation[];
     /** Every supplied highlight, including those without a personal note. */
-    readonly all: readonly HighlightMargins[];
+    readonly all: readonly HighlightAnnotations[];
     /** Preserve entries the existing parser cannot attach to a supplied highlight. */
-    readonly unmatchedNotes: readonly SourceMargin[];
+    readonly unmatchedNotes: readonly SourceAnnotation[];
 }
 
 /** Pure preparation from the existing render/parser outputs. No reads, scan, cache or mount. */
-export function prepareArticleBookMargins(highlights: readonly Highlight[], notes: readonly SourceMargin[]): ArticleBookMargins {
-    const byLine = new Map<number, HighlightMargins>();
+export function prepareArticleBookHighlights(highlights: readonly Highlight[], notes: readonly SourceAnnotation[]): ArticleBookHighlights {
+    const byLine = new Map<number, HighlightAnnotations>();
     const all = highlights.map(highlight => {
-        const row: {highlight: Readonly<Highlight>; notes: readonly SourceMargin[]} = {highlight, notes: []};
+        const row: {highlight: Readonly<Highlight>; notes: readonly SourceAnnotation[]} = {highlight, notes: []};
         byLine.set(highlight.lineStart, row);
         return row;
     });
-    const attached = new Map<HighlightMargins, SourceMargin[]>();
-    const unmatchedNotes: SourceMargin[] = [];
+    const attached = new Map<HighlightAnnotations, SourceAnnotation[]>();
+    const unmatchedNotes: SourceAnnotation[] = [];
     for (const note of notes) {
         const original = note.highlight;
         const row = original ? byLine.get(original.lineStart) : undefined;

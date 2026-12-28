@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {appendReview, replaceTvReviewBody, reviewBody, setReview} from '../src/review-order';
 import {reviewProse} from '../src/tv-writer-core';

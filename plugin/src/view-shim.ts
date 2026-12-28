@@ -114,10 +114,27 @@ export class ViewHost extends MarkdownRenderChild {
         const observer = new win.ResizeObserver(() => {const h = root.getBoundingClientRect().height; if (h > 0) {heights.set(key, h); if (!reserved || h >= reserved || finished) release();}});
         observer.observe(root);
         const timer = win.setTimeout(() => {release(); observer.disconnect();}, 4000);
-        scope.register(() => {observer.disconnect(); win.clearTimeout(timer); release();});
+        let frame: number | undefined;
+        let disposed = false;
+        scope.register(() => {
+            disposed = true;
+            if (frame !== undefined) win.cancelAnimationFrame(frame);
+            observer.disconnect();
+            win.clearTimeout(timer);
+            release();
+        });
 
 
-        return () => win.requestAnimationFrame(() => {finished = true; const h = root.getBoundingClientRect().height; if (h > 0) {release(); heights.set(key, h);}});
+        return () => {
+            if (disposed) return;
+            frame = win.requestAnimationFrame(() => {
+                frame = undefined;
+                if (disposed) return;
+                finished = true;
+                const h = root.getBoundingClientRect().height;
+                if (h > 0) {release(); heights.set(key, h);}
+            });
+        };
     }
     async paint(input = this.input) {
         this.input = input;

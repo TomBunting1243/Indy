@@ -3,7 +3,7 @@ import {coverImage} from './cover-pool';
 import {setIcon,type App} from 'obsidian';
 import type {LibraryBaseEntry} from './bases-model';
 import {VirtualRows} from './bases-virtual';
-import {gradeBand,validBaseGrade} from './bases-adapter';
+import {gradeBand,groupHeading,validBaseGrade} from './bases-adapter';
 import {monthDate} from './display-format';
 import {documentReview,reviewText,previewText,reviewPreviewProse} from './reviews-model';
 import {quickNoteCalloutOf} from './note-callouts';
@@ -26,6 +26,22 @@ export interface TimelineMonth {key:string; label:string; rows:TimelineRow[];}
 export interface TimelineYear {key:string;count:number;months:TimelineMonth[];}
 export interface TimelineNativeGroup {key:string;label:string;count:number;months:TimelineMonth[];}
 export interface TimelineModel {months:TimelineMonth[]; undated:TimelineRow[]; missingProperty:boolean; locale?:string;nativeGroups?:TimelineNativeGroup[];years?:TimelineYear[];}
+
+type TimelineSourceGroup={hasKey():boolean;key?:{toString():string}|null;entries:{file:LibraryBaseEntry['file']}[]};
+
+export function timelineGroups(entries:LibraryBaseEntry[],groups:TimelineSourceGroup[]):TimelineOptions['groups'] {
+    if(!groups.some(group=>group.hasKey()))return undefined;
+    // Match the first adapted entry by file identity, including when paths coincide.
+    const first=new Map<LibraryBaseEntry['file'],LibraryBaseEntry>();
+    for(const entry of entries){
+        const file=entry.file;
+        if(!first.has(file))first.set(file,entry);
+    }
+    return groups.map((group,index)=>({
+        key:String(index),label:groupHeading(group.key),
+        entries:group.entries.map(entry=>first.get(entry.file)).filter((entry):entry is LibraryBaseEntry=>entry!==undefined),
+    }));
+}
 
 export function buildTimelineModel(entries:LibraryBaseEntry[],options:TimelineOptions):TimelineModel {
     const dated:TimelineRow[]=[],undated:TimelineRow[]=[];
@@ -55,12 +71,17 @@ export function buildTimelineModel(entries:LibraryBaseEntry[],options:TimelineOp
             if(rewatchDate&&rewatchDate!==date)dated.push({entry,date:rewatchDate,rewatch:true,key});
         }
     }
+    let formatter:Intl.DateTimeFormat|undefined;
     const monthsFor=(rows:TimelineRow[]):TimelineMonth[]=>{
         // Stable sorting retains the native order supplied within each group on tied days.
         const sorted=[...rows].sort((a,b)=>b.date!.localeCompare(a.date!)),months:TimelineMonth[]=[];
         for(const row of sorted){
             const key=row.date!.slice(0,7);let month=months[months.length-1];
-            if(month?.key!==key){month={key,label:new Intl.DateTimeFormat(options.locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${key}-01T00:00:00Z`)),rows:[]};months.push(month);}
+            if(month?.key!==key){
+                formatter??=new Intl.DateTimeFormat(options.locale,{month:'long',year:'numeric',timeZone:'UTC'});
+                month={key,label:formatter.format(new Date(`${key}-01T00:00:00Z`)),rows:[]};
+                months.push(month);
+            }
             month.rows.push(row);
         }
         return months;

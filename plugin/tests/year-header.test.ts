@@ -1,3 +1,4 @@
+import {checkReadingLink} from './reading-navigation';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TFile} from 'obsidian';
 import type {MediaRow} from '../src/lens-index';
@@ -31,7 +32,7 @@ describe('genre annual headers', () => {
   expect(root.querySelector('.fp-hub-title')?.textContent).toBe('2026 in Documentary');
   expect(root.querySelector('.fp-identity')?.textContent).toContain('1 seen');
   expect(root.querySelector('.library-year-segmented')).toBeNull();
-  root.querySelector<HTMLButtonElement>('.library-year-years button')!.click();
+  checkReadingLink(h.app, root.querySelector('.library-year-years button')!);
   expect(h.opened.at(-1)?.file).toBe(prior);
   root.empty();
   renderYearHeader(root,movie,{}, {app:h.app, rows:()=>rows,runCommand:vi.fn()});

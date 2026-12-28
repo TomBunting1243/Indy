@@ -1,9 +1,9 @@
-import {marginsIn} from './margins-model';
-import {passageText} from './margin-note-span';
+import {highlightNotesIn} from './highlights-model';
+import {passageText} from './highlight-note-span';
 import {highlightsIn, type Highlight} from './slotbox-note';
-import {prepareArticleBookMargins, type ArticleBookMargins} from './article-book-margins';
+import {prepareArticleBookHighlights, type ArticleBookHighlights} from './article-book-highlights';
 
-export interface ArticleBookSource extends ArticleBookMargins {
+export interface ArticleBookSource extends ArticleBookHighlights {
     readonly words: number;
     readonly supported: boolean;
 }
@@ -23,18 +23,18 @@ export function keptQuoteText(text: string): string {
 /** The render pass can supply its existing highlights; the census parses them once. */
 export function prepareArticleBookSource(text: string, highlights: readonly Highlight[] = highlightsIn(text)): ArticleBookSource {
     const lines = text.replace(/\r\n?/gu, '\n').split('\n');
-    const notes = marginsIn(text, highlights);
+    const notes = highlightNotesIn(text, highlights);
     const words = highlights.reduce((total, highlight) => total + keptQuoteText(lines.slice(highlight.lineStart, highlight.lineEnd + 1).join('\n'))
         .split(/\s+/u).filter(word => /[\p{L}\p{N}]/u.test(word)).length, 0);
     // The existing parser deliberately does not parse alternate export headings.
     // Such a source must not silently contribute zero to a successful census.
     const supported = !lines.some(line => /^##\s+.*highlights/iu.test(line) && !/^##\s+Highlights\s*$/iu.test(line));
-    return {...prepareArticleBookMargins(highlights, notes), words, supported};
+    return {...prepareArticleBookHighlights(highlights, notes), words, supported};
 }
 
 export interface RankSource {readonly path: string; readonly book: boolean; readonly highlights: number; readonly notes: number;}
 export interface CensusForRanks {readonly status: string; readonly sources: readonly RankSource[];}
-export function marginRank(path: string, census: CensusForRanks): string | null {
+export function highlightRank(path: string, census: CensusForRanks): string | null {
     if (census.status !== 'complete') return null;
     const source = census.sources.find(row => row.path === path);
     if (!source) return null;
@@ -55,7 +55,7 @@ const calendarDay = (value: unknown): number | null => {
 /** Display data only: no article grade or Reader fields, and no zero-value stat. */
 export function articleBookStats(path: string, book: boolean, source: ArticleBookSource, fm: Record<string, unknown>, census: CensusForRanks): ArticleBookStat[] {
     const member = census.sources.find(row => row.path === path);
-    const rank = source.supported && member?.book === book && member.highlights === source.all.length && member.notes === source.notes.filter(note => note.note.trim()).length ? marginRank(path, census) : null;
+    const rank = source.supported && member?.book === book && member.highlights === source.all.length && member.notes === source.notes.filter(note => note.note.trim()).length ? highlightRank(path, census) : null;
     const rows: ArticleBookStat[] = [
         {label: 'Highlights', value: source.all.length, ...(book && rank ? {rank} : {})},
         {label: 'Notes', value: source.notes.filter(note => note.note.trim()).length, ...(!book && rank ? {rank} : {})},
@@ -71,7 +71,7 @@ export function articleBookStats(path: string, book: boolean, source: ArticleBoo
     return rows.filter(row => Number.isFinite(row.value) && row.value > 0);
 }
 /** Host integration boundary: already loaded Markdown + original highlights + shared census. */
-export function prepareArticleBookPage(text: string, highlights: readonly Highlight[], path: string, book: boolean, fm: Record<string, unknown>, census: CensusForRanks): {margins: ArticleBookSource; stats: ArticleBookStat[]} {
-    const margins = prepareArticleBookSource(text, highlights);
-    return {margins, stats: articleBookStats(path, book, margins, fm, census)};
+export function prepareArticleBookPage(text: string, highlights: readonly Highlight[], path: string, book: boolean, fm: Record<string, unknown>, census: CensusForRanks): {annotations: ArticleBookSource; stats: ArticleBookStat[]} {
+    const annotations = prepareArticleBookSource(text, highlights);
+    return {annotations, stats: articleBookStats(path, book, annotations, fm, census)};
 }

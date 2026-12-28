@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {bookElapsed, bookPageProgress, bookProgressModel, bookReadingPace, bookRecordedProgress} from '../src/book-progress-model';
 

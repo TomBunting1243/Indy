@@ -528,8 +528,8 @@ export default class LibraryPlugin extends Plugin {
         const load = () =>
             (this.articleBookChunk ??= loadChunk<LibraryViews>('library-views').then(chunk => {
                 if (!this.disposed) {
-                    chunk.getMarginsIndex(this.app).watch(this);
-                    this.register(() => chunk.disposeMarginsIndex(this.app));
+                    chunk.getHighlightsIndex(this.app).watch(this);
+                    this.register(() => chunk.disposeHighlightsIndex(this.app));
                 }
                 return chunk;
             }));

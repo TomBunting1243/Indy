@@ -2,7 +2,9 @@ import {createRequire} from 'node:module';
 import type {TvImportResult} from '../src/list-add-tv';
 import {webcrypto} from 'node:crypto';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createMockApp, MarkdownView, Notice, TFolder, TFile} from './obsidian-mock';
+import * as obsidian from 'obsidian';
+import {createBundledAddServices} from '../src/bundled-add-media';
+import {createMockApp, installObsidianDom, MarkdownView, Notice, TFolder, TFile} from './obsidian-mock';
 import {bindCreationPosterReader, creationPosterPeers, stageCreationPoster} from '../src/creation-poster';
 import {createTvScopedImportPort} from '../src/list-add-tv';
 import {splitMediaFrontmatter} from '../src/media-frontmatter';
@@ -178,6 +180,64 @@ it.each(['isolated','Canvas','changed JPEG'] as const)('keeps the exact image re
     }
     expect(f.files.has(season)).toBe(mode==='changed JPEG');
 });
+it.each(['native','legacy','no poster','dirty','replaced','changed JPEG','late edit','shared'] as const)
+('offers TV Retry Undo only for a verified remaining season and any owned poster (%s)',async mode=>{
+    installObsidianDom();
+    const f=fixture(), season=f.directory+'/Season 1.md';
+    if(mode==='no poster')f.settings.downloadNewPosters=false;
+    const title=await f.add(), file=await f.port.writer.create(season,'Season.');
+    await f.port.writer.verifyCommit();
+    const [image]=f.binary.keys(), original=vi.mocked(f.app.fileManager.trashFile).getMockImplementation()!;
+    const trash=vi.spyOn(f.app.fileManager,'trashFile').mockImplementationOnce(async target=>{
+        expect(target).toBe(file);
+        if(mode==='dirty')sourceEditor(f,file,()=> 'Unsaved');
+        if(mode==='replaced')f.addFile(season,'Season.');
+        if(mode==='changed JPEG')f.binary.set(image,Uint8Array.of(255,216,8,2,3,255,217).buffer);
+        throw Error('trash busy');
+    }).mockImplementation(original);
+    const host=document.body.appendChild(document.createElement('div'));
+    class Receipt {
+        constructor(message:string|DocumentFragment) {host.replaceChildren(message);}
+        hide() {host.replaceChildren();}
+        addButton(label:string,run:()=>void) {
+            const button=host.appendChild(document.createElement('button'));
+            button.textContent=label;button.onclick=()=>{this.hide();run();};
+        }
+    }
+    const prior=Object.getOwnPropertyDescriptor(DocumentFragment.prototype,'createDiv');
+    if(mode==='legacy') {
+        Reflect.deleteProperty(Receipt.prototype,'addButton');
+        Object.defineProperty(DocumentFragment.prototype,'createDiv',{value:HTMLElement.prototype.createDiv,configurable:true});
+    }
+    Object.assign(f.raw.metadataCache,{on:f.raw.vault.on,offref:f.raw.vault.offref});
+    const service=createBundledAddServices(f.app,{...obsidian,Notice:Receipt} as unknown as typeof obsidian);
+    const action=(text:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
+    try {
+        service.queue.enqueue({label:'TV',quiet:true,run:()=>({files:[title],undo:f.port.writer.undo})});
+        await vi.waitFor(()=>expect(action('Undo')).toBeDefined());
+        action('Undo')!.click();
+        await vi.waitFor(()=>expect(host.textContent).toContain("Couldn't undo"));
+        expect(f.files.has(season)).toBe(true);expect(f.binary.has(image)).toBe(mode!=='no poster');
+        const retry=action('Retry Undo');
+        if(mode==='dirty'||mode==='replaced'||mode==='changed JPEG') {
+            expect(retry).toBeUndefined();return;
+        }
+        expect(f.files.has(f.path)).toBe(false);expect(retry).toBeDefined();
+        if(mode==='late edit')sourceEditor(f,file,()=> 'New edit');
+        if(mode==='shared')f.addFile('Shared.canvas',image);
+        retry!.click();
+        await vi.waitFor(()=>expect(host.textContent).toContain(mode==='late edit'?"Couldn't undo":'Undid TV'));
+        expect(action('Retry Undo')).toBeUndefined();
+        expect(f.files.has(season)).toBe(mode==='late edit');
+        expect(f.binary.has(image)).toBe(mode==='late edit'||mode==='shared');
+        expect(trash.mock.calls.filter(([target])=>target===title)).toHaveLength(1);
+    } finally {
+        service.dispose();host.remove();
+        if(prior)Object.defineProperty(DocumentFragment.prototype,'createDiv',prior);
+        else Reflect.deleteProperty(DocumentFragment.prototype,'createDiv');
+    }
+});
+
 it('never substitutes a detached file object with the same path during the series create acknowledgement',async()=>{
     const f=fixture(), create=f.raw.vault.create;
     vi.spyOn(f.raw.vault,'create').mockImplementation(async(p,after)=>{
@@ -191,12 +251,96 @@ it('never substitutes a detached file object with the same path during the serie
     expect(f.files.has(f.path)).toBe(true); expect(f.binary.size).toBe(1);
 });
 
-it('keeps both the title and image when a source-mode TV editor is dirty',async()=>{
-    const f=fixture(), file=await f.add();
-    const view=Object.assign(new MarkdownView(),{file,getMode:()=> 'source',editor:{getValue:()=> 'Unsaved personal text'}});
+function sourceEditor(f:ReturnType<typeof fixture>, file:import('obsidian').TFile, getValue:()=>string) {
+    const view=Object.assign(new MarkdownView(),{file,getMode:()=> 'source',editor:{getValue}});
     vi.spyOn(f.app.workspace,'getLeavesOfType').mockReturnValue([{view}] as unknown as ReturnType<typeof f.app.workspace.getLeavesOfType>);
+}
+
+it('refuses an existing TV edit when a source editor changes inside process without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!, process=f.raw.vault.process;
+    vi.spyOn(f.raw.vault,'process').mockImplementationOnce(async(target,fn)=>{
+        sourceEditor(f,file,()=> 'Unsaved personal text');
+        return process(target,fn);
+    });
+    await expect(f.port.writer.edit(file,async before=>before+'Updated.')).rejects.toThrow(f.path);
+    expect(f.writes).toEqual([]);expect(f.texts.get(f.path)).toBe(f.content);
+    expect(f.port.writer.hasPartialWrites()).toBe(false);
+});
+
+it.each(['title','season'])('refuses TV commit when the title editor changes during the %s read without a poster',async phase=>{
+    const f=fixture(), season=f.directory+'/Season 1.md', after=f.content+'Updated.';
+    f.settings.downloadNewPosters=false;
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!;
+    await f.port.writer.edit(file,async()=>after);
+    await f.port.writer.create(season,'Season.');
+    const read=f.raw.vault.adapter.read;
+    let text=after;
+    sourceEditor(f,file,()=>text);
+    vi.spyOn(f.raw.vault.adapter,'read').mockImplementation(async path=>{
+        if(path===(phase==='title'?f.path:season))text='Unsaved personal text';
+        return read(path);
+    });
+    await expect(f.port.writer.verifyCommit()).rejects.toThrow(f.path);
+    await expect(f.port.writer.rollback()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.files.has(season)).toBe(false);expect(f.texts.get(f.path)).toBe(after);
+});
+
+it.each([false,true])('refuses Undo before removing any season when the title editor is dirty (poster=%s)',async poster=>{
+    const f=fixture();f.settings.downloadNewPosters=poster;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');await f.port.writer.verifyCommit();
+    let text='Unsaved personal text';
+    sourceEditor(f,file,()=>text);
     await expect(f.port.writer.undo()).rejects.toThrow(f.path);
-    expect(f.files.has(f.path)).toBe(true);expect(f.binary.size).toBe(1);
+    expect(f.app.fileManager.trashFile).not.toHaveBeenCalled();
+    expect(f.files.has(f.path)).toBe(true);expect(f.binary.size).toBe(Number(poster));
+    text=f.texts.get(f.path)!.replace(/\r\n/gu,'\n');
+    await f.port.writer.undo();
+    expect(f.files.has(f.path)).toBe(false);expect(f.files.has(season)).toBe(false);expect(f.binary.size).toBe(0);
+});
+
+it('rechecks a peer editor after the final season read before trash without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');
+    let reads=0;
+    const read=f.raw.vault.adapter.read;
+    vi.spyOn(f.raw.vault.adapter,'read').mockImplementation(async path=>{
+        const text=await read(path);
+        if(path===season && ++reads===2)sourceEditor(f,file,()=> 'Late edit');
+        return text;
+    });
+    await expect(f.port.writer.undo()).rejects.toMatchObject({hasPartialWrites:true});
+    expect(f.app.fileManager.trashFile).not.toHaveBeenCalled();
+});
+
+it('rechecks an existing title editor inside process and retries exact Undo without a poster',async()=>{
+    const f=fixture(), after=f.content+'Updated.';
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!;
+    await f.port.writer.edit(file,async()=>after);
+    const process=f.raw.vault.process;
+    let text='Late edit';
+    vi.spyOn(f.raw.vault,'process').mockImplementationOnce(async(target,fn)=>{
+        sourceEditor(f,file,()=>text);
+        return process(target,fn);
+    });
+    await expect(f.port.writer.undo()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.texts.get(f.path)).toBe(after);
+    text=after;
+    await f.port.writer.undo();expect(f.texts.get(f.path)).toBe(f.content);
+});
+
+it('rolls back independent acknowledged notes and retains the dirty note without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');
+    sourceEditor(f,file,()=> 'Unsaved personal text');
+    await expect(f.port.writer.rollback()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.files.has(season)).toBe(false);expect(f.files.get(f.path)).toBe(file);
 });
 
 it.each(['Google Books ID','URL','release_date_source','Provider'] as const)('excludes Google-owned Books before even requesting an Open Library cover (%s)',async key=>{

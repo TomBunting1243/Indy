@@ -1,5 +1,5 @@
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
-import {Component,type TFile} from 'obsidian';
+import {Component,Keymap,type TFile} from 'obsidian';
 import {createMockApp,installObsidianDom} from './obsidian-mock';
 import {headerSearch,type SearchField} from '../src/header-search';
 import {mountPageHeader,type HeaderDeps} from '../src/page-header';
@@ -96,8 +96,9 @@ it.each([false,true])('mounts real header triggers and preserves linked navigati
     if(!scoped){
         link!.dispatchEvent(new MouseEvent('mouseover'));
         expect(mock.events.some(e=>e.name==='hover-link')).toBe(true);
-        link!.dispatchEvent(new MouseEvent('click',{metaKey:true,cancelable:true}));
-        expect(openLinkText).toHaveBeenCalledWith('People/Person',file.path,true);
+        vi.spyOn(Keymap, 'isModEvent').mockReturnValueOnce('split');
+        link!.dispatchEvent(new MouseEvent('click',{metaKey:true,altKey:true,cancelable:true}));
+        expect(openLinkText).toHaveBeenCalledWith('People/Person',file.path,'split');
         expect(link!.nextElementSibling?.matches('button.lh-find.is-icon')).toBe(true);
     }
     expect(openLens).not.toHaveBeenCalled();

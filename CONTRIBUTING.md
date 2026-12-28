@@ -9,15 +9,18 @@ Use the Node.js version in [plugin/.nvmrc](plugin/.nvmrc) and npm. Run the follo
 ```sh
 cd plugin
 npm ci
-npm run typecheck
 npm run lint
 npm test
 npm run build
 ```
 
+The build runs the TypeScript check before bundling. For a type check on its own, run `npm run typecheck`.
+
 The production build writes `main.js`, `manifest.json` and `styles.css` to `plugin/dist/`. Keep those three files together. The manifest in `dist` records hashes for the script and stylesheet. Copying a source manifest into a built installation breaks that check.
 
 For local UI development, `npm run dev` watches the JavaScript and TypeScript dependency graph. Restart it after CSS changes. Run `npm run build` to regenerate the build ID and matching manifest before installation checks in a disposable vault. Include a populated title and a copy of a note with personal writing. Reopen the vault and compare the saved Markdown after editing, cancelling and undoing.
+
+For repeated TypeScript edits, run `npm run typecheck:watch` in `plugin/`. Wait for the initial check and look for a fresh error count after each save. If a save produces no update, run `npm run typecheck` separately. Press Ctrl+C to free the watcher's memory when you finish. Run the usual checks before opening a pull request.
 
 ## Where to work
 
@@ -25,6 +28,8 @@ For local UI development, `npm run dev` watches the JavaScript and TypeScript de
 - `plugin/vendor/` contains bundled code for older note formats and the Add interface. Users need no vault scripts.
 - `plugin/tests/` covers note preservation, conflicts, Undo, media tracking and interface behavior. `tools/` checks the source and three release files.
 - `docs/` contains the public Markdown guide, screenshots and sample vault.
+
+To run one Vitest file from `plugin/`, use `npm run raw:test -- tests/editor-suggest.test.ts`. Check that the named file ran and at least one test executed. For the full check, `npm test` runs Vitest, the interface kit tests and the release compatibility tests in sequence. A file argument on that command goes to the last step.
 
 When changing a writer, include a test that verifies both the intended edit and the text that must remain unchanged. Include a competing edit and show that a refused operation leaves the newer writing alone. For visual changes, include the affected control in both appearance settings and describe the window size and input used.
 

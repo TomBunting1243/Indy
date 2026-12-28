@@ -3,6 +3,7 @@ import type {Plugin, TFile} from 'obsidian';
 import {ViewHost, type BlockHeights, type ViewRunner} from './view-shim';
 import {registerCodeBlockQuietly, type Needs} from './quiet-processors';
 import {canonicalNotePath} from './command-context';
+import {parseLibraryDirective} from './dashboard-names';
 import {isOriginalTrackingHubFence, isRetiredPlexView, isRetiredTrackingView, isTrackingPath, renderLiteralFence} from './tracking-fence';
 import {isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
 
@@ -25,7 +26,7 @@ export function registerLibraryBlocks(plugin: Plugin, needs: Needs, state: {
             renderLiteralFence(el, source);
             return;
         }
-        const match = /^view\s+(\S+)(?:\s+([\s\S]+))?$/u.exec(source.trim());
+        const match = parseLibraryDirective(source);
         const view = match?.[1] ?? '';
         if (isRetiredPlexView(view)) {
             const literal = renderLiteralFence(el, source);

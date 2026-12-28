@@ -18,9 +18,23 @@ export interface MoreLikeDeps {
     retained?: {held: boolean};
     session: {sources: Map<string, LikeSource[]>; pending: Map<string, Promise<LikeSource[]>>; empty: Set<string>; painted: Set<string>};
 }
+// Recent changes can outlive the shelf. Keep the source identity independent of its DOM.
+function sourceGuard(app: App, kindOf: MoreLikeDeps['kindOf'], file: TFile, kind: string, field: string, id: number) {
+    const path = file.path;
+    return () => {
+        if (file.path !== path || app.vault.getFileByPath(path) !== file || kindOf(file) !== kind ||
+            Number(app.metadataCache.getFileCache(file)?.frontmatter?.[field]) !== id) {
+            throw new Error('Library: newer changes prevent Undo');
+        }
+    };
+}
+
 export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLikeDeps): {destroy(): void} {
-    const win = host.ownerDocument.defaultView!, medium: LikeMedium = deps.kindOf(file) === 'tv-show' ? 'tv' : deps.kindOf(file) === 'game' ? 'game' : 'movie';
-    const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, id = Number(fm[medium === 'game' ? 'IGDB ID' : 'tmdb_id']);
+    const win = host.ownerDocument.defaultView!, kind = deps.kindOf(file), path = file.path;
+    const medium: LikeMedium = kind === 'tv-show' ? 'tv' : kind === 'game' ? 'game' : 'movie';
+    const field = medium === 'game' ? 'IGDB ID' : 'tmdb_id';
+    const id = Number(deps.app.metadataCache.getFileCache(file)?.frontmatter?.[field]);
+    const guard = sourceGuard(deps.app, deps.kindOf.bind(deps), file, kind, field, id);
     const identity = `${medium}:${id}`, session = deps.session, cached = session.sources.get(identity);
     let alive = true, loaded = false, sources = cached ?? [], items: LikeItem[] = [];
     const destroyers: Array<() => void> = [];
@@ -41,26 +55,21 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
     for (let i = 0; i < 12; i++) scroller.createDiv({cls: 'library-more-like-cover is-placeholder'});
     const visible = () => {const box = host.getBoundingClientRect(); const pane = host.closest('.markdown-preview-view, .cm-scroller')?.getBoundingClientRect(); return box.bottom > Math.max(0, pane?.top ?? 0) && box.top < Math.min(win.innerHeight, pane?.bottom ?? win.innerHeight);};
     const empty = (remember: boolean) => {if (remember) session.empty.add(file.path); if (!visible() && !deps.retained?.held) host.remove(); else {if (deps.retained) deps.retained.held = true; host.addClass('is-empty');}};
-    const mutate = async (item?: LikeItem) => {
-        try {
-            const path = file.path, before = [...deps.hidden.keys(path)];
-            let undo: () => Promise<void>;
-            if (item) undo = await deps.hidden.set(path, item.key, true);
-            else {
-                // HiddenStore owns every settings write and notification. Undo restores the exact key set.
-                const undos: Array<() => Promise<void>> = [];
-                for (const key of before) undos.push(await deps.hidden.set(path, key, false));
-                undo = async () => {for (const restore of undos.reverse()) await restore();};
-            }
-            undoToast(item ? `${item.title} hidden here` : titlesBack(before.length), undo);
-        } catch {new Notice('Couldn’t save that · try again');}
-    };
     const menu = (event: MouseEvent, item?: LikeItem) => {
-        const menu = new Menu();
+        const menu = new Menu(), hidden = deps.hidden.keys(path);
+        const mutate = async (target?: LikeItem) => {
+            if (!alive || !host.isConnected) return;
+            const current = deps.hidden.keys(path);
+            if (current.size !== hidden.size || [...hidden].some(key => !current.has(key))) return;
+            try {
+                const changes = target ? {[target.key]: true} : Object.fromEntries([...hidden].map(key => [key, false]));
+                const undo = await deps.hidden.update(path, changes, guard);
+                undoToast(target ? `${target.title} hidden here` : titlesBack(hidden.size), undo);
+            } catch {new Notice('Couldn’t save that · try again');}
+        };
         if (item) menu.addItem(entry => entry.setTitle('Hide here').onClick(() => {void mutate(item);}));
         else {
             for (const current of items) menu.addItem(entry => entry.setTitle(`Hide ${current.title}`).onClick(() => {void mutate(current);}));
-            const hidden = deps.hidden.keys(file.path);
             if (hidden.size) {menu.addSeparator(); menu.addItem(entry => entry.setTitle(`Show ${hidden.size} hidden`).onClick(() => {void mutate();}));}
         }
         menu.showAtMouseEvent(event);
@@ -100,12 +109,14 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
     destroyers.push(deps.hidden.subscribe(paint));
     const fetch = async () => {
         try {
+            // Another pane may have finished while this one waited off screen.
+            const available = cached ?? session.sources.get(identity);
             let pending = session.pending.get(identity);
-            if (!cached && !pending) {
+            if (!available && !pending) {
                 pending = (medium === 'game' ? deps.providers.igdb.similar(id).then(games => games.map(game => ({id: game.id, title: game.name, year: game.first_release_date ? String(new Date(game.first_release_date * 1000).getUTCFullYear()) : '', cover: game.cover?.image_id ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : ''}))) : deps.providers.tmdb.recommendations(medium, id).then(titles => titles.map(title => ({id: title.id, title: title.title ?? title.name ?? '', year: (title.release_date ?? title.first_air_date ?? '').slice(0, 4), cover: title.poster_path ? `https://image.tmdb.org/t/p/w342${title.poster_path}` : ''})))).then(value => {session.sources.set(identity, value); return value;}).finally(() => session.pending.delete(identity));
                 session.pending.set(identity, pending);
             }
-            sources = cached ?? await pending!;
+            sources = available ?? await pending!;
             if (alive) {loaded = true; paint();}
         } catch {if (alive) empty(false);}
     };

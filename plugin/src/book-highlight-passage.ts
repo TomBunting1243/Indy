@@ -1,5 +1,5 @@
 import {setIcon} from 'obsidian';
-import {passageText} from './margin-note-span';
+import {passageText} from './highlight-note-span';
 import {quoteLink, type Highlight} from './slotbox-note';
 
 /** Use the physical lines for display. The identity string has already lost

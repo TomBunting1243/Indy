@@ -490,8 +490,9 @@ export class LibraryIndex {
         if (isPublic) affected.add(file.path);
         if (wasPublic) {
             if (this.started && (deleted || oldPath !== file.path)) {
-                for (const path of this.under(oldPath)) {
-                    const record = this.records.get(path)!;
+                for (const path of file instanceof TFile ? [oldPath] : this.under(oldPath)) {
+                    const record = this.records.get(path);
+                    if (!record) continue;
                     // A late event for the old handle can arrive after its replacement was indexed.
                     if (record.file === file || this.app.vault.getAbstractFileByPath(path) !== record.file) {
                         this.remove(path);

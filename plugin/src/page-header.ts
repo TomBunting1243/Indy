@@ -35,7 +35,7 @@ import {capturePlaylistWrite,isCustomPlaylist,type PlaylistWriteScope} from './p
 import {type ProductionEdits} from './production-edits';
 import {statusToneOf} from './status-tone';
 import {platformName} from './game-links';
-import {Menu,Notice,Platform,setIcon,MarkdownView,type App,type Component,type TFile} from 'obsidian';
+import {Keymap,Menu,Notice,Platform,setIcon,MarkdownView,type App,type Component,type TFile} from 'obsidian';
 import {GRADES,names as mediaNames,percent} from './media-lens-schemas';
 import {headerSearch,type SearchField} from './header-search';
 import {displayDate,displayGrade,displayStatus,episodeAct,gradeOffered} from './display-format';
@@ -177,7 +177,7 @@ export function headerScores(kind:Kind,fm:FM):Array<{label:string;value:string}>
 function fadeIn(img:HTMLImageElement,active:()=>boolean=()=>true):void {if(!active()||img.complete&&img.naturalWidth)return;img.addClass('is-loading');const done=()=>{if(active())img.removeClass('is-loading');};img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});}
 function renderLinked(el:HTMLElement,app:App,items:Linked[],from:string):void {
  items.forEach((item,i)=>{if(i)el.appendText(', ');
-  if(item.link){const a=el.createEl('a',{cls:'internal-link',text:item.text,attr:{href:item.link,'data-href':item.link}});a.addEventListener('click',e=>{e.preventDefault();if(item.find&&!app.metadataCache.getFirstLinkpathDest(item.link!,from))return;void app.workspace.openLinkText(item.link!,from,e.metaKey||e.ctrlKey);});a.addEventListener('mouseover',e=>app.workspace.trigger('hover-link',{event:e,source:'preview',hoverParent:el,targetEl:a,linktext:item.link,sourcePath:from}));}
+  if(item.link){const a=el.createEl('a',{cls:'internal-link',text:item.text,attr:{href:item.link,'data-href':item.link}});a.addEventListener('click',e=>{e.preventDefault();if(item.find&&!app.metadataCache.getFirstLinkpathDest(item.link!,from))return;void app.workspace.openLinkText(item.link!,from,Keymap.isModEvent(e));});a.addEventListener('mouseover',e=>app.workspace.trigger('hover-link',{event:e,source:'preview',hoverParent:el,targetEl:a,linktext:item.link,sourcePath:from}));}
   else if(item.url)el.createEl('a',{cls:'external-link',text:item.text,attr:{href:item.url,target:'_blank',rel:'noopener'}});
   else if(!item.find)el.appendText(item.text);
   item.find?.(el,Boolean(item.link));});

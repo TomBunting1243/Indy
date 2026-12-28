@@ -2,7 +2,7 @@ import type {App, TAbstractFile, TFile} from 'obsidian';
 import {captureHighlightBook, HighlightFolders, inHighlightFolder, type HighlightBook, type HighlightFolder} from './highlight-folder';
 import {reportError} from './error-report';
 import {inspectMarkdown, visibleInlineRuns} from './markdown-regions';
-import {marginNoteLine, marginSpan, passageText} from './margin-note-span';
+import {highlightNoteLine, highlightNoteSpan, passageText} from './highlight-note-span';
 import {bookLinkState} from './slotbox-book-link';
 import {isTrackingNote} from './tracking-write-retired';
 
@@ -14,9 +14,9 @@ export const quoteLink = /\[([^\n[\]<>]+)\]\((https:\/\/[\w.-]+(?:\/[^\s()<>]*)?
 const VIEW_LINK = /\(?\[View Highlight\]\(https:\/\/read\.readwise\.io\/read\/[\w-]+\)\)?/giu;
 const lf = (text: string) => text.replace(/\r\n?/gu, '\n');
 const quoteText = (text: string) => text.replace(VIEW_LINK, '').replace(/\*\*/gu, '').trim();
-export {marginNoteLine};
+export {highlightNoteLine};
 
-/** Blank non-body lines in place. Source and margin offsets still refer to the original note. */
+/** Blank non-body lines in place. Source and annotation offsets still refer to the original note. */
 export function passageLines(text: string): string[] {
     const lines = lf(text).replace(/^\uFEFF/u, '').split('\n');
     if (lines[0] === '---') {
@@ -43,7 +43,7 @@ export function highlightsIn(text: string): Highlight[] {
         if (/^##\s+Highlights\s*$/iu.test(lines[i])) {inside = true; continue;}
         if (/^#{1,2}\s/u.test(lines[i])) inside = false;
         if (!inside || !lines[i].startsWith('>')) continue;
-        const span = marginSpan(lines, i);
+        const span = highlightNoteSpan(lines, i);
         if (span) {i = span.end; continue;}
         const lineStart = i;
         while (lines[i + 1]?.startsWith('>')) i++;
@@ -68,9 +68,9 @@ export function earlierCopies(text: string, highlights: readonly Highlight[]): M
     for (const highlight of highlights) {
         if (highlight.readwise || highlight.lineStart === highlight.lineEnd) continue;
         const run = lines.slice(highlight.lineStart, highlight.lineEnd + 1);
-        if (!run.some(line => marginNoteLine.test(line))) continue;
+        if (!run.some(line => highlightNoteLine.test(line))) continue;
         const current = keyOf(highlight);
-        for (const version of [run, run.filter(line => !marginNoteLine.test(line))]) {
+        for (const version of [run, run.filter(line => !highlightNoteLine.test(line))]) {
             const quote = version.map(line => line.replace(/^>\s?/u, '')).join('\n');
             const old = keyOf({quote, readwise: READWISE.exec(quote)?.[0] ?? null});
             if (old === current) continue;

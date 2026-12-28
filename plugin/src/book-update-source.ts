@@ -88,7 +88,7 @@ export async function bookMatches(source: BookSource, query: string): Promise<Bo
     if (!query) return [];
     const isbn = compact(query.replace(/^isbn:\s*/iu, ''));
     if (isbnKey(isbn)) return [await lookupIsbn(source, isbn)];
-    const {docs} = await source.search(query, {limit: 12});
+    const {docs} = await source.search(query, {limit: 12, projection: 'work'});
     return docs.filter(doc => workKey.test(doc.key) && clean(doc.title)).map(doc => ({
         key: doc.key, title: doc.title, authors: names(doc.author_name),
         published: doc.first_publish_year ? String(doc.first_publish_year) : undefined,

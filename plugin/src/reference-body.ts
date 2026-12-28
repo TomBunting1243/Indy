@@ -40,14 +40,16 @@ function generated(lines: readonly string[], first: number, end: number, film: b
 
 /** Line ranges (0-based, end exclusive). Only real headings can open or end a section. */
 export function hiddenLines(lines: readonly string[], basename: string): Array<[number, number]> {
+    return hiddenRanges(lines, basename, noteLines(lines.join('\n')).protected);
+}
+function hiddenRanges(lines: readonly string[], basename: string, protectedLines: ReadonlySet<number>): Array<[number, number]> {
     const out: Array<[number, number]> = [];
-    const note = noteLines(lines.join('\n'));
     let start = 0;
     if (/^\uFEFF?---\s*$/u.test(lines[0] ?? '')) {
         start = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)\s*$/u.test(line)) + 1;
         if (!start) return out;
     }
-    const boundary = (i: number) => !note.protected.has(i) && /^ {0,3}#{1,2}(?:[ \t]|$)/u.test(lines[i]);
+    const boundary = (i: number) => !protectedLines.has(i) && /^ {0,3}#{1,2}(?:[ \t]|$)/u.test(lines[i]);
     for (let i = start; i < lines.length; i++) {
         if (!boundary(i)) continue;
         const title = lines[i].trimEnd();
@@ -72,16 +74,27 @@ export function foldableSection(lines: readonly string[], line: number): string 
     for (let i = line - 1; i >= 0; i--) {const m = /^## (.+?)\s*$/u.exec(lines[i]); if (m) return ['Articles about', 'Articles by', 'Books'].includes(m[1]) ? m[1] : '';}
     return '';
 }
+function analyzeBody(path: string, text: string) {
+    const basename = path.split('/').pop()!.replace(/\.md$/u, '');
+    const note = noteLines(text);
+    const lines = note.lines;
+    const ranges = hiddenRanges(lines, basename, note.protected);
+    return {path, text, lines, ranges, empty: emptyNotes(lines)};
+}
 export function referenceBodyProcessor(app?: App) {
+    // Reuse only the last modest-sized source. Admission and element work stay per section.
+    let last: ReturnType<typeof analyzeBody> | undefined;
     const processor: MarkdownPostProcessor = (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
         if (!isReferencePath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return;
         const file = app?.vault.getFileByPath(ctx.sourcePath);
         if (!app || !file || !isPublicReferenceFile(app, file) || isTrackingNote(app, file)) return;
         const info = ctx.getSectionInfo(el);
         if (!info || hasTrackingSource(info.text)) return;
-        const basename = ctx.sourcePath.split('/').pop()!.replace(/\.md$/u, '');
-        const lines = info.text.split('\n');
-        if (hiddenLines(lines, basename).some(([from, to]) => info.lineStart >= from && info.lineStart < to) || emptyNotes(lines) === info.lineStart) {el.addClass('library-section-hidden'); return;}
+        const body = last?.path === ctx.sourcePath && last.text === info.text
+            ? last : analyzeBody(ctx.sourcePath, info.text);
+        last = body.text.length <= 256 * 1024 ? body : undefined;
+        const {lines, ranges, empty} = body;
+        if (ranges.some(([from, to]) => info.lineStart >= from && info.lineStart < to) || empty === info.lineStart) {el.addClass('library-section-hidden'); return;}
         const section = /^```base/u.test(lines[info.lineStart] ?? '') ? foldableSection(lines, info.lineStart) : '';
         if (section) foldWhenEmpty(el, 'h2', section);
     };

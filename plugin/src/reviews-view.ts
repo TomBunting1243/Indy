@@ -1,4 +1,4 @@
-import {Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
+import {Keymap, Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
 import {reviewScope, type ReviewScope} from './reviews-scope';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import type {DashboardApi, DashboardDeps} from './dashboard-views';
@@ -7,6 +7,7 @@ import {beginFolio} from './dashboard-hub';
 import {glyph, hiddenLabel, live} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
 import {openLibraryPage} from './library-pages';
+import {ProductionEdits} from './production-edits';
 import {displayDate, displayGrade} from './display-format';
 import {quickNoteCalloutOf} from './note-callouts';
 import {arrive} from './tv-page-widgets';
@@ -41,7 +42,10 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
     const header = box.createDiv({cls: 'fp-card lhm-section'});
     const head = header.createDiv({cls: 'lhm-head'});
     const count = head.createSpan({cls: 'lhm-count'});
-    head.createEl('button', {cls: 'lhm-clear', text: 'Margins', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Margins', event);});
+    const session = ProductionEdits.sessionGuard(app);
+    head.createEl('button', {cls: 'lhm-clear', text: 'Highlights', attr: {type: 'button'}}).addEventListener('click', event => {
+        void openLibraryPage(app, 'Highlights', event, () => !disposed && session());
+    });
     const controls = header.createDiv({cls: 'lrv-filters'});
     controls.remove();
     const search = new SearchComponent(controls).setPlaceholder('Search your reviews').onChange(value => {filter.query = value; redraw();});
@@ -79,7 +83,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         const entry = entries.get(path);
         const current = () => !disposed && target.path === path && entry?.file === target
             && entries.get(path) === entry && collection.kind(target) === entry.kind;
-        link.addEventListener('click', event => {event.preventDefault(); if (current()) void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target);});
+        link.addEventListener('click', event => {event.preventDefault(); if (current()) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(target);});
         attachFileMenu(app, link, () => current() ? target : null);
         return link;
     };

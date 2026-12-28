@@ -67,7 +67,7 @@ describe('playlist catalogue picker', () => {
             expect(f.books).not.toHaveBeenCalled();
             expect(f.get('a"b\\c').at(-1)).toMatchObject({note: 'PC', pick: {id: 'game', source: 'igdb'}});
         }
-        else {expect(f.books).toHaveBeenCalledWith('a"b\\c', {limit: 10}); expect(f.request).not.toHaveBeenCalled(); expect(f.get('a"b\\c').at(-1)).toMatchObject({title: 'Book', note: 'Author · 2026 · Work', pick: {id: '/works/OL1W', source: 'openlibrary'}});}
+        else {expect(f.books).toHaveBeenCalledWith('a"b\\c', {limit: 10, projection: 'work'}); expect(f.request).not.toHaveBeenCalled(); expect(f.get('a"b\\c').at(-1)).toMatchObject({title: 'Book', note: 'Author · 2026 · Work', pick: {id: '/works/OL1W', source: 'openlibrary'}});}
     });
 });
 
@@ -105,7 +105,7 @@ it('keeps Open Library duplicates visible and routes only a unique offered local
         undefined, {ids: new Set(bookFiles.keys()), active: () => true, bookFiles: bookFiles as never});
     modal.getSuggestions('harbor');
     await vi.advanceTimersByTimeAsync(260);
-    expect(search).toHaveBeenCalledWith('harbor', {limit: 10});
+    expect(search).toHaveBeenCalledWith('harbor', {limit: 10, projection: 'work'});
     const rows = modal.getSuggestions('harbor');
     expect(rows.slice(0, 2).map(row => row.kind)).toEqual(['library', 'catalogue']);
     const results = rows.filter(row => row.kind === 'catalogue');
@@ -166,6 +166,53 @@ it('uses saved Google links without credentials and never queries another provid
     expect(modal.getSuggestions('https://books.google.com/books?id=other')).toEqual([{kind: 'status', text: 'Configure Google Books to look up this volume.'}]);
     await vi.advanceTimersByTimeAsync(300);
     expect(search).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['ISBN', 'edit'], ['ISBN', 'close'], ['edition', 'edit'], ['edition', 'close'],
+])('skips the Open Library follow-up for an obsolete %s after %s', async (route, action) => {
+    vi.useFakeTimers();
+    const {app} = createMockApp(), local = new TFile('Library/Books/Sample.md');
+    const bookFiles = new Map([['isbn:0140328726', local], ['openlibrary:OL8W', local]]);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {release = resolve;});
+    const edition = {key: '/books/OL1M', title: 'Sample'};
+    const isbn = vi.fn(async () => {
+        await pending;
+        return {...edition, identifiers: {isbn_13: ['9780140328721']}};
+    });
+    const document = vi.fn(async () => {
+        await pending;
+        return {...edition, isbn_13: ['9780140328721'], works: [{key: '/works/OL8W'}]};
+    });
+    const search = vi.fn(async () => ({docs: [{key: '/works/OL9W', title: 'Next'}]}));
+    const library = vi.fn(), catalogue = vi.fn();
+    const modal = new PlaylistAddPicker(app, [local] as never, 'book', {openLibrary: {isbn, document, search}} as never,
+        'List', library, catalogue, undefined, {ids: new Set(bookFiles.keys()), active: () => true, bookFiles: bookFiles as never});
+    const query = route === 'ISBN' ? '9780140328721' : 'https://openlibrary.org/books/OL1M';
+    const [first, followUp] = route === 'ISBN' ? [isbn, document] : [document, isbn];
+    modal.getSuggestions(query);
+    await vi.advanceTimersByTimeAsync(260);
+    expect(first).toHaveBeenCalledOnce();
+    if (action === 'close') modal.close();
+    else {
+        modal.getSuggestions('Next');
+        await vi.advanceTimersByTimeAsync(260);
+        expect(search).not.toHaveBeenCalled();
+    }
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(followUp).not.toHaveBeenCalled();
+    expect(library).not.toHaveBeenCalled();
+    expect(catalogue).not.toHaveBeenCalled();
+    if (action === 'edit') {
+        expect(search).toHaveBeenCalledOnce();
+        expect(modal.getSuggestions('Next').at(-1)).toMatchObject({kind: 'catalogue', title: 'Next'});
+        modal.getSuggestions(query);
+        await vi.advanceTimersByTimeAsync(260);
+        expect(first).toHaveBeenCalledTimes(2);
+        expect(followUp).toHaveBeenCalledOnce();
+    }
 });
 
 it.each(['verified', 'unrelated', 'different ISBN', 'missing parent', 'different edition'])('checks %s edition provenance before resolving an ISBN to a saved work', async scenario => {
@@ -367,7 +414,7 @@ describe('Google Books in the standalone playlist picker', () => {
         modal.getSuggestions('other');await vi.advanceTimersByTimeAsync(260);modal.onChooseSuggestion(old);expect(open).not.toHaveBeenCalled();
         const manual=modal.getSuggestions('other').find(r=>r.kind==='status' && r.searchOpen)!;
         modal.selectSuggestion(manual,new KeyboardEvent('keydown',{key:'Enter'})); await vi.advanceTimersByTimeAsync(0);
-        expect(open).toHaveBeenCalledExactlyOnceWith('other',{limit:10});
+        expect(open).toHaveBeenCalledExactlyOnceWith('other',{limit: 10, projection: 'work'});
     });
     it.each(['ancestor','modal','detached','closed'])('blocks post-key-check fallback on %s and never dispatches a stale selection',async mode=>{
         const {modal,configured,open,catalogue}=books();

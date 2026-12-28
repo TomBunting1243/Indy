@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe,it,expect} from 'vitest';
 import {editMediaFrontmatter,preserveMediaFrontmatter,splitMediaFrontmatter} from '../src/media-frontmatter';
 const content='---\n# top\nStatus: Queue # status annotation\ncustom: {a: 1, b: "two"} # inline custom\nquoted: "literal # text"\nblock: |\n  # literal content\n  Keep this exactly.\n# tail\n---\nBody words.  \n';

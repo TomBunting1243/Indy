@@ -1,6 +1,6 @@
 import {inspectMarkdown} from './markdown-regions';
-import {highlightsIn, keyOf, marginNoteLine, plainQuote} from './slotbox-note';
-import {marginsIn} from './margins-model';
+import {highlightsIn, keyOf, highlightNoteLine, plainQuote} from './slotbox-note';
+import {highlightNotesIn} from './highlights-model';
 
 function review(): never {throw new Error('Check the Highlights section in this Book before adding a passage.');}
 
@@ -29,11 +29,11 @@ function location(before: string) {
 }
 
 /** Insert once, then prove the new quotation and its optional annotation with the same
- * readers used by linked notes and Margins. Never reserialize a Book or its properties. */
+ * readers used by linked notes and Highlights. Never reserialize a Book or its properties. */
 export function addBookHighlight(before: string, passage: string, thought: string): string {
     const quote = passage.replace(/\r\n?/gu, '\n').trim(), note = thought.trim();
     const lines = quote.split('\n');
-    if (!quote || /[\r\n]/u.test(note) || lines.some(line => marginNoteLine.test(line))
+    if (!quote || /[\r\n]/u.test(note) || lines.some(line => highlightNoteLine.test(line))
         || (quote + note).includes('\u0000') || /(?:<!--|-->|%%|\$\$|\uFFFD|^\[!)/imu.test(quote + '\n' + note)) {
         throw new Error('Use a plain passage and a separate, single-line note.');
     }
@@ -49,7 +49,7 @@ export function addBookHighlight(before: string, passage: string, thought: strin
     const after = prefix + nl + nl + block + (/^\r?\n[ \t]*\r?\n/u.test(suffix) ? '' : nl) + suffix;
     const rows = highlightsIn(after), inserted = rows.find(row => keyOf(row) === key);
     if (rows.length !== existing.length + 1 || !inserted || inserted.readwise || inserted.lineEnd - inserted.lineStart + 1 !== lines.length) review();
-    const old = marginsIn(before, existing), next = marginsIn(after, rows);
+    const old = highlightNotesIn(before, existing), next = highlightNotesIn(after, rows);
     const prior = next.filter(row => row.highlight !== inserted);
     if (prior.length !== old.length || next.length !== old.length + Number(Boolean(note))
         || note && !next.some(row => row.highlight === inserted && row.note === note)) review();
