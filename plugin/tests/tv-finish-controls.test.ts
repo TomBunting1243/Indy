@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {finishIdentity} from '../src/finish-identity';
+import {finishModal} from '../src/finish-sheet';
 import {TvFinishForm} from '../src/tv-sheets';
 import {SeasonFlowSheet, SeasonWatchedSheet, TvDatesSheet} from '../src/tv-season-sheets';
 import {afterEach, expect, it, vi} from 'vitest';
@@ -498,6 +499,63 @@ function mobileSeasons(episodes = vi.fn(async () => [{n: 1, label: 'Pilot', grad
     const toggle = (open: boolean) => {disclosure.open = open; disclosure.dispatchEvent(new Event('toggle'));};
     return {sheet, body, steps, done, footer, toggle, disclosure, episodes};
 }
+
+it('gives mobile finish prose and inline Quick notes a recessed fill without changing other editors', () => {
+    const {body} = mobileSeasons();
+    const fixture = document.body.createDiv('modal library-mobile-sheet library-ui library-tv-native library-finish-modal');
+    const reviews = [body.querySelector('textarea')!];
+    for (const episode of [false, true]) {
+        const content = fixture.createDiv('modal-content');
+        new TvFinishForm(content, {title: MARK_FINISHED, itemTitle: title, subtitle: 'Series',
+            episode, withReview: !episode, required: false, primary: 'Save', save: async () => {}}, () => {}).mount();
+        reviews.push(content.querySelector('textarea')!);
+    }
+    for (const names of [['Review', 'Notes'], ['Review', 'Viewing notes'], ['Note']]) {
+        const shared = new obsidian.Modal({} as obsidian.App);
+        shared.modalEl.addClass('library-mobile-sheet', 'library-ui');
+        document.body.append(shared.containerEl);
+        finishModal(shared, {}, {heading: 'Finish', primaryText: 'Save', review: names.map(name =>
+            ({key: name, name, value: name === 'Review' ? '' : 'Earlier thoughts'}))});
+        const fields = [...shared.contentEl.querySelectorAll('textarea')];
+        expect(fields.map(field => field.getAttribute('aria-label'))).toEqual(names);
+        reviews.push(...fields);
+    }
+    for (const surface of ['library-quick-sheet', 'library-seen']) {
+        const modal = document.body.createDiv('modal library-mobile-sheet library-ui library-finish-modal ' + surface);
+        const row = modal.createDiv('setting-item library-qs-note');
+        reviews.push(row.createEl('textarea', {cls: 'library-quick-note-input'}));
+    }
+    const other = document.body.createDiv();
+    other.innerHTML = '<div class="modal library-mobile-sheet library-ui library-finish-modal library-quick-note-modal">' +
+        '<div class="modal-content"><textarea class="library-quick-note-input"></textarea></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-finish-modal library-seen">' +
+        '<div class="setting-item library-qs-review"><div class="setting-item-control"><textarea></textarea></div></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-finish-modal library-book-highlight">' +
+        '<div class="modal-content library-finish"><div class="library-finish-group"><textarea></textarea></div></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-add-sheet jp-sheet"><div class="jp-step-body library-finish">' +
+        '<div class="library-finish-group is-review"><div class="library-tv-review"><textarea></textarea></div></div></div></div>';
+    const mobile = document.body.classList.contains('is-mobile');
+    cleanup.push(() => document.body.classList.toggle('is-mobile', mobile));
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(readFileSync('src/tv-sheets.css', 'utf8'));
+    const fill = [...sheet.cssRules].filter((rule): rule is CSSStyleRule => 'selectorText' in rule)
+        .find(rule => rule.selectorText.includes('textarea') && rule.style.backgroundColor.includes('--fd-surface-sunk'));
+    expect(fill).toBeDefined();
+    expect(fill!.style.length).toBe(1);
+    document.body.classList.add('is-mobile');
+    for (const field of reviews) {
+        expect(field.placeholder).toBe('');
+        expect(field.matches(fill!.selectorText)).toBe(true);
+        field.focus();
+        expect(field.matches(fill!.selectorText)).toBe(true);
+        field.value = 'An earlier note';
+        field.blur();
+        expect(field.matches(fill!.selectorText)).toBe(true);
+    }
+    for (const field of other.querySelectorAll('textarea')) expect(field.matches(fill!.selectorText)).toBe(false);
+    document.body.classList.remove('is-mobile');
+    expect(reviews.some(field => field.matches(fill!.selectorText))).toBe(false);
+});
 
 it('reuses the mobile editor and footer with isolated draft values and top-of-step Grade focus', () => {
     const {sheet, body, steps, done, footer} = mobileSeasons();

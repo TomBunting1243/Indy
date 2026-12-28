@@ -366,3 +366,124 @@ body .library-bases-view.library-posters .library-poster > button:is(.library-ca
     &.library-card-queue { top: 44px; }
   }
 }
+
+/* With Close clear (56px) and the 67px footer intact, reserve a 44px note
+   before restoring the 12px footer gap and then the row's two 8px insets. */
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-compact:not(.library-note-beside-actions):has(> .library-mobile-sheet-footer)
+    > .modal-content:has(.library-qs-note > textarea.library-quick-note-input:focus) {
+    --library-note-room: calc(var(--library-sheet-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 167px);
+    margin-bottom: clamp(0px, var(--library-note-room), 12px);
+}
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-compact:not(.library-note-beside-actions):has(> .library-mobile-sheet-footer)
+    > .modal-content .setting-item.library-qs-note:has(> textarea.library-quick-note-input:focus) {
+    min-height: 44px;
+    padding-block: clamp(0px, (var(--library-note-room) - 12px) / 2, 8px);
+}
+
+/* A live Undo notice can leave only one row above the landscape keyboard.
+   The sheet already supplies the side safe insets. Keep its header and both
+   scroll owners intact while the editor and actions share the remaining row. */
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-quick-sheet {
+    --library-note-actions-width: 156px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-seen {
+    --library-note-actions-width: 280px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions:is(.library-quick-sheet,.library-seen)
+    > :is(.modal-content,.library-mobile-sheet-footer) {
+    position: absolute;
+    --library-note-safe-bottom: env(safe-area-inset-bottom, 0px);
+    top: min(calc(var(--library-note-obstruction) + 4px), calc(100% - var(--library-note-safe-bottom) - 44px));
+    bottom: var(--library-note-safe-bottom);
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions:is(.library-quick-sheet,.library-seen)
+    > .modal-content {
+    inset-inline: 16px calc(16px + var(--library-note-actions-width) + 12px);
+    scroll-padding-block: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions:is(.library-quick-sheet,.library-seen)
+    > .library-mobile-sheet-footer {
+    inset-inline-end: 16px;
+    width: var(--library-note-actions-width);
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions:is(.library-quick-sheet,.library-seen)
+    > .library-mobile-sheet-footer > button {
+    flex: 1 1 0px;
+    min-inline-size: 44px;
+    width: auto;
+    min-height: 44px;
+    height: 50px;
+    max-height: 100%;
+    padding-inline: 8px;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+}
+
+/* Stacked notices can leave a single 44px strip above them. The host's
+   Close button remains in place. Keep the title and count accessible. */
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    > .library-sheet-grabber {
+    visibility: hidden;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    .modal-title {
+    clip-path: inset(50%);
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    > :is(.modal-content,.library-mobile-sheet-footer) {
+    top: var(--library-note-upper-top);
+    bottom: auto;
+    height: 44px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    > .modal-content {
+    inset-inline-end: calc(var(--library-note-close-space) + var(--library-note-actions-width) + 12px);
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    > .library-mobile-sheet-footer {
+    inset-inline-end: var(--library-note-close-space);
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices.library-seen
+    > .modal-content > .library-one-page {
+    scroll-padding-block: 0;
+    padding-block: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    .setting-item.library-qs-note {
+    min-height: 44px;
+    padding-block: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short.library-sheet-compact.library-note-beside-actions.library-note-above-notices:is(.library-quick-sheet,.library-seen)
+    :is(.library-qs-note > textarea.library-quick-note-input, .library-mobile-sheet-footer > button) {
+    height: 44px;
+    min-height: 44px;
+    font-size: 16px;
+}
+
+/* A pinned Seen warning can consume the entire editing row. Keep the full
+   warning after the page in one scroller until the note releases the layout. */
+body.is-mobile .modal.library-mobile-sheet.library-seen.library-sheet-compact:is(.library-note-beside-actions,:has(.library-qs-note > textarea.library-quick-note-input:focus))
+    > .modal-content.library-finish:has(> .library-finish-error:not(:empty)) {
+    overflow-y: auto;
+}
+body.is-mobile .modal.library-mobile-sheet.library-seen.library-sheet-compact:is(.library-note-beside-actions,:has(.library-qs-note > textarea.library-quick-note-input:focus))
+    > .modal-content.library-finish:has(> .library-finish-error:not(:empty)) > .library-one-page {
+    flex: none;
+    max-height: none;
+    overflow-x: visible;
+    overflow-y: visible;
+}

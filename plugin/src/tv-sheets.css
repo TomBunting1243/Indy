@@ -700,6 +700,12 @@ body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
   background: transparent;
 }
 body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
+  .modal-content.library-finish > .library-finish-group.is-review .library-tv-review textarea,
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui:is(.library-quick-sheet,.library-seen)
+  .library-qs-note > textarea.library-quick-note-input {
+  background-color: var(--fd-surface-sunk, var(--background-secondary));
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
   :is(.library-finish-group.is-review textarea, textarea.library-quick-note-input, .library-book-highlight .library-finish-group :is(textarea,input[type="text"])):focus {
   outline: 2px solid var(--personal-ring, var(--interactive-accent));
   outline-offset: -2px;
@@ -1819,4 +1825,66 @@ body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data
     & > button:nth-child(2) { background: transparent; box-shadow: none; color: var(--text-normal); }
     & > button.mod-cta { flex: 1 1 10em; }
   }
+}
+
+/* Plain Log session keeps both required fields above the landscape footer.
+   The compact keyboard and the optional Finish action use the stacked flow. */
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact) .library-finish-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact) .library-finish-art {
+    width: 48px;
+  }
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact)
+    .library-finish-group:not(.is-review) .setting-items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 160px;
+    align-items: start;
+    column-gap: var(--fv-space-4);
+    padding-inline: var(--fv-space-4);
+    & > .setting-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--size-4-2);
+      padding-inline: 0;
+      border-top: 0;
+    }
+    & :is(.setting-item-info, .setting-item-control) {
+      width: 100%;
+      margin: 0;
+      padding: 0;
+    }
+    & input[type="number"] { width: 100%; min-height: 44px; }
+  }
+}
+
+/* Keep the session warning with Save, using the shared finish-error ink. */
+.library-game-session-actions:has(> .library-finish-error:not(:empty)) {
+  display: flex;
+  flex-flow: row wrap;
+  row-gap: var(--size-4-2, 8px);
+  & > .library-finish-error {
+    order: -1;
+    flex: 0 0 100%;
+    min-inline-size: 0;
+    max-block-size: min(8lh, calc(var(--library-sheet-height, 100dvh) / 4));
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: start;
+    line-height: 1.4;
+  }
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) > .library-finish-error {
+  flex: 1 1 0px;
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) > button.mod-cta {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
 }

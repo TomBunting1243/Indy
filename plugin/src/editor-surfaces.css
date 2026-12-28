@@ -36,15 +36,39 @@
 
 .hover-popover.library-card-popover{width:320px;max-width:calc(100vw - 24px);min-width:0}.hover-popover.library-card-popover>.library-media-card{width:100%;max-width:100%}
 /* Keep Library's native suggestion container readable at a phone edge. */
-.is-mobile .suggestion-container:has(.library-editor-suggest-row),.is-mobile .suggestion-container:has(.library-editor-suggest-empty){left:10px!important;right:10px!important;width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important}
+.is-mobile .suggestion-container:has(.library-editor-suggest-row, .library-editor-suggest-empty) {
+  --library-inline-left: calc(env(safe-area-inset-left, 0px) + 10px);
+  --library-inline-right: calc(env(safe-area-inset-right, 0px) + 10px);
+  left: var(--library-inline-left) !important;
+  right: var(--library-inline-right) !important;
+  width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+  max-width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+}
+/* Above the caret Obsidian sets bottom and caps max-height inline. Keep
+   that anchor and the native scroller. Allow one row plus 12px list
+   padding, the 1px row margin and the two hairline borders. */
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row) {
+  min-height: 66px;
+}
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row.library-editor-suggest-lens, .library-editor-suggest-empty[role="status"]) {
+  min-height: 58px;
+}
+/* Leave the transient scrollbar clear of the selectable row edge. */
+.is-mobile .suggestion-container > .suggestion:has(> .library-editor-suggest-row ~ .library-editor-suggest-row) {
+  padding-inline-end: 16px;
+}
 
 .library-media-card.is-reading{grid-template-columns:minmax(0,1fr)}
 
 .library-editor-suggest-status.is-green{color:var(--color-green)}.library-editor-suggest-status.is-blue{color:var(--color-blue)}.library-editor-suggest-status.is-orange{color:var(--color-orange)}.library-editor-suggest-status.is-purple{color:var(--color-purple)}
 .theme-light .library-editor-suggest-status.is-green{color:color-mix(in srgb,var(--color-green) 72%,black)}.theme-light .library-editor-suggest-status.is-blue{color:color-mix(in srgb,var(--color-blue) 72%,black)}.theme-light .library-editor-suggest-status.is-orange{color:color-mix(in srgb,var(--color-orange) 72%,black)}.theme-light .library-editor-suggest-status.is-purple{color:color-mix(in srgb,var(--color-purple) 72%,black)}
 @media (forced-colors: none) {
-  body.is-mobile .suggestion-container .library-editor-suggest-row.is-selected .library-editor-suggest-status.is-green {
+  body.is-mobile .suggestion-container .library-editor-suggest-row.is-selected .library-editor-suggest-status.is-green,
+  body.is-mobile.theme-light .suggestion-container .library-editor-suggest-row .library-editor-suggest-status.is-green {
     color: color-mix(in srgb, var(--color-green) 50%, var(--color-base-100));
+  }
+  body.is-mobile.theme-dark .suggestion-container .library-editor-suggest-row .library-editor-suggest-status.is-blue {
+    color: color-mix(in srgb, var(--color-blue) 60%, var(--text-normal));
   }
 }
 .library-search-all{justify-content:center;min-height:44px;color:var(--text-accent);font-size:var(--folio-type-13);font-weight:var(--font-medium,500)}
@@ -115,7 +139,15 @@ body.is-mobile .modal.library-list-add.library-mobile-sheet {
   & .library-list-playlist.setting-item { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
   & .library-list-playlist .setting-item-control,
   & .library-list-playlist .setting-item-control :is(input,select) { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; }
-  & .library-playlist-destination { font-size: 13px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+  & .library-playlist-destination {
+    box-sizing: border-box;
+    padding-inline: var(--setting-items-padding-x, 16px);
+    padding-block-end: 8px;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   & .modal-content .library-list-body .library-list-input textarea.library-list-text { height: 100%; min-height: 0; resize: none; font-size: 16px; border-radius: 12px; }
   & .library-list-footer { gap: 8px; padding-top: 12px; }
   & .library-list-footer > button { min-height: 44px; min-width: 44px; height: auto; margin: 0; flex: none; }
@@ -151,6 +183,8 @@ body.is-mobile .modal.library-list-add.library-mobile-sheet.library-sheet-short 
     & .library-list-body > .library-sheet-group { margin-bottom: 8px; }
     & .library-sheet-group .setting-item:has(select) { padding-block: 4px; margin-block: 0; }
     & .library-list-playlist.setting-item:has(select) { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+    & .library-list-playlist.setting-item:has(input) { padding-block-end: 4px; margin-block-end: 0; }
+    & .library-playlist-destination { margin-block-start: 0; }
   }
 }
 @media(prefers-reduced-motion:reduce){.library-list-add .library-list-row,.library-list-cover img{transition:none}}

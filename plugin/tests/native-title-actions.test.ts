@@ -75,7 +75,7 @@ describe('native Movie stills', () => {
         document.querySelector<HTMLButtonElement>('[aria-label="Still 2"]')!.click();
         document.querySelector<HTMLButtonElement>('[aria-label="Still 1"]')!.click();
         expect(f.writes).toEqual([]);
-        button('Add stills')!.click();
+        button('Add 2 stills')!.click();
         await pending;
         expect(f.metadata.images).toHaveBeenCalledExactlyOnceWith(17);
         const after = await f.app.vault.adapter.read(moviePath);
@@ -96,9 +96,12 @@ describe('native Movie stills', () => {
         const tiles = [...document.querySelectorAll<HTMLButtonElement>('.library-shot-tile')];
         for (const tile of tiles) tile.querySelector('img')!.dispatchEvent(new Event('load'));
         tiles[1].click();
+        expect(button('Add 1 still')?.disabled).toBe(false);
         tiles[0].click();
+        expect(button('Add 2 stills')?.disabled).toBe(false);
         expect(tiles.map(tile => tile.textContent)).toEqual(['2', '1']);
         tiles[1].click();
+        expect(button('Add 1 still')?.disabled).toBe(false);
         expect(tiles.map(tile => tile.textContent)).toEqual(['1', '']);
         tiles[0].click();
         expect(button('Add stills')?.disabled).toBe(true);
@@ -132,7 +135,7 @@ describe('native Movie stills', () => {
         expect(document.activeElement).toBe(second);
         expect(scroll.scrollTop).toBe(100);
         expect([third.textContent, second.textContent]).toEqual(['1','2']);
-        expect(button('Add stills')!.disabled).toBe(false);
+        expect(button('Add 2 stills')?.disabled).toBe(false);
         button('Cancel')!.click();
         await pending;
         expect(f.writes).toEqual([]);

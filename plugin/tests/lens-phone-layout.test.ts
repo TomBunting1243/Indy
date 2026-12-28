@@ -27,6 +27,32 @@ it('bounds the mobile Lens result pane while leaving embedded search and inline 
     expect(child(picker, '> .jp-main').style.minHeight).toBe('76px');
 });
 
+it('keeps Lens filters and removal controls readable at every mobile height', () => {
+    const selector = 'body.is-mobile .fp-lens-picker > .jp.is-inline > .jp-search-filters';
+    const strip = child(sheet, selector);
+    expect(strip?.selectorText).toBe(selector);
+    const positive = child(strip, '&:is(.theme-light *) > .jp-token:not(.is-negated)');
+    expect(positive?.style.color).toBe('color-mix(in srgb, var(--text-accent) 52%, var(--text-normal))');
+    expect(positive.style.length).toBe(1);
+    expect(child(strip, '& > .jp-token.is-negated').style.color).toBe('color-mix(in srgb, var(--color-red) 46%, var(--text-normal))');
+    const remove = child(strip, '& > .jp-token > button').style;
+    expect(remove.opacity).toBe('1');
+    expect(remove.length).toBe(1);
+});
+
+it('keeps dark mobile Lens status colours independent of the pressed row background', () => {
+    const widgets = new CSSStyleSheet();
+    widgets.replaceSync(readFileSync('src/widgets.css', 'utf8'));
+    const scope = child(widgets, '.is-mobile .modal.library-mobile-sheet.library-lens-sheet');
+    const badge = child(scope, '& .jp-row .jp-badge.is-inline:is(');
+    for (const tone of ['green', 'orange', 'blue', 'purple']) {
+        expect(child(badge, '&.is-' + tone).style.getPropertyValue('--lens-tone')).toBe('var(--color-' + tone + ')');
+    }
+    expect(badge.cssText).toContain('color: color-mix(in srgb, var(--lens-tone) 48%, var(--text-normal))');
+    expect(child(badge, '&:is(.theme-dark *)').style.backgroundColor)
+        .toBe('color-mix(in srgb, var(--lens-tone) 20%, var(--background-primary))');
+});
+
 it('keeps committed Lens filters reachable in short sheets with a stacked fallback', () => {
     const scope = child(sheet, '.library-lens-sheet > .modal-content:has(');
     const picker = child(scope, '.jp.is-inline:not(:has(> .library-lens-naming))');
@@ -37,6 +63,9 @@ it('keeps committed Lens filters reachable in short sheets with a stacked fallba
     expect(strip.style.padding).toBe('4px');
     expect(child(strip, '.jp-token > span').style.textOverflow).toBe('ellipsis');
     expect(child(strip, '.jp-token > button').style.flex).toBe('0 0 44px');
+    expect(child(strip, '.jp-token > button').style.height).toBe('44px');
+    expect(child(strip, '.jp-token > button').style.opacity).toBe('');
+    expect(child(strip, '.jp-token.is-negated')).toBeUndefined();
 
     const wide = child(picker, '@container lens-picker (min-width: 700px) and (max-height: 440px)');
     const row = child(wide, '&:has(> .jp-search-filters:not(:empty))');

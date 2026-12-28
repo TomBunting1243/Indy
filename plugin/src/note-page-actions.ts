@@ -78,7 +78,7 @@ export function pageGroups(options: PageOptions): PageItem[][] {
         television(images,kind==='tv-show'?'update-series':'update-season',(kind==='tv-show'?'Update series…':'Update season…')+factAgeWords(kind,fm),'refresh-cw');
     if (['movie','game','book'].includes(kind) && actions.updateInfo && can('update-info'))
         images.push({id:'note-update-info',label:'Update info…'+factAgeWords(kind,fm),icon:'refresh-cw',run:()=>actions.updateInfo!(file)});
-    if (stills && kind !== 'game' && jump) images.push({id:'stills',label:stills,icon:'image',run:()=>jump(stills)});
+    if (stills && kind !== 'game' && jump) images.push({id:'stills',label:'Jump to '+stills.toLowerCase(),icon:'image',run:()=>jump(stills)});
     if (kind === 'tv-season') television(images,'season-abandoned','Mark season abandoned','circle-slash');
     return [runs,history,images];
 }
