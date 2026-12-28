@@ -1067,6 +1067,15 @@ function JackPicker(options = undefined) {
         const renderResults = ({ keepScroll = false } = {}) => {
             interrupt();
             const focused = container?.contains(doc.activeElement);
+            // A new credit group can push a focused card below the footer.
+            // Only follow a card the user had kept in view before the reorder.
+            const prior = keepScroll && snapshot?.rows.length && state.result.groups.length > 1
+                && state.active >= 0 && doc.activeElement === container && container.querySelector('[role="option"].is-active');
+            let follow = false;
+            if (prior && indexOf(prior) !== state.active) {
+                const card = prior.getBoundingClientRect(), viewport = results.getBoundingClientRect();
+                follow = card.top >= viewport.top && card.bottom <= viewport.bottom;
+            }
             const waiting = snapshot?.pending && !state.error && !state.rows.length;
             const host = smart && results.querySelector(waiting ? ":scope > .jp-credit.is-pending" : ":scope > .jp-credit:not(.is-pending)");
             const scrollTop = results.scrollTop;
@@ -1141,6 +1150,7 @@ function JackPicker(options = undefined) {
             while (state.active >= 0 && state.rendered < state.flat.length && !container.querySelector(`[data-index="${state.active}"]`)) appendChunk();
             highlight();
             if (focused) container.focus({ preventScroll: true });
+            if (follow) revealRecoveryFocus(root, container, live);
         };
 
         const itemEls = () => [...results.querySelectorAll("[data-index]")];

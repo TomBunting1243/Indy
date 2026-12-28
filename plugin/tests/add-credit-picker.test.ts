@@ -449,3 +449,27 @@ it.each(['settled', 'pending'])('restores %s automatic credits after Back releas
     expect(f.fetch).toHaveBeenCalledTimes(1);
     expect(f.titles).toHaveBeenCalledTimes(phase === 'pending' ? 2 : 1);
 });
+
+it.each(['visible', 'scrolled away', 'moved focus', 'moved scroll'] as const)('follows a regrouped keyboard option only while owned and visible (%s)', async mode => {
+    const f = setup('movie', false, true);
+    const old = {id: 1, title: f.choice.name, release_date: '1997-04-01'};
+    const recent = {id: 2, title: 'North', release_date: '2024-05-01'};
+    f.fetch.mockResolvedValueOnce([old]);
+    f.titles.mockResolvedValueOnce([recent]);
+    const input = f.type(f.choice.name);
+    await vi.advanceTimersByTimeAsync(100);
+    input.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+    const results = f.button('.jp-results');
+    const card = f.button('.jp-results [role=option].is-active');
+    Object.defineProperties(results, {clientHeight: {value: 200}, scrollHeight: {value: 600}});
+    results.getBoundingClientRect = () => new DOMRect(0, 0, 300, 200);
+    results.scrollTop = mode === 'scrolled away' ? 100 : 0;
+    card.getBoundingClientRect = () => new DOMRect(0, (card.dataset.index === '0' ? 20 : 268) - results.scrollTop, 100, 80);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(card.dataset.index).toBe('1');
+    if (mode === 'moved focus') input.focus();
+    if (mode === 'moved scroll') results.scrollTop = 22;
+    await vi.advanceTimersByTimeAsync(30);
+    expect(results.scrollTop).toBe({'visible': 148, 'scrolled away': 100, 'moved focus': 0, 'moved scroll': 22}[mode]);
+    if (mode === 'moved focus') expect(document.activeElement).toBe(input);
+});
