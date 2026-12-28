@@ -171,7 +171,7 @@ it('uses real matching book authors, preserves unrelated constraints and avoids 
         {key: 'category', values: ['History']}, {key: 'author', values: [f.choice.name]}
     ]});
     expect(f.button('.jp-credit-author')).toBeNull();
-    expect(input.placeholder).toBe('Search');
+    expect(input.placeholder).toBe('');
     expect(document.getElementById(input.getAttribute('aria-labelledby')!)?.textContent).toBe('Title, author or ISBN');
     expect(f.lookup).not.toHaveBeenCalled();
 });

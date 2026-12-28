@@ -1693,7 +1693,7 @@ function JackPicker(options = undefined) {
             if (credits) {
                 inputName.textContent = credit ? "Filter titles" : credits.kind === "book"
                     ? "Title, author or ISBN" : credits.kind === "game" ? "Title or developer" : "Title or person";
-                input.placeholder = config.compact && state.lens.tokens.length ? "Search" : inputName.textContent;
+                input.placeholder = config.compact && state.lens.tokens.length ? "" : inputName.textContent;
             } else input.placeholder = detail && config.compact && state.lens.tokens.length ? "Search" : sourceHint;
         };
 
