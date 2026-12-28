@@ -1,0 +1,51 @@
+@media (prefers-reduced-motion: no-preference) {
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle {
+        animation: ls-guide-signal 2.6s ease-out;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle:nth-child(2) { animation-delay: 90ms; }
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle:nth-child(3) { animation-delay: 180ms; }
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle:nth-child(4) { animation-delay: 270ms; }
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle:nth-child(5) { animation-delay: 360ms; }
+    .ls-guide__banner > .ls-guide__art .ls-guide__signal > circle:nth-child(6) { animation-delay: 450ms; }
+    .ls-guide__banner > .ls-guide__art .ls-guide__shower {
+        animation: ls-guide-shower 3.5s linear;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-guide__smoke {
+        transform-box: fill-box;
+        transform-origin: center bottom;
+        animation: ls-guide-smoke 3.8s ease-in-out;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-guide__swifts {
+        animation: ls-guide-glide 3.6s ease-out;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-guide__frond {
+        transform-origin: 0 0;
+        animation: ls-guide-rustle 3.4s ease-in-out;
+    }
+
+    @keyframes ls-guide-signal {
+        0%, 100% { opacity: 0; }
+        17% { opacity: 0.66; }
+    }
+    @keyframes ls-guide-shower {
+        0% { opacity: 0; transform: translate(39px, -91px); }
+        22% { opacity: 0.34; }
+        68% { opacity: 0.27; }
+        100% { opacity: 0; transform: translate(-39px, 91px); }
+    }
+    @keyframes ls-guide-smoke {
+        0% { transform: scaleY(0.62) skewX(8deg); opacity: 0.4; }
+        64% { transform: scaleY(1.08) skewX(-5deg); opacity: 0.76; }
+        100% { transform: none; opacity: 0.9; }
+    }
+    @keyframes ls-guide-glide {
+        0% { transform: translate(-53px, 14px); }
+        58% { transform: translate(-16px, -4px); }
+        100% { transform: none; }
+    }
+    @keyframes ls-guide-rustle {
+        0%, 100% { transform: none; }
+        36% { transform: rotate(2deg); }
+        73% { transform: rotate(-0.8deg); }
+    }
+}

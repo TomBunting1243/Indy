@@ -82,6 +82,15 @@ function buildNotices({root = path.resolve(__dirname, '../..'), nodeModules = pa
         const license = licenseText(nodeModules, locked, component);
         return `${component.name} ${component.version}\n${component.detail}\n\n${license}`;
     });
+    sections.push([
+        'Practice data for The Twilight Zone',
+        'Library selected and reformatted series and first-season episode data from TVmaze.',
+        'https://www.tvmaze.com/shows/787/the-twilight-zone/episodes',
+        'https://www.tvmaze.com/api#licensing',
+        'Library shares this data under CC BY-SA 4.0.',
+        'https://creativecommons.org/licenses/by-sa/4.0/',
+        '',
+    ].join('\n'));
     verifyArtwork(root, nodeModules);
     const library = checkedBytes(path.join(root, 'plugin/LICENSE'),
         '3f5954af052ee812ef7edcd86a5bf0870daa554d969b680b36944c867b82006b', 'Library LICENSE');

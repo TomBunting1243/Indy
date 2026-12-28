@@ -1,0 +1,33 @@
+.ls-workflow .library-quick-note-modal .library-modal-context {
+    margin-inline-start: 8px;
+    color: var(--text-muted);
+    font-size: var(--folio-type-15);
+    font-weight: var(--font-medium, 500);
+    overflow-wrap: anywhere;
+}
+
+.ls-workflow[data-view=quick-note] .library-quick-note-modal > textarea.library-quick-note-input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 96px;
+    border-radius: var(--fd-radius-m, 8px);
+    font: 16px/1.5 var(--font-interface);
+    resize: vertical;
+}
+
+.ls-workflow[data-view=quick-note] .library-quick-note-modal > .library-finish-actions {
+    margin-block-start: var(--fd-space-3, 12px);
+    padding-block-start: 0;
+    background: var(--fd-surface);
+}
+
+.is-phone .ls-workflow[data-view=quick-note] .library-quick-note-modal > textarea.library-quick-note-input {
+    resize: none;
+}
+
+@container guide (max-width: 639px) {
+    .ls-workflow[data-view=quick-note] .library-quick-note-modal > textarea.library-quick-note-input {
+        resize: none;
+    }
+}

@@ -2,14 +2,54 @@
 
 Choose where Library looks for titles and saves new ones in the current vault. Run **Library: Set up collections** from Obsidian’s command palette. To go straight to the folder list, open **Settings → Library → Collections** and select **Choose folders…** beside **Media folders**.
 
+## How Library works
+
+Each title you add gets a note, whether you choose a catalog match or enter it by hand. A collection is a folder of related notes, like Movies.
+
+**Public Beta 1** starts at [folder setup](#set-up-your-library).
+
+The **unreleased source build** opens **Add movie** for offline practice on first enable. Practice never contacts a catalog or writes to your vault. The titles and catalog details are real. The sample covers, stills and screenshots are original illustrations.
+
+![Add movie with two matches for Vertigo](../images/welcome-status.png)
+
+### Add a movie
+
+1. Compare the two *Vertigo* results. Choose [Alfred Hitchcock’s 1958 film](https://silver.afi.com/movies/detail/0100005397/) or [Jeon Kye-soo’s 2019 film](https://koreanfilm.or.kr/eng/films/index/filmsView.jsp?movieCd=20183407).
+2. Leave **Queue** selected and choose **Add to queue**.
+3. Choose **Open** to read the note. **Undo** removes the practice copy.
+
+**Queue** is a status. It means you plan to watch the film next. [Select **Queue**](../images/welcome-note-status.png) on the note and choose **Backlog** to save it for later. Pick **Log watch…** to record a viewing.
+
+Use **Quick note** to remember who recommended it. You can change the text later from the same button.
+
+### Find a saved note
+
+**Search** finds titles already in the practice library. Neither movie appears until you add it. Three notes are ready to try.
+
+- [*The Twilight Zone*](https://www.paramountplus.com/shows/the-twilight-zone-classic/episodes/1/) (1959) — Choose **Mark S1 E8 watched** for “Time Enough at Last.” Check the date and select **Mark watched**. You’ve watched 8 of 36 episodes. “Perchance to Dream” is next.
+- [*The Hobbit*](https://www.penguinrandomhouse.com/books/179206/the-hobbit-by-jrr-tolkien/) (1937) — Choose **Update progress…**, change page 84 to **126** and select **Save**. You’re 39% through the 320-page Del Rey edition (1986), with 194 pages left.
+- [*A Short Hike*](https://www.ashorthike.com/press/) (2019) — Select **Backlog** on the note to change its status. To [add a screenshot](../images/welcome-artwork.png), open **… → Choose screenshots…**, select an image and choose **Use 1 screenshot**.
+
+With the standard Games folder, Library saves your real screenshots in `Library/Video Games/Screenshots/`. Posters stay online unless you download them to `Library/Video Games/Artwork/`.
+
+### Return to setup
+
+Choose **Skip to setup** before practicing or **Set up collections** after your first save. On a phone, tap **Set up**. Close practice with **×** to leave without setting up folders.
+
+From setup, **How Library works** resumes practice. **Back to setup** returns to your unsaved folder choices. Practice notes stay in the window. To save a real movie, set up Movies, then run [**Library: Add movie**](../import/add.md).
+
+Choose **Reset** to start over. On a phone, open **Handbook** to find it. Later, run **Library: Open handbook** and select **Try adding Vertigo** in the first guide.
+
 ## Set up your library
 
 The first time you enable Library in a new vault, review the proposed locations. **Not now**, Escape or × before saving leaves every collection unassigned, even after restart. A folder named `Library/Movies` can already contain films without becoming your Movies collection. To return later, run **Library: Set up collections**.
 
 When Library can create all four folders and you haven’t saved a folder choice, setup lists the four [standard paths](#create-a-standard-folder). All four start checked. Use **Deselect all** or **Select all** and adjust individual collections. Choose at least one.
 
-- Check **Markdown only for new media notes** to save new titles without Library or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
-- Leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Save your folder choices to apply the setting. You can change it later in [Settings → Library → Metadata services](../reference/settings.md#metadata-services).
+In the source build, **Choose your collections** shows the standard paths. Check a collection to see its example folder and note. Toggle **Download posters for new titles** to see where a supported image would go.
+
+- Check **Markdown only for new media notes** (**Markdown only** in the source build) to save new titles without Library or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
+- In the source build, leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Google Books covers stay online. Save your folder choices to apply the setting. You can change it later in [Settings → Library → Metadata services](../reference/settings.md#metadata-services).
 - Select **Set up 4 collections** or the count shown to create the selected folders and save your choices. Library creates the parent `Library` folder if needed. If setup stops partway through, check which folders exist and review your saved choices before continuing.
 - Choose **Use existing or custom folders…** to [pick folders individually](#choose-a-folder).
 
@@ -33,7 +73,7 @@ If setup opened because **Add** couldn’t find a folder, choose or reconnect th
 2. In **Search vault folders**, type part of the path. Every word must match somewhere in the path, in any order and with any capitalization. For example, `films media` finds `Media/Films`.
 3. Click a folder or use the up and down arrows and press Enter. The path appears on the collection card. **Cancel** or Escape in the picker returns without choosing.
 4. Check every card, including any marked **Existing folder**. Select **Clear** to leave a collection unassigned. This removes the path from the draft and keeps all files.
-5. Optionally select **Preview collection**, then **Save folders**. Books-only setup offers an optional [Google Books key](#metadata-services). Saving from Settings closes the folder dialog.
+5. Optionally select **Preview collection**, then **Save folders**. In the source build, expand **Link catalog keys** for an optional [Google Books key](#metadata-services) or select **Continue** to use Open Library without a key. Saving from Settings closes the folder dialog.
 
 ### Create a standard folder
 
@@ -86,21 +126,31 @@ With at least one path selected, **Preview collection** checks the draft against
 
 ## Metadata services
 
-![Guided setup with TMDB and IGDB rows and How to get API keys](../images/setup-metadata.png)
+In Public Beta 1, use **Metadata services** to link catalog keys. Books can search Open Library without a key.
 
-Movies and TV share one TMDB key. If you select both collections, link it once. Games use IGDB. [Daily TV checks](services.md#movies-and-tv) are off by default. Books use Open Library without a key. To search Google Books first, link your own key here.
+In the source build, **Catalog search** follows folder setup. In **Example note**, switch between **Manual** and **Catalog** to compare what you enter yourself with details a lookup can supply. Switching previews leaves your settings unchanged.
 
-Select **How to get API keys** for the built-in guide. Select **Link…** to choose an existing Obsidian secret or **Add secret**. Links take effect immediately. Select **Continue** with or without keys. For the full list, open **Metadata services** directly from setup or [connect services later](services.md) in **Settings → Library → Metadata services**.
+Choose **Continue** without keys to use **Add without lookup** (**Manual** on smaller screens). Books can also search Open Library without a key.
+
+![Catalog search after saving folders, with optional catalog keys](../images/setup-metadata.png)
+
+In the source build, expand **Link catalog keys** to see services for your selected collections. Opening **Metadata services** directly from setup shows all services immediately. Choose **Done** there to close it.
+
+Movies and TV share one TMDB key. Games use IGDB. To search Google Books first, link your own key. [Daily TV checks](services.md#movies-and-tv) are off by default.
+
+Select **How to get API keys** for the built-in guide. Select **Link…** to choose an existing Obsidian secret or **Add secret**. Links take effect immediately. You can also [connect services later](services.md) in **Settings → Library → Metadata services**.
 
 ## Home and collection pages
 
 ![Home and four assigned collection pages selected for creation](../images/setup-pages.png)
 
-For interactive notes, guided setup preselects available pages for Home and your assigned collections. **Skip pages** takes you to the result without creating pages. Markdown-only setup skips this step. You can open **Home and collection pages** directly from setup to see all five paths. Choose **Set up** for a collection without a folder.
+For interactive notes, guided setup preselects available pages for Home and your assigned collections. **Skip pages** takes you to the result without creating pages. Markdown-only setup skips this step. In the source build, change the checked pages to update **Example page**. Select Home alone to see its collection links, or check a collection to see where a sample title would appear.
+
+Open **Home and collection pages** directly from setup to see all five paths without the guided illustration. Choose **Set up** for a collection without a folder.
 
 1. Review the paths. **Open** displays a recognized page. If another note occupies the destination, Library leaves it untouched. Check the path before trying again. With custom folders, **Titles** and **Page** show separate locations. Creating a page leaves titles in place.
 2. Adjust the checks or choose **Select all**. Select **Create 1 page** or the displayed count once. Library creates missing parent folders as needed.
-3. Review the result. Use **Choose more pages** for pages you left unchecked. **Library: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
+3. Review the result. Use **Choose more pages** for pages you left unchecked. In the source build, this says **Choose pages** if none exist. **Library: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
 
 ![Your library is ready with collection and page counts, Open actions and Add a title](../images/setup-ready.png)
 

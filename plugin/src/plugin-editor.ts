@@ -192,6 +192,8 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
     }});
     plugin.addCommand({id: 'set-up-library', name: 'Set up collections', icon: 'library',
         callback: () => {if (current()) plugin.openLibrarySetup();}});
+    plugin.addCommand({id: 'open-handbook', name: 'Open handbook', icon: 'book-open',
+        callback: () => {if (current()) plugin.openLibraryHandbook();}});
     plugin.addCommand({
         id: 'checkup',
         name: 'Checkup',

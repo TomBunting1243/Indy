@@ -1,7 +1,8 @@
-import {Notice, type App} from 'obsidian';
+import {Notice, Scope, type App} from 'obsidian';
 import {visibleSettings} from './first-enable';
-import {posterDescription} from './poster-storage-help';
 import {mountCollections, posterChoice} from './setup-collections';
+import {mountSetupGuide} from './setup-guide';
+import type {GuideVisit} from './setup-guide-model';
 import {setupPreference, type SetupPreferenceHost, type SetupChoices} from './setup-preference';
 import {createStandardFolders, previewStandardFolders, type StandardFolderPreview} from './setup-standard-folders';
 import {resolveMediaFolders} from './media-folders';
@@ -19,7 +20,7 @@ import type {Medium} from './media-lens-schemas';
 let sequence = 0;
 type Paths = Partial<Record<Medium, string>>;
 type Host = Pick<LibraryPlugin, 'app' | 'readMediaFolders' | 'saveMediaFolders'>
-    & Partial<Pick<LibraryPlugin, 'folioAppearance' | 'readMediaFolderRevision' | 'mediaCommands'> & SetupPreferenceHost>;
+    & Partial<Pick<LibraryPlugin, 'folioAppearance' | 'motionPreference' | 'readMediaFolderRevision' | 'mediaCommands'> & SetupPreferenceHost>;
 
 function settingsExit(app: App, doc: Document) {
     const origin = visibleSettings(app);
@@ -33,7 +34,7 @@ function settingsExit(app: App, doc: Document) {
 
 /** One owner survives the handoff to the native Obsidian secret picker. */
 export function mountLibrarySetup(host: HTMLElement, plugin: Host,
-    alive: () => boolean, released: () => void, missing?: Medium, firstEnable = false): () => void {
+    alive: () => boolean, released: () => void, missing?: Medium, firstEnable = false, handbook = false): () => void {
     const doc = host.ownerDocument, focus = doc.activeElement;
     const exitSettings = settingsExit(plugin.app, doc);
     const id = 'library-setup-' + ++sequence;
@@ -42,8 +43,10 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
     const dialog = host.createEl('dialog', {cls: 'library-setup library-kit library-ui fd', attr: {'aria-labelledby': id, 'aria-describedby': id + '-intro'}});
     const unbind = plugin.folioAppearance?.bind(dialog);
     const head = dialog.createDiv('library-setup-head');
-    const title = head.createEl('h2', {text: 'Set up your library', attr: {id, tabindex: -1}});
-    const close = button(head, {kind: 'quiet', icon: 'x', label: '', signal, onClick: dispose});
+    const setupTitle = 'Set up your library', collectionsTitle = 'Choose your collections';
+    const title = head.createEl('h2', {text: setupTitle, attr: {id, tabindex: -1}});
+    let exit = dispose;
+    const close = button(head, {kind: 'quiet', icon: 'x', label: '', signal, onClick: () => exit()});
     close.setAttr('aria-label', 'Close');
     const surface = dialog.createDiv('library-setup-surface');
     const management = surface.createDiv('library-setup-management');
@@ -53,17 +56,23 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         ? 'Choose or reconnect your ' + target.label + ' folder, then run Add again.'
         : 'Choose where to keep your notes. You can start with one collection.'});
 
+    if (!missing) addReplay(lead);
     const notice = choices.createDiv({attr: {role: 'status', tabindex: -1}});
     const preference = setupPreference(plugin);
+    // Example state belongs to this dialog only and stays separate from setup drafts.
+    const visit: GuideVisit = {};
+    const presentation: {visit: GuideVisit; refresh?: () => void} = {visit};
     let collections: HTMLElement | undefined;
+    let collectionsReplay: HTMLButtonElement | undefined;
     let draft: (() => Partial<SetupChoices>) | undefined;
     let saving = false;
     const changed = new Map<string, SetupPage>();
     let folders: (() => void) | undefined, pages: AbortController | undefined;
+    let guide: AbortController | undefined;
     let metadata: {dispose?: () => void} | undefined;
     const owned = () => !signal.aborted && alive() && dialog.isConnected;
     const current = () => owned() && dialog.open && !metadata;
-    const available = () => current() && !folders && !pages && !saving;
+    const available = () => current() && !guide && !folders && !pages && !saving;
     const pick = (intent: 'start' | 'existing', trigger: HTMLElement) => {
         if (!available()) return;
         trigger.focus();
@@ -91,7 +100,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
     const managementDraft = () => {
         if (!poster) return;
         poster.empty();
-        return posterChoice(poster, preference?.values.downloadNewPosters, posterDescription + ' Save your folder choices to apply this setting.');
+        return posterChoice(poster, preference?.values.downloadNewPosters, ' Save your folder choices to apply this setting.');
     };
     draft = managementDraft();
     const welcome = firstEnable ? management.createDiv('library-setup-foot') : undefined;
@@ -101,12 +110,102 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         button(welcome, {label: 'Not now', kind: 'quiet', signal, onClick: dispose});
     }
 
+    function addReplay(intro: HTMLElement) {
+        const replay = button(intro.parentElement!, {label: 'How Library works', kind: 'link', signal,
+            onClick: () => showGuide(replay)});
+        replay.addClass('library-guide-replay');
+        intro.after(replay);
+    }
+
+    function showGuide(trigger?: HTMLElement) {
+        if (!available()) return;
+        const controller = new Controller();
+        guide = controller;
+        // Keep the original controls and their unsaved values for the return trip.
+        const previous = collections ?? management;
+        previous.remove();
+        collectionsReplay?.remove();
+        dialog.removeAttribute('aria-describedby');
+        dialog.classList.remove('is-guided-setup');
+        dialog.addClass('library-showing-guide');
+        title.setText('Practice');
+        close.setAttr('aria-label', 'Close practice');
+        const panel = surface.createDiv('library-setup-panel library-guide');
+        const tools = head.createDiv('library-guide-tools');
+        close.before(tools);
+        const direct = handbook && !trigger;
+        const returnToSetup = () => {
+            if (!current() || guide !== controller || (trigger && close.hidden)) return;
+            controller.abort();
+            guide = undefined;
+            exit = dispose;
+            close.hidden = false;
+            close.setAttr('aria-label', 'Close');
+            tools.remove();
+            panel.replaceWith(previous);
+            dialog.classList.remove('library-showing-guide');
+            title.setText(collections ? collectionsTitle : setupTitle);
+            if (collections) {
+                dialog.addClass('is-guided-setup');
+                if (collectionsReplay) close.before(collectionsReplay);
+                presentation.refresh?.();
+            } else dialog.setAttr('aria-describedby', id + '-intro');
+            if (trigger) (trigger.isConnected ? trigger : title).focus();
+            else {
+                title.focus();
+                checkFolders();
+            }
+        };
+        // Closing a replay returns to the retained setup draft, just like Back to setup.
+        if (trigger) exit = returnToSetup;
+        mountSetupGuide(panel.createDiv('library-guide-content'), controller.signal, tools, direct, title, visit,
+            {replay: !!trigger, replayClose: trigger ? close : undefined, returnToSetup});
+        protectGuideEscape(controller.signal);
+        if (direct) {
+            const foot = panel.createDiv('library-setup-foot');
+            button(foot, {kind: 'quiet', label: 'Done', signal: controller.signal,
+                onClick: dispose}).addClass('library-setup-back');
+        }
+    }
+
+    // In a Settings popout the host keymap can run before native dialog cancellation.
+    function protectGuideEscape(signal: AbortSignal) {
+        const view = doc.defaultView;
+        if (!view) return;
+        const escape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing ||
+                event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (signal.aborted || !current()) return;
+            const focused = doc.activeElement;
+            if (!focused || event.target !== focused || focused.closest('dialog, [role="dialog"], [popover]') !== dialog) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            // Native cancel gives menus and picker overlays first refusal before navigating back.
+            if (!event.repeat) dialog.dispatchEvent(new view.Event('cancel', {cancelable: true}));
+            return false;
+        };
+        view.addEventListener('keydown', escape, {capture: true, signal});
+        const {keymap} = plugin.app;
+        if (keymap && typeof Scope === 'function') {
+            const scope = new Scope();
+            scope.register([], 'Escape', escape);
+            keymap.pushScope(scope);
+            signal.addEventListener('abort', () => keymap.popScope(scope), {once: true});
+        }
+    }
+
     function lock(busy: boolean) {
         saving = close.disabled = surface.inert = busy;
+        if (collectionsReplay) collectionsReplay.disabled = busy;
         surface.setAttr('aria-busy', String(busy));
     }
 
     function manage(message = '') {
+        title.setText(setupTitle);
+        dialog.classList.remove('is-guided-setup');
+        delete presentation.refresh;
+        collectionsReplay?.remove();
+        collectionsReplay = undefined;
         collections?.remove();
         collections = undefined;
         draft = managementDraft();
@@ -163,10 +262,12 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
                 if (metadata !== owner || signal.aborted) return;
                 metadata = undefined;
                 if (action === 'close' || !owned()) {dispose(); return;}
-                dialog.showModal();
-                if (action === 'pages') showPages(trigger, assigned);
-                else trigger.focus();
-            }, assigned ? Object.keys(assigned) as Medium[] : undefined);
+                try {
+                    dialog.showModal();
+                    if (action === 'pages') showPages(trigger, assigned);
+                    else trigger.focus();
+                } catch (error) {dispose(); throw error;}
+            }, assigned ? Object.keys(assigned) as Medium[] : undefined, assigned ? visit.selected : undefined);
         } catch (error) {
             dispose();
             throw error;
@@ -204,6 +305,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         if (!available()) return;
         choices.hidden = true;
         if (welcome) welcome.hidden = true;
+        dialog.classList.toggle('is-guided-setup', !!assigned);
         title.setText(pageTitle);
         dialog.removeAttribute('aria-describedby');
         pages = new Controller();
@@ -212,7 +314,8 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
             pages?.abort();
             pages = undefined;
             panel.remove();
-            title.setText('Set up your library');
+            dialog.classList.remove('is-guided-setup');
+            title.setText(setupTitle);
             choices.hidden = false;
             if (welcome) welcome.hidden = false;
             dialog.setAttr('aria-describedby', id + '-intro');
@@ -222,13 +325,16 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         mountSetupPages(panel, plugin.app, pages.signal, current, alive, !!assigned, close, back, dispose, changed,
             assigned || plugin.readMediaFolderRevision ? {
                 paths: assigned ?? currentPaths(), guided: !!assigned, title, add, beforeOpen: exitSettings,
+                ...(assigned ? {visit} : {}),
                 skipPages: plugin.settings?.markdownOnlyNewNotes ?? preference?.values.markdownOnlyNewNotes,
                 setupMore: () => {back(); pick('start', start);},
             } : undefined);
     }
     function dispose() {
         if (signal.aborted) return;
+        delete presentation.refresh;
         lifetime.abort();
+        guide?.abort();
         unbind?.();
         folders?.();
         metadata?.dispose?.();
@@ -239,20 +345,30 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         if (alive() && focus?.instanceOf(HTMLElement) && focus.isConnected) focus.focus();
     }
     dialog.addEventListener('cancel', event => {
+        if (event.target !== dialog || event.defaultPrevented) return;
         event.preventDefault();
-        if (!close.disabled) dispose();
+        if (!close.disabled) exit();
     }, {signal});
     // A queued close event from the handoff can arrive after setup has reopened.
     dialog.addEventListener('close', () => {if (!metadata && !dialog.open) dispose();}, {signal});
     doc.defaultView?.addEventListener('pagehide', dispose, {signal});
     try {
+        // Settings popouts can lack a workspace leaf. Keep the binding across the metadata handoff.
+        const releaseMotion = plugin.motionPreference?.bindSettings(doc);
+        if (releaseMotion) signal.addEventListener('abort', () => releaseMotion(), {once: true});
         dialog.showModal();
-        title.focus();
+        if ((firstEnable || handbook) && !missing) showGuide();
+        else {
+            title.focus();
+            checkFolders();
+        }
     } catch (error) {dispose(); throw error;}
-    const {vault} = plugin.app;
-    if (!target && typeof vault.adapter?.exists === 'function') {
-        try {if (vault.getRoot().path !== '/') return dispose;}
-        catch {return dispose;}
+
+    function checkFolders() {
+        const {vault} = plugin.app;
+        if (missing || typeof vault.adapter?.exists !== 'function') return;
+        try {if (vault.getRoot().path !== '/') return;}
+        catch {return;}
         management.remove();
         dialog.removeAttribute('aria-describedby');
         const loading = surface.createDiv({text: 'Checking folders…', attr: {role: 'status'}});
@@ -260,10 +376,18 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
             if (!current()) return;
             loading.remove();
             if (!preview) {manage(); return;}
+            dialog.addClass('is-guided-setup');
+            title.setText(collectionsTitle);
             welcome?.remove();
+            const replay = button(head, {label: 'How Library works', icon: 'book-open', kind: 'quiet', signal,
+                onClick: () => showGuide(replay)});
+            replay.addClass('library-collections-replay');
+            replay.setAttr('aria-label', 'How Library works');
+            close.before(replay);
+            collectionsReplay = replay;
             collections = surface.createDiv('library-setup-panel');
             draft = mountCollections(collections, preview, signal, preference?.values, trigger => pick('existing', trigger),
-                selected => void standard(preview, selected), dispose);
+                selected => void standard(preview, selected), dispose, undefined, presentation);
         });
     }
     return dispose;

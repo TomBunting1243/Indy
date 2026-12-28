@@ -1,0 +1,73 @@
+/* The production sheet lives inside the practice dialog instead of a second modal. */
+.ls-workflow .ls-workflow__body > .ls-add.modal.jp-modal.jp-sheet.library-add-sheet {
+    position: relative;
+    inset: auto;
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+    background: var(--modal-background, var(--background-primary));
+}
+.ls-workflow .ls-add.modal.jp-sheet > .modal-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+}
+.ls-workflow .ls-add .jp[hidden] { display: none; }
+.ls-workflow .ls-add .jp-cover img.ls-guide-cover-image { opacity: 1; }
+.ls-workflow .ls-add .jp-cover > svg.ls-guide__art { width: 100%; height: 100%; }
+.ls-workflow .ls-add .jp-step > .jp-step-body { overflow-y: auto; min-height: 0; }
+.ls-workflow .ls-add[data-folio-appearance="obsidian"] .jp-step-body > .jp-form-section:first-child:has(> .jp-field > input[aria-label="Title"]) + .jp-form-section {
+    border-top: 1px solid var(--la-rule);
+}
+.ls-workflow .ls-add__note { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.ls-workflow .ls-add__note textarea { width: 100%; min-height: 64px; resize: vertical; }
+.ls-workflow .ls-add__receipt {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: var(--size-4-3);
+    padding: var(--size-4-1) var(--size-4-4);
+    border-top: 1px solid var(--background-modifier-border);
+    color: var(--text-normal);
+    font-size: var(--font-ui-small);
+}
+.ls-workflow .ls-add__receipt > span { flex: 1; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
+.ls-workflow .ls-add__receipt .fd-btn { flex: none; }
+
+/* The outer dialog already clears the status bar and home indicator, and owns Close. */
+.ls-workflow .ls-add.modal.jp-sheet {
+    --jp-safe-top: 0px;
+}
+.ls-workflow .ls-add.modal.jp-modal.jp-sheet.library-add-sheet .jp.is-compact > .jp-head {
+    padding-block-start: 12px;
+    padding-inline-end: 16px;
+}
+.ls-workflow .ls-add.modal.jp-modal.jp-sheet.library-add-sheet .jp.is-compact > .jp-foot {
+    padding-block-end: 8px;
+}
+.ls-workflow .ls-add.modal.jp-sheet .jp.is-compact .jp-peek-card { padding-bottom: 14px; }
+
+/* The wide picker puts its header, results and footer in explicit grid rows.
+   The narrow picker uses flex order and needs no separate placement. */
+.ls-workflow .ls-add__receipt { grid-area: 5 / 1 / 6 / -1; }
+.ls-workflow .ls-add.modal.jp-modal.jp-sheet.library-add-sheet .jp[data-media-kind].has-preview > .ls-add__receipt + .jp-foot {
+    grid-row: 6;
+}
+
+@media (forced-colors: none) {
+    .ls-workflow .ls-add.modal.jp-sheet[data-folio-appearance] .jp .jp-field:focus-within > input.jp-input:focus {
+        outline: none;
+    }
+}

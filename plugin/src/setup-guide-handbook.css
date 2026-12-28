@@ -1,0 +1,126 @@
+.ls-handbook {
+    container-type: inline-size;
+    padding: var(--guide-inset, var(--fd-space-4));
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ls-handbook__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-3);
+    align-items: start;
+}
+.ls-handbook__topics { display: none; }
+.ls-handbook__picker { position: relative; }
+.ls-handbook__picker .ls-handbook__chevrons {
+    position: absolute;
+    inset-inline-end: var(--fd-space-3);
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--fd-text);
+}
+.ls-handbook select.ls-handbook__select {
+    appearance: none;
+    background-image: none;
+    padding-inline-end: 44px;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 16px;
+}
+.ls-handbook .ls-handbook__article {
+    min-width: 0;
+    font-size: var(--fd-type-15);
+    line-height: 1.45;
+    color: var(--fd-text);
+}
+.ls-handbook__panorama {
+    width: 100%;
+    height: 84px;
+    overflow: hidden;
+    border-radius: var(--fd-radius-l);
+}
+.ls-handbook__panorama .ls-guide__art {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.ls-handbook__article h3 {
+    margin: var(--fd-space-4) 0 var(--fd-space-3);
+    font-size: var(--fd-type-20);
+    color: var(--fd-text);
+}
+.ls-handbook__article .ls-handbook__copy {
+    margin: 0;
+    padding-inline-start: var(--fd-space-5);
+    max-width: 65ch;
+    list-style: decimal;
+}
+.ls-handbook__copy li {
+    padding-inline-start: var(--fd-space-1);
+    margin: 0 0 var(--fd-space-2);
+}
+.ls-handbook__copy li::marker {
+    color: var(--setup-muted);
+    font-weight: var(--fd-weight-strong);
+}
+.library-setup .ls-handbook button.fd-btn {
+    display: flex;
+    justify-content: flex-start;
+    min-height: 44px;
+    white-space: normal;
+    text-align: start;
+    font-size: var(--fd-type-15);
+    line-height: 1.35;
+}
+.library-setup .ls-handbook button.ls-handbook__try {
+    color: var(--guide-link, var(--setup-ring));
+    font-weight: var(--fd-weight-strong);
+}
+.ls-handbook__details {
+    border-top: var(--fd-hairline);
+    margin-top: var(--fd-space-2);
+}
+.ls-handbook__details summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding-block: var(--fd-space-3);
+    color: var(--setup-muted);
+}
+.ls-handbook__details p {
+    max-width: 65ch;
+    margin: 0 0 var(--fd-space-3);
+}
+.ls-handbook__topics .fd-btn[aria-pressed="true"] {
+    color: var(--fd-text);
+    background: var(--background-modifier-hover);
+    font-weight: var(--fd-weight-strong);
+}
+@container (min-width: 560px) {
+    .ls-handbook__layout {
+        grid-template-columns: minmax(196px, 30%) minmax(0, 1fr);
+        gap: var(--fd-space-5);
+    }
+    .ls-handbook__topics {
+        display: grid;
+        align-content: start;
+        align-self: stretch;
+        gap: var(--fd-space-1);
+        background: var(--guide-shelf, var(--fd-surface-sunk));
+        border-radius: var(--fd-radius-l);
+        padding: var(--fd-space-2);
+    }
+    .ls-handbook__panorama { height: clamp(144px, 22cqi, 252px); }
+    .ls-handbook__picker { display: none; }
+}
+@container (min-width: 900px) {
+    .ls-handbook__topics {
+        gap: var(--fd-space-2);
+        padding: var(--fd-space-3);
+    }
+    .ls-handbook__article h3 {
+        margin-block: var(--fd-space-5) var(--fd-space-4);
+    }
+    .ls-handbook__copy li { margin-bottom: var(--fd-space-3); }
+}

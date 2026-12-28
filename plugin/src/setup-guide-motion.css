@@ -1,0 +1,36 @@
+/* Setup's illustration fades away while the next scene takes its place. */
+@keyframes ls-guide-art-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+/* The scroll container persists. Each navigation mounts a fresh surface inside it. */
+@keyframes ls-workflow-enter {
+    from { opacity: .8; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not([data-library-reduced-motion]) .library-guide .ls-workflow__body > :first-child {
+        animation: ls-workflow-enter var(--fd-motion-fade) var(--fd-ease);
+    }
+}
+
+/* Standalone previews may omit Library's document-wide motion stylesheet. */
+@layer library-motion {
+    html[data-library-reduced-motion] dialog.library-showing-guide {
+        &, & *, & *::before, & *::after {
+            animation: none !important;
+            transition: none !important;
+            scroll-behavior: auto !important;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        dialog.library-showing-guide {
+            &, & *, & *::before, & *::after {
+                animation: none !important;
+                transition: none !important;
+                scroll-behavior: auto !important;
+            }
+        }
+    }
+}

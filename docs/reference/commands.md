@@ -4,7 +4,7 @@ Open Obsidian’s **Command palette** and type `Library:` to find a Library comm
 
 ![Obsidian’s command palette filtered to Library commands](../images/commands-palette.png)
 
-Library registers 58 commands by default. Turning on [Collection section commands](settings.md#collection-section-commands) brings the total to 102. The palette shows only the commands available in the current tab. If a title action is missing, open the title in its selected collection folder and check its status. Some commands require Library to finish indexing.
+Public Beta 1 registers 58 commands by default. Turning on [Collection section commands](settings.md#collection-section-commands) brings the total to 102. The palette shows only the commands available in the current tab. If a title action is missing, open the title in its selected collection folder and check its status. Some commands require Library to finish indexing.
 
 [Navigation](#navigation) · [Add](#add) · [Collection sections](#collection-sections) · [Note actions](#note-actions) · [TV](#tv)
 
@@ -37,6 +37,7 @@ The five page commands use the locations below even when you choose different fo
 | Command | Effect |
 | --- | --- |
 | **Library: Set up collections** | Set up standard folders in a new vault. With collections configured, choose folders, link services or manage Home and collection pages. |
+| **Library: Open handbook** | In the unreleased source build, opens six [offline guides](../setup/folders.md#how-library-works). Choose **Try adding Vertigo** in the first guide to practice without changing your vault. |
 | **Library: Checkup** | Opens the library checks once the index is ready. |
 | **Library: Recent changes** | Lists recent Library changes and their available actions. |
 | **Library: Undo last change** | Runs Undo for the latest eligible Library change, even if another note is open. **Nothing to undo** means no eligible entry remains. |

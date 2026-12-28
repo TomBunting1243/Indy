@@ -12,13 +12,18 @@ const STYLE_VERSION = "2026-10-22.28";
 const PREFS_KEY = "jack.picker.v1";
 const CHUNK = 60;
 
-function JackPicker() {
+function JackPicker(options = undefined) {
+    // The offline guide supplies a private preference map and a renderer for
+    // bundled illustrations. It never falls back to storage or provider URLs.
+    const practice = options?.practice;
     const ensureStyles = () => {};
 
     const readPrefs = (id) => {
+        if (practice) return practice.preferences.get(id) || {};
         try { return JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}")[id] || {}; } catch (_) { return {}; }
     };
     const writePrefs = (id, value) => {
+        if (practice) { practice.preferences.set(id, { ...readPrefs(id), ...value }); return; }
         try {
             const all = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}");
             all[id] = { ...(all[id] || {}), ...value };
@@ -599,6 +604,10 @@ function JackPicker() {
         const pick = (row) => { rememberSearch(); config.onPick?.(row); };
         const coverEl = (parentEl, item) => {
             const cover = parentEl.createDiv({ cls: "jp-cover" });
+            if (practice && item.cover) {
+                practice.drawCover(cover, item);
+                return cover;
+            }
             const src = pickerImageUrl(item.cover);
             if (src) {
                 const img = cover.createEl("img", { attr: { src, alt: "", loading: "lazy", decoding: "async" } });
@@ -1088,7 +1097,7 @@ function JackPicker() {
                     const before = anchor?.getBoundingClientRect().top;
                     box.toggleClass("has-key-facts", next);
                     const rest = detail.identity(titles, item, config.mediaKind, details, renderValue, next, compactPreview);
-                    const presentation = split ? {...details, desktopLinks: true, links: detail.previewLinks(config.mediaKind, row, item, details)} : details;
+                    const presentation = split ? {...details, desktopLinks: true, links: practice ? [] : detail.previewLinks(config.mediaKind, row, item, details)} : details;
                     if (wide === undefined) token.release = detail.describe(content, presentation, item, config.mediaKind, rest, renderValue, win);
                     else detail.showFacts(content, presentation, config.mediaKind, rest, renderValue);
                     if (compactPreview && !details && !item.film && item.meta) {
@@ -1502,6 +1511,7 @@ function JackPicker() {
         });
         // Links and lists are intents, not search text: hand them to the sheet.
         input.addEventListener("paste", (event) => {
+            if (practice) return;
             if (hint || recommended) { retireRecommendation(); compute(); }
             const text = event.clipboardData?.getData("text/plain") || "";
             if (!config.onPaste || !text.trim()) return;

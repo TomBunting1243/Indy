@@ -1,0 +1,111 @@
+/* Leave standalone management, the guide and the native key help at their
+   own sizes. The scroller lives between the existing header and footer. */
+dialog.library-setup.is-guided-setup:not(.library-showing-guide),
+.modal.library-setup-metadata.is-guided-setup:has(.ls-stage:not([hidden])) {
+    container: setup-stage / inline-size;
+}
+dialog.library-setup.is-guided-setup:not(.library-showing-guide),
+body:not(.is-mobile) .modal.library-setup-metadata.is-guided-setup:has(.ls-stage:not([hidden])) {
+    --stage-clearance: 24px;
+    @media (max-width: 900px), (max-height: 780px) {
+        --stage-clearance: 8px;
+    }
+    @media (min-width: 601px) and (min-height: 481px), (min-width: 601px) and (pointer: fine) {
+        width: min(1080px, 100vw - var(--stage-clearance));
+        max-width: none;
+        --stage-height: min(760px, 100dvh - var(--stage-clearance));
+        height: var(--stage-height);
+        min-height: var(--stage-height);
+        max-height: var(--stage-height);
+        &.library-setup-metadata {
+            flex-direction: column;
+            & > .modal-content { flex: 1; min-height: 0; overflow-y: auto; }
+            & > :is(.modal-header, .metadata-actions) { flex: none; }
+        }
+    }
+}
+dialog.library-setup.is-guided-setup:not(.library-showing-guide) {
+    & .library-setup-surface, & .library-setup-panel, & .library-setup-choices {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+    & .library-setup-head h2 { font-size: var(--fd-type-20, 20px); }
+    & .library-setup-foot:not([hidden]) { padding-block: var(--fd-space-2); }
+}
+.ls-stage:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fd-space-4, 16px);
+    overflow-wrap: anywhere;
+}
+.ls-stage > * { min-width: 0; }
+.ls-stage-preview {
+    min-width: 0;
+    background: color-mix(in srgb, var(--color-cyan) 5%, var(--background-secondary));
+    border-radius: var(--fv-radius-m, 12px);
+    color: var(--text-normal);
+    font-size: var(--fd-type-14, 14px);
+    line-height: 1.45;
+}
+.ls-stage-art {
+    position: relative;
+    height: clamp(64px, 20cqi, 84px);
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+}
+.ls-stage-art > svg.ls-guide__art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.ls-stage-art > svg.is-outgoing { z-index: 1; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    html:not([data-library-reduced-motion]) .ls-stage-art > svg.is-outgoing {
+        animation: ls-guide-art-out 180ms linear;
+    }
+}
+.ls-stage-copy { min-width: 0; padding: var(--fd-space-4, 16px); }
+.ls-stage-preview .ls-stage-copy h3.ls-stage-heading {
+    margin: 0 0 var(--fd-space-2, 8px);
+    font-size: var(--fd-type-17, 17px);
+    font-weight: var(--fd-weight-strong, 600);
+    line-height: 1.25;
+    color: var(--text-normal);
+}
+.ls-stage-preview .ls-stage-body p {
+    margin: 0;
+    font-size: inherit;
+    color: var(--setup-muted);
+}
+.ls-stage-preview .ls-stage-body p + p { margin-top: var(--fd-space-2, 8px); }
+
+@container setup-stage (min-width: 760px) {
+    .ls-stage:not([hidden]) {
+        grid-template-columns: minmax(0, 9fr) minmax(0, 7fr);
+        gap: clamp(24px, 3cqi, 32px);
+    }
+    .ls-stage-art { height: auto; aspect-ratio: 3; }
+}
+@container setup-stage (width < 760px) {
+    .ls-stage-preview.is-compact-preview:not([hidden]) {
+        display: flex;
+        align-items: flex-start;
+    }
+    .is-compact-preview .ls-stage-art {
+        flex: none;
+        width: clamp(60px, 18cqi, 76px);
+        height: auto;
+        aspect-ratio: 3 / 4;
+        margin-block: var(--fd-space-4, 16px);
+        margin-inline-start: var(--fd-space-4, 16px);
+    }
+}
+@media (max-height: 480px), (forced-colors: active) {
+    .ls-stage-art { display: none; }
+}
+@media (forced-colors: active) {
+    .ls-stage-preview { border: 1px solid CanvasText; }
+}
