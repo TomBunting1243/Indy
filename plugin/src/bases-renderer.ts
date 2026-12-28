@@ -24,7 +24,7 @@ import {QueuePartialError} from './queue-journal';
 import {checkCurrentBookFolder, isScopedBookPath} from './book-folder-scope';
 import type {BookBatchScope} from './book-batch-scope';
 import type {CompletionMonth,CompletionMedium} from './completion-month';
-import {buildTimelineModel,renderTimeline} from './bases-timeline';
+import {buildTimelineModel,renderTimeline,timelineGroups} from './bases-timeline';
 import {setLiveJump} from './timeline-month-jump';
 import {aggregateChart,renderChart} from './bases-chart';
 import {loadChunk} from './module-loader';
@@ -553,7 +553,7 @@ export class LibraryBasesRenderer {
         if(!(this.kind==='posters'?this.data.data.length:this.entries.length)){this.state(this.kind==='chart'?'chart':this.hasNativeRefinement()?'filtered':'empty');return;}
 
         if(this.kind==='timeline'&&this.limited()){this.state('limited');return;}
-        if(this.kind==='timeline'){this.virtual?.dispose();this.virtual=null;const eligibility=this.movieYearsSnapshot;const model=buildTimelineModel(this.entries,{dateProperties:eligibility.dateProperties,movieEventYears:eligibility.movieEventYears,rewatchProperty:'Rewatches',groups:this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData.map((g,i)=>({key:String(i),label:groupHeading(g.key),entries:g.entries.map(e=>this.entries.find(x=>x.file===e.file)!).filter(Boolean)})):undefined,episodeDateProperty:eligibility.episodeDateProperty});if(model.missingProperty){this.state('property');return;}this.cleanupTimeline?.();const generation=this.generation,token=eligibility.token;const monthCompletion=eligibility.completionMedium&&this.services.openCompletionMonth?{medium:eligibility.completionMedium,open:(context:CompletionMonth)=>{if(!this.disposed&&generation===this.generation&&this.movieYearEligibility().token===token)this.services.openCompletionMonth?.(context);}}:undefined;const timeline=renderTimeline(this.scroll,model,{app:this.services.app,monthCompletion,displayCover:e=>this.cover(e.file,e.cover,this.localArtOnly(e)).url,bindEntry:(node,e)=>this.link(node,e)});this.cleanupTimeline=()=>timeline.destroy();return;}
+        if(this.kind==='timeline'){this.virtual?.dispose();this.virtual=null;const eligibility=this.movieYearsSnapshot;const model=buildTimelineModel(this.entries,{dateProperties:eligibility.dateProperties,movieEventYears:eligibility.movieEventYears,rewatchProperty:'Rewatches',groups:timelineGroups(this.entries,this.data.groupedData),episodeDateProperty:eligibility.episodeDateProperty});if(model.missingProperty){this.state('property');return;}this.cleanupTimeline?.();const generation=this.generation,token=eligibility.token;const monthCompletion=eligibility.completionMedium&&this.services.openCompletionMonth?{medium:eligibility.completionMedium,open:(context:CompletionMonth)=>{if(!this.disposed&&generation===this.generation&&this.movieYearEligibility().token===token)this.services.openCompletionMonth?.(context);}}:undefined;const timeline=renderTimeline(this.scroll,model,{app:this.services.app,monthCompletion,displayCover:e=>this.cover(e.file,e.cover,this.localArtOnly(e)).url,bindEntry:(node,e)=>this.link(node,e)});this.cleanupTimeline=()=>timeline.destroy();return;}
         if(this.kind==='chart'){this.chartWork=this.paintChart();return;}
         // Repack the row that spans the viewport by file, even if it is no longer first in its
         // new row. Only a live width change carries an anchor. A different query owns its position.
