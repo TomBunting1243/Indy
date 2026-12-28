@@ -7,7 +7,7 @@ import {stringValue} from './lens';
 import {displayDate} from './display-format';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {addReferenceAlias, type ReferenceKind} from './reference-page';
-import {isPublicReferenceFile} from './reference-eligibility';
+import {isPublicReferenceFile, type ReferenceHeaderGuard} from './reference-eligibility';
 import {referenceTally} from './reference-tally';
 import {aliasFailed, fillFromWikipedia} from './reference-names';
 import {indexedCredits, personShelfRoots, runPersonGenerator} from './person-links';
@@ -47,17 +47,18 @@ export function shelfOf(app: App, file: TFile, kindOf: (f: TFile) => string): TF
 }
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+const pageChanged = () => new Notice('The page changed. Check it and try again.');
 class AliasPicker extends SuggestModal<string> {
-    constructor(app: App, private page: TFile, private readonly canSubmit: () => boolean) {super(app); this.setPlaceholder(`Another name for ${page.basename}`);}
+    constructor(app: App, private page: TFile, private readonly canSubmit: ReferenceHeaderGuard) {super(app); this.setPlaceholder(`Another name for ${page.basename}`);}
     getSuggestions(query: string): string[] {const q = query.trim(); return q ? [q] : [];}
     renderSuggestion(name: string, el: HTMLElement): void {el.setText(`Also known as ${name}`);}
     onChooseSuggestion(name: string): void {
-        if (!this.canSubmit()) return;
-        void addReferenceAlias({app: this.app, notice: undoNotice}, this.page, name).catch(aliasFailed);
+        if (!this.canSubmit()) {pageChanged(); return;}
+        void addReferenceAlias({app: this.app, notice: undoNotice}, this.page, name, this.canSubmit).catch(aliasFailed);
     }
 }
 
-export interface ReferenceHeaderDeps {app: App; images: {display(v: unknown, kind: 'cover', path: string): string | null}; kindOf(file: TFile): string; deleteNote(file: TFile): void;}
+export interface ReferenceHeaderDeps {app: App; active?(): boolean; images: {display(v: unknown, kind: 'cover', path: string): string | null}; kindOf(file: TFile): string; deleteNote(file: TFile): void;}
 function articleRows(parent: HTMLElement, app: App, tally: ReturnType<typeof referenceTally>): void {
     const rows = parent.createDiv({cls: 'library-reference-rows'}), date = (f: TFile) => displayDate(app.metadataCache.getFileCache(f)?.frontmatter?.['Date Published']);
     const draw = (files: TFile[]) => {for (const f of files) {const a = rows.createEl('a', {cls: 'library-reference-row', href: f.path}); a.createSpan({text: stringValue(app.metadataCache.getFileCache(f)?.frontmatter?.Title ?? f.basename)}); a.createSpan({cls: 'library-reference-row-date', text: date(f)}); a.addEventListener('click', e => {e.preventDefault(); void app.workspace.getLeaf(false).openFile(f);});}};
@@ -112,19 +113,16 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
         setIcon(more, 'more-horizontal');
         more.createSpan({cls: 'library-visually-hidden', text: 'More'});
     }
-    // A TFile follows renames while the menu or alias picker is open.
-    const current = () => {
-        if (file.path === path && app.vault.getFileByPath(path) === file && isPublicReferenceFile(app, file)) return true;
-        new Notice('The page changed. Check it and try again.');
-        return false;
-    };
-    const checked = (run: () => void) => () => {if (current()) run();};
+    // TFile follows renames, and metadata can lag a Sync edit to the same file.
+    const current: ReferenceHeaderGuard = actual => file.path === path && app.vault.getFileByPath(path) === file
+        && deps.active?.() !== false && isPublicReferenceFile(app, file) && (!actual || isPublicReferenceFile(app, file, actual));
+    const checked = (run: () => void) => () => {if (current()) run(); else pageChanged();};
     more.addEventListener('click', () => {
         const menu = new Menu();
         menu.addItem(i => i.setTitle('Also known as…').setIcon('at-sign').onClick(checked(() => new AliasPicker(app, file, current).open())));
         const profile = wiki || line || cache?.headings?.some(h => h.level === 2 && h.heading === 'Profile');
-        menu.addItem(i => i.setTitle(profile ? 'Refresh from Wikipedia' : 'Add from Wikipedia').setIcon('refresh-cw').onClick(checked(() => void fillFromWikipedia(app, file, title, kind, path).catch(() => {}))));
-        if (personAt(path.replace(/\.md$/u, ''))) menu.addItem(i => i.setTitle('Refresh from TMDB').setIcon('film').onClick(checked(() => void refreshPerson(app, file))));
+        menu.addItem(i => i.setTitle(profile ? 'Refresh from Wikipedia' : 'Add from Wikipedia').setIcon('refresh-cw').onClick(checked(() => void fillFromWikipedia(app, file, title, kind, path, current).catch(() => {}))));
+        if (personAt(path.replace(/\.md$/u, ''))) menu.addItem(i => i.setTitle('Refresh from TMDB').setIcon('film').onClick(checked(() => void refreshPerson(app, file, current))));
         menu.addSeparator();
         menu.addItem(i => i.setTitle('Delete page…').setIcon('trash-2').setWarning(true).onClick(checked(() => deps.deleteNote(file))));
         const r = more.getBoundingClientRect(); menu.showAtPosition({x: r.left, y: r.bottom + 4}, more.ownerDocument);
@@ -146,10 +144,11 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
 
 }
 
-async function refreshPerson(app: App, file: TFile): Promise<void> {
+async function refreshPerson(app: App, file: TFile, current: ReferenceHeaderGuard): Promise<void> {
     try {
-        const outcome = await runPersonGenerator(app, file, undoNotice);
+        const outcome = await runPersonGenerator(app, file, undoNotice, current);
+        if (!current()) return;
         if (outcome === 'missing') undoNotice('Couldn’t refresh · Library is unavailable');
         if (outcome === 'not-found') undoNotice('Couldn’t find that person on TMDB');
-    } catch {undoNotice('Couldn’t refresh from TMDB');}
+    } catch {if (current()) undoNotice('Couldn’t refresh from TMDB');}
 }

@@ -3,7 +3,7 @@ import type {ToastOptions} from './undo-toast';
 import {pluginById} from './host-seams';
 import {resolveMediaFolder} from './media-folders';
 import {isResearchRunPath, isTrackingPath} from './tracking-fence';
-import {isReferencePage} from './reference-eligibility';
+import {isReferencePage, type ReferenceHeaderGuard} from './reference-eligibility';
 import {confirmAction} from './confirm-action';
 import {reserveCreationPaths} from './creation-lease';
 import {PEOPLE, PERSON_ROOTS, personAt, personFileName, personKey, personPath, validPersonName} from './person-paths';
@@ -102,7 +102,7 @@ function personProperties(path: string, text: string) {
 }
 
 export type PersonGeneratorResult = 'success' | 'missing' | 'not-found' | 'cancelled';
-export async function runPersonGenerator(app: App, file: TFile, notice?: PersonDeps['notice']): Promise<PersonGeneratorResult> {
+export async function runPersonGenerator(app: App, file: TFile, notice?: PersonDeps['notice'], guard?: ReferenceHeaderGuard): Promise<PersonGeneratorResult> {
     const owner = personOwner(app), providers = owner?.api?.providers.tmdb;
     if (!owner || owner.disposed || !providers) return 'missing';
     const path = file.path;
@@ -110,25 +110,29 @@ export async function runPersonGenerator(app: App, file: TFile, notice?: PersonD
     const scope = creditScope(app, owner, path.slice(0,path.lastIndexOf('/')));
     const active = () => !owner.disposed && personOwner(app) === owner && scope.current()
         && personPath(app.vault,file.basename) + '.md' === path;
-    exactHubTarget(app, file, path, active);
+    // applyHubChange compares these exact validated bytes again under the lock.
+    // Only the forward action depends on the originating header, never Undo.
+    const canRefresh = () => active() && guard?.() !== false;
+    exactHubTarget(app, file, path, canRefresh);
     const before = await app.vault.adapter.read(path);
     const existing = personProperties(path, before);
+    if (guard && !guard(existing)) throw Error('Library: the note changed');
     const id = tmdbPersonId(existing.tmdb_id);
     if (existing.tmdb_id != null && !id) throw Error('Library: the person’s TMDB ID needs review');
     const matches = id ? [] : await providers.searchPeople(file.basename);
-    exactHubTarget(app, file, path, active);
+    exactHubTarget(app, file, path, canRefresh);
     const choice = id ?? (await chooseTmdbPerson(app, matches))?.id;
     if (!choice) return matches.length ? 'cancelled' : 'not-found';
-    exactHubTarget(app, file, path, active);
+    exactHubTarget(app, file, path, canRefresh);
     const profile = await providers.person(choice);
     if (profile.id !== choice) throw Error('Library: TMDB returned a different person');
     const after = await refreshPersonText(before, profile, scope.roots);
     if (after === before) {
-        exactHubTarget(app, file, path, active);
+        exactHubTarget(app, file, path, canRefresh);
         notice?.('Person details are already current');
         return 'success';
     }
-    await applyHubChange(app, {file, path, before, after}, active);
+    await applyHubChange(app, {file, path, before, after}, canRefresh);
     notice?.(`Refreshed ${file.basename} from TMDB`, () => applyHubChange(app, {file, path, before: after, after: before}, active));
     return 'success';
 }

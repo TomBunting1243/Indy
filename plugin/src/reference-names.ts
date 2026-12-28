@@ -3,11 +3,11 @@
 import {Keymap, Menu, Notice, SuggestModal, type App, type TFile} from 'obsidian';
 import {addReferenceAlias, createReferencePage, kindOfSource, type NameSource, type ReferenceKind} from './reference-page';
 import {aliasIndex, resolveName} from './reference-resolve';
-import {isReferenceFile} from './reference-eligibility';
+import {isReferenceFile, type ReferenceHeaderGuard} from './reference-eligibility';
 import {fetchSummary, plainMatch, saveWikipedia, searchArticles, type WikiChoice, type WikiDeps, type WikiSummary} from './reference-wiki';
 import {undoNotice} from './production-edits';
 import {wikipediaRequest} from './wikipedia-request';
-import {refusalLine} from './reference-undo';
+import {checkReferenceHeader, refusalLine} from './reference-undo';
 
 
 export const aliasFailed = (error: unknown): void => {new Notice(refusalLine(error, 'Couldn’t add that name · try again'));};
@@ -34,19 +34,23 @@ export class ArticlePicker extends SuggestModal<WikiChoice> {
 
 const wikiDeps = (app: App): WikiDeps => ({app, notice: undoNotice, request: wikipediaRequest});
 /** Only the reference header’s explicit Wikipedia action starts this request. */
-export async function fillFromWikipedia(app: App, page: TFile, name: string, kind: ReferenceKind, path: string): Promise<void> {
+export async function fillFromWikipedia(app: App, page: TFile, name: string, kind: ReferenceKind, path: string, guard?: ReferenceHeaderGuard): Promise<void> {
     const deps = wikiDeps(app);
-    const present = () => page.path === path && app.vault.getFileByPath(path) === page;
+    const samePage = () => page.path === path && app.vault.getFileByPath(path) === page;
+    const present = () => samePage() && guard?.() !== false;
     const failed = (error?: unknown) => {if (present()) new Notice(refusalLine(error, 'Couldn’t reach Wikipedia'));};
     try {
         if (!present()) return;
         const expected = {path, text: await app.vault.read(page)};
         if (!present()) return;
+        checkReferenceHeader(expected.text, guard);
         const save = async (summary: WikiSummary | null) => {
             if (!present()) return;
             if (!summary) {failed(); return;}
-            const undo = await saveWikipedia(deps, page, summary, expected);
-            if (present()) deps.notice(undo ? `Refreshed ${page.basename} from Wikipedia` : `${page.basename} is up to date`, undo ?? undefined);
+            const undo = await saveWikipedia(deps, page, summary, expected, guard);
+            // A committed edit can itself redraw the header before process resolves.
+            if (undo && samePage()) deps.notice(`Refreshed ${page.basename} from Wikipedia`, undo);
+            else if (present()) deps.notice(`${page.basename} is up to date`);
         };
         const direct = await fetchSummary(deps.request, name);
         if (direct && plainMatch(name, kind, direct)) {await save(direct); return;}
