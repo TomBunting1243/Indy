@@ -279,7 +279,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         try {
             await vault.process(file, current => {
                 checkCurrent();
-                if (!sameFile(file, path) || current !== before) throw retained(path);
+                if (!sameFile(file, path) || current !== before || !editorsAgree(app,file,current)) throw retained(path);
                 offered = true;
                 return after;
             });
@@ -398,13 +398,17 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         }
         const verifiedImages: Array<() => void> = [];
         for (const {file, path, after} of changes.values()) {
-            if (await read(file, path) !== after || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+            if (await read(file, path) !== after || !editorsAgree(app,file,after)) throw retained(path);
             const poster = posters.get(path);
             if (poster) verifiedImages.push(await poster.verify(file));
         }
         const recheck = () => {
             checkCurrent();
             for (const verify of verifiedImages) verify();
+            // An earlier editor can change while a later note or poster is verified.
+            for (const {file, path, after} of changes.values()) {
+                if (!editorsAgree(app,file,after)) throw retained(path);
+            }
         };
         recheck();
         return recheck;

@@ -196,6 +196,38 @@ function sourceEditor(f:ReturnType<typeof fixture>, file:import('obsidian').TFil
     vi.spyOn(f.app.workspace,'getLeavesOfType').mockReturnValue([{view}] as unknown as ReturnType<typeof f.app.workspace.getLeavesOfType>);
 }
 
+it('refuses an existing TV edit when a source editor changes inside process without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!, process=f.raw.vault.process;
+    vi.spyOn(f.raw.vault,'process').mockImplementationOnce(async(target,fn)=>{
+        sourceEditor(f,file,()=> 'Unsaved personal text');
+        return process(target,fn);
+    });
+    await expect(f.port.writer.edit(file,async before=>before+'Updated.')).rejects.toThrow(f.path);
+    expect(f.writes).toEqual([]);expect(f.texts.get(f.path)).toBe(f.content);
+    expect(f.port.writer.hasPartialWrites()).toBe(false);
+});
+
+it.each(['title','season'])('refuses TV commit when the title editor changes during the %s read without a poster',async phase=>{
+    const f=fixture(), season=f.directory+'/Season 1.md', after=f.content+'Updated.';
+    f.settings.downloadNewPosters=false;
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!;
+    await f.port.writer.edit(file,async()=>after);
+    await f.port.writer.create(season,'Season.');
+    const read=f.raw.vault.adapter.read;
+    let text=after;
+    sourceEditor(f,file,()=>text);
+    vi.spyOn(f.raw.vault.adapter,'read').mockImplementation(async path=>{
+        if(path===(phase==='title'?f.path:season))text='Unsaved personal text';
+        return read(path);
+    });
+    await expect(f.port.writer.verifyCommit()).rejects.toThrow(f.path);
+    await expect(f.port.writer.rollback()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.files.has(season)).toBe(false);expect(f.texts.get(f.path)).toBe(after);
+});
+
 it.each([false,true])('refuses Undo before removing any season when the title editor is dirty (poster=%s)',async poster=>{
     const f=fixture();f.settings.downloadNewPosters=poster;
     const file=await f.add(), season=f.directory+'/Season 1.md';
