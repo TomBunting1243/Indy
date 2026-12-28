@@ -38,8 +38,36 @@ const mediumLabel = {movie: 'Movies', tv: 'TV', book: 'Books', game: 'Games'};
 const noun = {movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'};
 const monthLabel = (key: string, width: 'long' | 'narrow' = 'long') => new Intl.DateTimeFormat('en', {month: width, timeZone: 'UTC'}).format(new Date(`${key}-01T00:00:00Z`));
 
+// Only distinct review sources compete for the same subtitle. Several sentences
+// from one review, or several finishes for one path, still describe one note.
+function lineSubtitles(lines: CandidateLine[], sources: Map<string, Finish>): Map<string, string> {
+    const labels = new Map<string, string>();
+    for (const {path, title} of lines) {
+        if (labels.has(path)) continue;
+        const source = sources.get(path)!;
+        labels.set(path, [title, noun[source.medium], displayDate(source.date, false)].filter(Boolean).join(' · '));
+    }
+    const distinguish = (extra: (path: string) => string) => {
+        const counts = new Map<string, number>();
+        for (const label of labels.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
+        for (const [path, label] of labels) {
+            if (counts.get(label)! < 2) continue;
+            const suffix = extra(path);
+            if (suffix) labels.set(path, label + ' · ' + suffix);
+        }
+    };
+    distinguish(path => {
+        const {year, title} = sources.get(path)!.row;
+        const value = typeof year === 'string' || typeof year === 'number' ? String(year).trim() : '';
+        return /^\d{4}$/u.test(value) && !title.endsWith('(' + value + ')') ? value : '';
+    });
+    distinguish(path => path);
+    return labels;
+}
+
 class LinePicker extends MobileSuggestModal<CandidateLine> {
     private lines: CandidateLine[] | null = null;
+    private subtitles = new Map<string, string>();
     private loading = false;
     private closed = false;
     constructor(app: App, private entries: Finish[], private year: number,
@@ -61,27 +89,32 @@ class LinePicker extends MobileSuggestModal<CandidateLine> {
         }
         if (this.lines && !this.entries.every(this.current)) return [];
         const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
-        return (this.lines ?? []).filter(entry => words.every(word => `${entry.line} ${entry.title}`.toLowerCase().includes(word)));
+        return (this.lines ?? []).filter(entry => {
+            const text = `${entry.line} ${this.subtitles.get(entry.path) ?? entry.title}`.toLowerCase();
+            return words.every(word => text.includes(word));
+        });
     }
     private async readLines(): Promise<CandidateLine[]> {
         const entries: Array<{path: string; title: string; text: string; date: string}> = [];
-        const seen = new Set<string>();
+        const sources = new Map<string, Finish>();
         for (const [index, entry] of this.entries.entries()) {
             if (!this.current(entry)) throw new Error('The collection changed');
             const path = entry.row.file.path;
-            if (seen.has(path)) continue;
-            seen.add(path);
+            if (sources.has(path)) continue;
+            sources.set(path, entry);
             let content: string;
             try {content = await this.app.vault.cachedRead(entry.row.file);} catch {continue;}
             if (!this.current(entry)) throw new Error('The collection changed');
             entries.push({path, title: entry.row.title, text: documentReview(content)?.text ?? '', date: entry.date});
             if (index % 40 === 39) await new Promise(resolve => this.modalEl.win.setTimeout(resolve, 0));
         }
-        return candidateLines(entries);
+        const lines = candidateLines(entries);
+        this.subtitles = lineSubtitles(lines, sources);
+        return lines;
     }
     renderSuggestion(entry: CandidateLine, el: HTMLElement): void {
         el.createDiv({cls: 'library-wrap-line-sentence', text: entry.line});
-        el.createDiv({cls: 'library-wrap-line-title', text: entry.title});
+        el.createDiv({cls: 'library-wrap-line-title', text: this.subtitles.get(entry.path) ?? entry.title});
     }
     onChooseSuggestion(entry: CandidateLine): void {if (this.lines?.includes(entry)) {this.lines = null; void this.choose(entry);}}
     onClose(): void {this.closed = true; if (this.lines?.length === 0) this.empty(); super.onClose();}

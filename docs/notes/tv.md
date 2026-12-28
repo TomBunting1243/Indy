@@ -2,7 +2,7 @@
 
 Run **Library: Open TV** in Obsidian’s command palette, select **Watching**, and open a show to see its seasons, viewing progress and next episode. Choose a season to open its episode guide. You can watch, grade and review individual episodes directly from the guide.
 
-![Show note with Up next, watched count and Mark S1 E1 watched](../images/tv-show-note.png)
+![The Good Place header with History, two of 50 watched and Mark S1 E3 watched](../images/tv-show-note.png)
 
 ## Show and season notes
 
@@ -21,7 +21,9 @@ TV playlists live in the `Playlists` folder directly under the selected TV folde
 
 **Next** in the show facts is the next scheduled broadcast. **Up next** is the episode Library suggests watching. **Library: Continue watching** opens the next episode note or its season without marking anything watched.
 
-![Season note with the show link, progress, Review and the start of Episodes](../images/tv-season-note.png)
+![Episodes with All 13, Unwatched 11 and Watched 2 filters above two watched episodes](../images/tv-season-note.png)
+
+A mixed season with at least four episodes offers **All**, **Unwatched** and **Watched** above the episode list. Choose a filter to narrow the guide. Future episodes appear under **Unwatched**. The filter is temporary and leaves episode notes unchanged.
 
 On a season, choose **Planning**, **Watching**, **Finished** or **Abandoned**. **Library: Mark season abandoned** changes that season’s status. A finished or abandoned season stops offering the usual next unwatched episode in its header.
 

@@ -7,7 +7,7 @@ import type {CandidateLine} from '../src/year-wrap-model';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../src/undo-toast', async original => ({...await original<object>(), undoToast: toast}));
-let picker: {emptyStateText: string; getSuggestions(query: string): CandidateLine[]; onChooseSuggestion(line: CandidateLine): void; onClose(): void};
+let picker: {emptyStateText: string; getSuggestions(query: string): CandidateLine[]; renderSuggestion(line: CandidateLine, el: HTMLElement): void; onChooseSuggestion(line: CandidateLine): void; onClose(): void};
 vi.mock('../src/mobile-sheet', async original => ({...await original<object>(), MobileSuggestModal: class {
     modalEl = document.createElement('div'); inputEl = document.createElement('input');
     constructor(public app: unknown) {}
@@ -113,4 +113,60 @@ it('keeps an empty year local to its page and original sources', async () => {
     draw(other, 'New');
     draw(root, 'New');
     for (const el of [root, other]) expect(el.querySelector('.library-wrap-line')).not.toBeNull();
+});
+
+it('distinguishes identical lines from a same-named movie and book in the recap picker', async () => {
+    const m = createMockApp(), page = m.addFile('Library/Your 2025.md', libraryPageBytes(2025));
+    const sentence = 'I keep coming back to that final scene.';
+    const source = (folder: string, date: string) => ({
+        title: 'Little Women', year: '', frontmatter: {Status: 'Completed', 'Date Completed': date},
+        file: m.addFile(folder + '/Little Women.md', '## Review\n' + sentence) as unknown as TFile
+    });
+    const film = source('Screen', '2025-12-14'), book = source('Shelf', '2025-11-03');
+    const root = document.body.createDiv(), read = vi.spyOn(m.raw.vault, 'cachedRead');
+    renderYearWrap(root, page as unknown as TFile, {}, {
+        app: m.app, rows: () => ({movie: [film], book: [book], tv: [], game: []}), cover: () => ''
+    });
+    root.querySelector<HTMLButtonElement>('.library-wrap-line button')!.click();
+    await vi.waitFor(() => expect(picker.getSuggestions('')).toHaveLength(2));
+    const labels = picker.getSuggestions('').map(entry => {
+        const option = document.createElement('div');
+        picker.renderSuggestion(entry, option);
+        expect(option.querySelector('.library-wrap-line-sentence')?.textContent).toBe(sentence);
+        return option.querySelector('.library-wrap-line-title')?.textContent;
+    });
+    expect(labels).toEqual(['Little Women · Movie · 14 Dec', 'Little Women · Book · 3 Nov']);
+    expect(picker.getSuggestions('movie 14 Dec').map(line => line.path)).toEqual([film.file.path]);
+    expect(picker.getSuggestions('book 3 Nov')).toEqual([{path: book.file.path, title: book.title, line: sentence}]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(m.writes).toEqual([]);
+    picker.onClose();
+});
+
+it('uses a release year and then the exact path only for indistinguishable recap sources', async () => {
+    const m = createMockApp(), page = m.addFile('Library/Your 2025.md', libraryPageBytes(2025));
+    const movie = [1933, 2019, 2019].map((year, i) => ({
+        title: 'Little Women', year, frontmatter: {Status: 'Completed', 'Date Completed': '2025-12-14'},
+        file: m.addFile('Screen/' + i + '/Little Women.md', '## Review\n' + quote + ' Another wonderful little moment to remember.') as unknown as TFile
+    }));
+    const root = document.body.createDiv(), read = vi.spyOn(m.raw.vault, 'cachedRead');
+    renderYearWrap(root, page as unknown as TFile, {}, {
+        app: m.app, rows: () => ({movie, book: [], tv: [], game: []}), cover: () => ''
+    });
+    root.querySelector<HTMLButtonElement>('.library-wrap-line button')!.click();
+    await vi.waitFor(() => expect(picker.getSuggestions('')).toHaveLength(6));
+    const subtitles = picker.getSuggestions('funny').map(line => {
+        const row = document.createElement('div');
+        picker.renderSuggestion(line, row);
+        return row.querySelector('.library-wrap-line-title')?.textContent;
+    });
+    expect(subtitles).toEqual([
+        'Little Women · Movie · 14 Dec · 1933',
+        'Little Women · Movie · 14 Dec · 2019 · Screen/1/Little Women.md',
+        'Little Women · Movie · 14 Dec · 2019 · Screen/2/Little Women.md'
+    ]);
+    expect(picker.getSuggestions('2019 Screen/2 funny').map(line => line.path)).toEqual([movie[2].file.path]);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(m.writes).toEqual([]);
+    picker.onClose();
 });

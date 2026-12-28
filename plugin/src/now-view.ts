@@ -1,7 +1,8 @@
+import {button} from './kit/button';
 import {recentChanges} from './undo-toast';
 import {renderRecentRows,updateRecentAges} from './recent-changes';
 import {paintRowGlyphs,posterSignals,type PosterSignals} from './poster-signals';
-import {Component,ItemView,setIcon,type App,type Menu,type WorkspaceLeaf} from 'obsidian';
+import {Component,ItemView,setIcon,type App,type Menu,type TFile,type WorkspaceLeaf} from 'obsidian';
 import {bindOwnedRoot} from './mobile-sheet';
 import type {LibraryIndex,MediaRow} from './lens-index';
 import type {createImages} from './images';
@@ -18,20 +19,28 @@ export interface NowDependencies {
  openQueue?: () => void;
  openSetup?: () => void;
 }
-export function queueRows(index:LibraryIndex):Array<MediaRow&{medium:string}> {return (['movie','tv','book','game'] as const).flatMap(medium=>index.rows(medium).filter(r=>str(r.status??r.frontmatter.Status)==='Queue').map(r=>({...r,medium}))).sort((a,b)=>(num(a.frontmatter['Queue Position'])||999999)-(num(b.frontmatter['Queue Position'])||999999)||a.title.localeCompare(b.title)).slice(0,5);}
+const queueMedia = ['movie', 'tv', 'book', 'game'] as const;
+type QueueMedium = typeof queueMedia[number];
+// Symbol properties survive row spreads without serializing Obsidian's cyclic file graph.
+const queueTarget = Symbol('queue target');
+const queuePreview = 5, queueStep = 10;
+const queueLimits = new WeakMap<HTMLElement, number>();
+export function queueRows(index:LibraryIndex):Array<MediaRow&{medium:QueueMedium}> {return queueMedia.flatMap(medium=>index.rows(medium).filter(r=>str(r.status??r.frontmatter.Status)==='Queue').map(r=>({...r,medium}))).sort((a,b)=>(num(a.frontmatter['Queue Position'])||999999)-(num(b.frontmatter['Queue Position'])||999999)||a.title.localeCompare(b.title));}
 export function nextStep(row:MediaRow):string {const fm=row.frontmatter;if(str(fm['Next Step']))return str(fm['Next Step']);if(num(fm['Current Page'])>0)return `p. ${num(fm['Current Page'])}${num(fm.Pages)?' of '+num(fm.Pages):''}`;
 
  const maker=[fm.Director,fm['Created By'],fm.Author,fm.Network,fm['Primary Platform'],fm.Developer].map(v=>str(Array.isArray(v)?v[0]:v).replace(/^\[\[(?:[^\]|]*\/)?([^\]|]+)(?:\|([^\]]+))?\]\]$/u,(_m,a:string,b?:string)=>b??a).trim()).find(Boolean);return maker??'';}
 type RowSignals = Pick<PosterSignals, 'favorite' | 'downloaded'>;
 export interface NowRow {
+ [queueTarget]?: {file: TFile; medium: QueueMedium};
  key: string; title: string; year: unknown; meta: string; path: string; cover: string; glyph: string;
  /** The row's media kind (movie, show, book, game), for its colour family; rows that are not a title have none. */
  kind?: string;
  signals?: RowSignals;
 }
-export interface NowGroup<Row extends NowRow> {key: string; title?: string; rows: Row[]; more?: string; queue?: boolean; className?: string;}
+export interface NowGroup<Row extends NowRow> {key: string; title?: string; rows: Row[]; more?: string; queue?: boolean; total?: number; pending?: boolean; className?: string;}
 export interface RowNode<Row extends NowRow> {el: HTMLElement; button: HTMLElement; tile: HTMLElement; copy: HTMLElement; heading: HTMLElement; meta: HTMLElement; text: Text; data: Row; signature?: string;}
-interface GroupNode<Row extends NowRow> {el: HTMLElement; list: HTMLElement; rows: Map<string, RowNode<Row>>; more?: HTMLElement; see?: HTMLElement; empty?: HTMLElement;}
+interface GroupNode<Row extends NowRow> {el: HTMLElement; list: HTMLElement; rows: Map<string, RowNode<Row>>; more?: HTMLElement; see?: HTMLElement; empty?: HTMLElement;
+ count?: HTMLElement; expand?: HTMLButtonElement; collapse?: HTMLButtonElement; resize?: (expand: boolean) => void;}
 interface NowRenderState<Row extends NowRow> {head: HTMLElement; groups: Map<string, GroupNode<Row>>; signature?: string; openQueue?: () => void; openSetup?: () => void;}
 const mediaFolders = ['Library/Movies', 'Library/TV', 'Library/Books', 'Library/Video Games'];
 /** Include folder deletions/renames as well as their descendant file paths. */
@@ -46,9 +55,11 @@ export function affectsNow(paths: string[], index?: LibraryIndex): boolean {
 export function nowArtwork(images: NowDependencies['images']) {
  return (note: MediaRow | undefined, glyph: string) => ({path: note?.file.path ?? '', cover: images.display(note?.frontmatter.display_cover ?? note?.frontmatter.Cover ?? note?.frontmatter.poster_url, 'cover', note?.file.path ?? ''), glyph});
 }
-export function localNowQueue(deps: NowDependencies): NowGroup<NowRow> {
- const artwork = nowArtwork(deps.images);
- return {key: 'queue', title: 'Up next', queue: true, rows: queueRows(deps.index).map(r => ({key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
+export function localNowQueue(deps: NowDependencies, limit = queuePreview): NowGroup<NowRow> {
+ const artwork = nowArtwork(deps.images), queue = queueRows(deps.index);
+ const pending = queueMedia.some(medium => deps.index.isMediaPending?.(medium));
+ return {key: 'queue', title: 'Up next', queue: true, total: queue.length, pending,
+  rows: queue.slice(0, limit).map(r => ({[queueTarget]: {file: r.file, medium: r.medium}, key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
 }
 /** Keep order without reattaching nodes already in their place. Restore focus on older hosts when a row moves. */
 function orderNodes(parent: HTMLElement, nodes: HTMLElement[]): void {
@@ -71,6 +82,25 @@ interface RowPresentation<Row extends NowRow, Deps extends NowDependencies> {
  patchRow?: (node: RowNode<Row>, previous: Row | undefined) => void;
 }
 
+function sameQueueTarget(old: NowRow | undefined, next: NowRow): boolean {
+ const a = old?.[queueTarget], b = next[queueTarget];
+ return a?.file === b?.file && a?.medium === b?.medium;
+}
+
+function currentRowFile(node: RowNode<NowRow>, deps: NowDependencies): TFile | null {
+ const {path, [queueTarget]: target} = node.data;
+ const file = deps.app.vault.getFileByPath(path);
+ if (!target) return file;
+ const {index} = deps;
+ if (!node.button.isConnected || !file || file !== target.file || file.path !== path || index.isReady === false) return null;
+ const scope = index.scopedFolderPath(target.medium);
+ if (scope === null) return null;
+ // Built-in folders use index membership. Selected folders additionally validate the live folder owner.
+ const member = scope === undefined ? index.rows(target.medium).some(row => row.file === file) :
+  index.isScopedMember(target.medium, file);
+ return member ? file : null;
+}
+
 function createRow<Row extends NowRow, Deps extends NowDependencies>(parent: HTMLElement, data: Row, deps: Deps, presentation: RowPresentation<Row, Deps>): RowNode<Row> {
  const wrapper = presentation.wrapRow?.(data) ? parent : null;
  const button = parent.createEl('button', {cls: 'library-now-row', attr: {type: 'button'}});
@@ -78,12 +108,12 @@ function createRow<Row extends NowRow, Deps extends NowDependencies>(parent: HTM
  const tile = button.createDiv({cls: 'library-now-cover'}), copy = button.createDiv({cls: 'library-now-copy'}), heading = copy.createDiv({cls: 'library-now-title'}), meta = copy.createDiv({cls: 'library-now-meta'}), text = meta.appendChild(parent.ownerDocument.createTextNode(''));
  const node: RowNode<Row> = {el: wrapper ?? button, button, tile, copy, heading, meta, text, data};
 
- attachFileMenu(deps.app, button, () => deps.app.vault.getFileByPath(node.data.path),
+ attachFileMenu(deps.app, button, () => currentRowFile(node, deps),
   presentation.rowContext && (menu => presentation.rowContext?.(menu, node, deps)),
   () => presentation.hasRowContext?.(node.data) ?? false);
  button.onclick = () => {
   if (presentation.openRow?.(node, deps)) return;
-  const file = deps.app.vault.getFileByPath(node.data.path);
+  const file = currentRowFile(node, deps);
   if (file) void deps.app.workspace.getLeaf(false).openFile(file);
  };
  presentation.decorateRow?.(node, deps);
@@ -124,6 +154,26 @@ function renderNowRecent(root:HTMLElement,deps:NowDependencies):HTMLElement|null
  return section;
 }
 
+function queueControls<Row extends NowRow>(node: GroupNode<Row>, group: NowGroup<Row>, children: HTMLElement[]): void {
+ const shown = group.rows.length, total = group.total ?? shown;
+ node.count ??= node.el.querySelector<HTMLElement>('.library-now-section-title')!.createSpan({cls: 'library-now-queue-count'});
+ const count = shown < total ? `${shown} of ${total}` : String(total);
+ node.count.setText(total ? count + (group.pending ? ' so far' : '') : '');
+ const step = Math.min(queueStep, total - shown);
+ for (const key of ['expand', 'collapse'] as const) {
+  const expand = key === 'expand';
+  const label = expand ? (step > 0 ? `Show ${step} more` : '') : (shown > queuePreview ? 'Show fewer' : '');
+  if (!label) {node[key]?.remove(); node[key] = undefined; continue;}
+  const control: HTMLButtonElement = node[key] ??= button(node.list, {
+   kind: 'quiet', block: true, label, identity: `now-${key}`, signal: new AbortController().signal,
+   onClick: () => {if (node[key] === control) node.resize?.(expand);},
+  });
+  control.addClass('library-now-see', 'library-kit');
+  if (control.textContent !== label) control.querySelector('.fd-btn__label')?.setText(label);
+  children.push(control);
+ }
+}
+
 export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowDependencies = NowDependencies>(presentation: RowPresentation<Row, Deps> = {}) {
  const renderedNow = new WeakMap<HTMLElement, NowRenderState<Row>>();
  return (root: HTMLElement, deps: Deps, groups: readonly NowGroup<Row>[], footer?: HTMLElement | null): HTMLElement => {
@@ -134,7 +184,9 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
   }
   const recent = renderNowRecent(root,deps);
   const signature = JSON.stringify([groups, Boolean(recent), Boolean(footer)]);
-  if (signature === state.signature && state.openQueue === deps.openQueue && state.openSetup === deps.openSetup) return state.head;
+  const mounted = state.groups;
+  if (signature === state.signature && state.openQueue === deps.openQueue && state.openSetup === deps.openSetup &&
+   groups.every(group => group.rows.every(row => sameQueueTarget(mounted.get(group.key)?.rows.get(row.key)?.data, row)))) return state.head;
   state.signature = signature;
   state.openQueue = deps.openQueue;
   state.openSetup = deps.openSetup;
@@ -151,22 +203,36 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
     if (group.title) el.createDiv({cls: 'library-now-section-title', text: group.title});
     node = {el, list: group.title ? el.createDiv({cls: 'library-now-list'}) : el, rows: new Map()};state.groups.set(group.key, node);
    }
+   const previousIndex = group.queue && focused ? Array.from(node.list.children).indexOf(focused) : -1;
    const rowKeys = new Set(visible.map(data => data.key)), children: HTMLElement[] = [];
    for (const [key, row] of node.rows) if (!rowKeys.has(key)) {if (row.el.parentElement === node.list) row.el.remove();node.rows.delete(key);}
    for (const data of visible) {
     let row = node.rows.get(data.key) ?? pool.get(data.key);
-    if (!row) row = createRow(node.list, data, deps, presentation);
+    // A pending long press on the previous node must never follow a replacement at the same path.
+    if (!row || !sameQueueTarget(row.data, data)) row = createRow(node.list, data, deps, presentation);
     node.rows.set(data.key, row);
     patchRow(row, data, presentation.patchRow);children.push(row.el);
    }
    if (group.queue && visible.length === 0) {
     node.empty ??= node.list.createDiv({cls: 'library-now-empty'});
-    const hint = deps.openSetup ? 'Nothing queued yet' : 'Nothing queued yet · queue a title from its hub';
+    const hint = group.pending ? 'Checking the queue…' : deps.openSetup ? 'Nothing queued yet' : 'Nothing queued yet · queue a title from its hub';
     if (node.empty.textContent !== hint) node.empty.setText(hint);
     children.push(node.empty);
    }
    else {node.empty?.remove();node.empty = undefined;}
-   const action = visible.length ? deps.openQueue : deps.openSetup;
+   if (group.queue && group.total !== undefined) {
+    const list = node.list;
+    node.resize = expand => {
+     if (!list.isConnected || !root.contains(list)) return;
+     queueLimits.set(root, expand ? visible.length + queueStep : queuePreview);
+     renderNow(root, deps);
+     const target = expand ? list.querySelectorAll<HTMLElement>('.library-now-row')[visible.length] :
+      list.querySelector<HTMLElement>('[data-fd-control="now-expand"]');
+     target?.focus({preventScroll: true});
+    };
+    queueControls(node, group, children);
+   }
+   const action = visible.length ? deps.openQueue : group.pending ? undefined : deps.openSetup;
    if (group.queue && action) {
     const label = visible.length ? 'See all' : 'Set up Library';
     if (node.see && node.see.textContent !== label) {node.see.onclick = null;node.see.remove();node.see = undefined;}
@@ -175,6 +241,10 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
     children.push(node.see);
    } else if (node.see) {node.see.onclick = null;node.see.remove();node.see = undefined;}
    if (group.title) orderNodes(node.list, children);
+   if (previousIndex >= 0 && !node.list.contains(focused)) {
+    const buttons = node.list.querySelectorAll<HTMLElement>('button');
+    buttons[Math.min(previousIndex, buttons.length - 1)]?.focus({preventScroll: true});
+   }
    if (group.more) {node.more ??= node.el.createDiv({cls: 'library-now-group-note'});if (node.more.textContent !== group.more) node.more.setText(group.more);}
    else {node.more?.remove();node.more = undefined;}
    ordered.push(node.el);
@@ -189,7 +259,7 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
 
 const renderLocalNow = createNowRenderer();
 export function renderNow(root: HTMLElement, deps: NowDependencies): void {
- renderLocalNow(root, deps, [localNowQueue(deps)]);
+ renderLocalNow(root, deps, [localNowQueue(deps, queueLimits.get(root))]);
 }
 /** Visibility belongs to the mounted consumer. */
 export function watchVisible(root:HTMLElement,scope:Component,callback:(visible:boolean)=>void):void {let intersecting=false;const document=root.ownerDocument;const update=()=>callback(intersecting&&document.visibilityState!=='hidden'&&root.isConnected);const Observer=document.defaultView?.IntersectionObserver;if(Observer){const observer=new Observer(entries=>{intersecting=entries.some(e=>e.isIntersecting);update();});observer.observe(root);scope.register(()=>observer.disconnect());}document.addEventListener('visibilitychange',update);scope.register(()=>{document.removeEventListener('visibilitychange',update);callback(false);});}

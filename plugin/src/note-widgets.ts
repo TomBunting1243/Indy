@@ -19,7 +19,7 @@ import {MarkdownRenderChild, type App, type MarkdownPostProcessorContext, type T
 import {enhancePlaythroughs} from './dossier-view';
 import {mountChartCard, type ChartDeps} from './chart-card';
 import {parsePlaythroughs, playthroughStats} from './widget-models';
-import {enhanceCast, enhanceCrew, renderCompanies, type CompanyIndex} from './credits-widget';
+import {enhanceCast, enhanceCrew, enhanceMovieCast, movieCastSource, renderCompanies, type CompanyIndex} from './credits-widget';
 import {mountConnections, type ConnectionsDeps} from './connections-core';
 import {wirePeople} from './person-links';
 import {undoNotice} from './production-edits';
@@ -195,6 +195,8 @@ export function noteWidgets(deps: NoteWidgetDeps) {
             }
         });
     };
+    // One validation per immutable note snapshot, even if a custom Cast has many separate lists.
+    const casts = new WeakMap<ReturnType<typeof noteLines>, ReturnType<typeof movieCastSource>>();
     const likeDocuments = new Map<string, {path: string; held: boolean}>();
     const process = readySections(async (el, ctx, selectedBook): Promise<void> => {
         if (!selectedBook && (!isLibraryNotePath(ctx.sourcePath) || !admitted(el, ctx))) return;
@@ -337,6 +339,11 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                     note.h2[info.lineStart] + 1, fmLike, info.lineEnd);
             if (companies && (part === 'Developers' || part === 'Publishers')) {
                 if (!sub) renderCompanies(el, file, {app: deps.app, index: deps.companies, connections: deps.connections, cover: file => deps.cover(file), compact: deps.isMobile()}, 'game', part === 'Developers' ? 'Developer' : 'Publisher');
+            } else if (list && kind === 'movie' && part === 'Cast') {
+                if (!casts.has(note)) casts.set(note, movieCastSource(note, sectionProperties(info.text)));
+                const cast = casts.get(note);
+                if (cast && info.lineStart >= cast.heading && info.lineStart <= cast.first && info.lineEnd >= cast.last
+                    && lines.slice(cast.last + 1, info.lineEnd + 1).every(line => !line.trim())) enhanceMovieCast(el, deps.isMobile(), cast);
             } else if (para && part === 'Cast') enhanceCast(el, deps.isMobile(), lines.slice(info.lineStart, info.lineEnd + 1));
             else if (para && (part === 'Crew' || part === 'Production')) enhanceCrew(el, lines.slice(info.lineStart, info.lineEnd + 1));
 

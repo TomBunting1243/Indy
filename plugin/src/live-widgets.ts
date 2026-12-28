@@ -30,7 +30,7 @@ import {mountPlaysList, parsePlays, playsListEstimate, type PlaysPageDeps, type 
 import {linkNativeMovieGenres, movieDetails} from './movie-display-integrity';
 import {MEDIA_TITLES as REVIEW_KINDS, HISTORY_HEADING, historyDates, sectionIsEmpty, cleanFigures, factsSkip, fieldSummary, renderFieldSummary, noteLines, headingAt, widgetHeading, hasMediaChart, notASummary, renderAwards, renderFacts, seasonImages, seasonYears, SUMMARY_KINDS, bindTitleControl, bindTitleWidget, newTitleRows} from './page-rhythm';
 import {mountChartCard, type ChartDeps} from './chart-card';
-import {enhanceCast, enhanceCrew, renderCompanies, type CompanyIndex} from './credits-widget';
+import {enhanceCast, enhanceCrew, enhanceMovieCast, movieCastSource, renderCompanies, type CompanyIndex} from './credits-widget';
 import {enhancePlaythroughs} from './dossier-view';
 import {enhanceGameSessions} from './game-note-body';
 import {mountConnections, connectionsEstimate, type ConnectionKind, type ConnectionsDeps} from './connections-core';
@@ -49,7 +49,7 @@ import type {Highlight, SlotboxIndex} from './slotbox-note';
 import {slotboxControl} from './slotbox-control';
 
 export type LiveKind = 'history' | 'highlights' | 'document-hide' | 'field-summary' | 'title-wiki' | 'more-like' | 'listened' | 'episodes' | 'seasons' | 'facts' | 'movie-genres' | 'awards' | 'boxoffice' | 'credits' | 'companies' | 'plays' | 'played' | 'quicknote' | 'review' | 'empty-section';
-export interface LiveBlock {kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; highlightLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
+export interface LiveBlock {movieCast?: ReturnType<typeof movieCastSource>; kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; highlightLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
 // Share a single parsed Book revision across all of its visible widgets.
 // Keep whole-note references out of the serializable LiveBlock description.
 const bookPassages = new WeakMap<LiveBlock, BookHighlightRange>();
@@ -220,6 +220,7 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
     for (const line of lines) {starts.push(at); at += line.length + 1;}
     const out: LiveBlock[] = [];
     const sourceFields = liveFrontmatter(text), likeFrontmatter = sourceFields ?? {}, showsLikes = qualifies(kind, likeFrontmatter);
+    const movieCast = kind === 'movie' ? movieCastSource(note, sourceFields) : undefined;
     const summary = fieldSummary(lines, kind, likeFrontmatter);
     if (summary && kind !== 'article') out.push({kind: 'field-summary', from: starts[summary.line], to: starts[summary.line], source: summary.text, count: 0});
     let frontmatter = lines[0]?.trim() === '---';
@@ -244,6 +245,7 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
         if (last <= first) return;
         const from = starts[first], to = starts[last - 1] + lines[last - 1].length;
         out.push({kind: kindOf, from, to, source: lines.slice(first, last).join('\n'), count, ...(skip ? {skip} : {}),
+            ...(kindOf === 'credits' && movieCast && first <= movieCast.heading && last > movieCast.last ? {movieCast} : {}),
             ...(kindOf === 'highlights' ? {highlightLine: first} : {})});
     };
     /** The first run of table lines ("| … |") inside [first, last). */
@@ -454,6 +456,7 @@ class LiveWidget extends WidgetType {
             && (other.bookRevision === this.bookRevision || (!!this.bookRevision && !!other.bookRevision && !bookPassages.has(this.block)))
             && bookPassages.get(other.block) === bookPassages.get(this.block)
             && (!this.deps.connections || other.block.personalConnections === this.block.personalConnections)
+            && !!other.block.movieCast === !!this.block.movieCast
             && other.block.companyRole === this.block.companyRole
             && other.block.highlightLine === this.block.highlightLine && other.block.skip?.join() === this.block.skip?.join();
     }
@@ -673,14 +676,17 @@ class LiveWidget extends WidgetType {
             }
         } else if (kind === 'credits') {
             // One block per sub-section, so each widget sees its heading and paragraph as Reading view does.
-            for (const part of creditParts(source)) {
+            for (const [index, part] of creditParts(source).entries()) {
                 if (!part.trim()) continue;
                 const section = body.createDiv({cls: 'markdown-rendered library-live-credits'});
                 await MarkdownRenderer.render(this.deps.app, part.trim(), section, this.file.path, scope);
                 const title = section.querySelector(':scope > h3')?.textContent?.trim() ?? '';
                 const lines = part.trim().split('\n').slice(1);
                 const rows = newTitleRows(section);
-                if (title === 'Cast') enhanceCast(section, this.deps.isMobile(), lines);
+                const movieList = title === 'Cast' && this.deps.kindOf(this.file) === 'movie' && section.querySelector(':scope > ul');
+                if (movieList) {
+                    if (index === 0 && this.block.movieCast && /^### Cast\r?\n/u.test(part)) enhanceMovieCast(section, this.deps.isMobile(), this.block.movieCast);
+                } else if (title === 'Cast') enhanceCast(section, this.deps.isMobile(), lines);
                 else if (title === 'Crew' || title === 'Production') enhanceCrew(section, lines);
                 const medium = this.deps.kindOf(this.file);
                 if (title === 'Crew' && this.deps.kindOf(this.file) === 'movie') renderCompanies(section, this.file, {app: this.deps.app, index: this.deps.companies, connections: this.deps.connections, cover: f => this.deps.cover(f), compact: this.deps.isMobile()}, 'movie');

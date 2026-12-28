@@ -327,15 +327,18 @@ export class EditorSurfaces extends Component {
  }
  /** Ceremony rows and genre links use Add's own picker and writer. */
  async openMovieAdd(title:string):Promise<void>{return this.openAdd('movie',title);}
- async openAdd(...[medium,seed]:['movie'|'tv'|'game',string]|['movie',{name:import('./movie-genre').MovieGenre;current:()=>boolean}]):Promise<void>{
-  const active=()=>!this.disposed&&(typeof seed==='string'||seed.current());
+ async openAdd(...[medium,seed,recommendation]:['movie'|'tv'|'game',string,import('./more-like-this-view').AddRecommendation?]|['movie',{name:import('./movie-genre').MovieGenre;current:()=>boolean}]):Promise<void>{
+  const active=()=>!this.disposed&&(typeof seed==='string'||seed.current())&&(!recommendation||(
+   recommendation.medium===medium&&recommendation.provider===(medium==='game'?'igdb':'tmdb')&&
+   Number.isSafeInteger(recommendation.id)&&recommendation.id>0&&recommendation.current()));
+  if(recommendation&&!active())return;
   if(!await this.ready()||this.disposed){if(typeof seed==='string')new Notice('Library is still loading · open the link again in a moment');return;}
   if(!active())return;
   try{
    const tp=commandContext(await this.compat.create('mediaAddLens',null),()=>!this.disposed),entry=tp.user.mediaAddLens;
    if(!active())return;
    if(typeof entry!=='function')throw new Error('add sheet unavailable');
-   await entry(tp,typeof seed==='string'?{medium,initialSearch:seed}:{medium,initialMode:'local',initialGenre:{name:seed.name,current:active}});
+   await entry(tp,typeof seed==='string'?{medium,initialSearch:seed,...(recommendation&&{initialRecommendation:{...recommendation,current:active}})}:{medium,initialMode:'local',initialGenre:{name:seed.name,current:active}});
   }catch(error){if(active())showFailure(error);}
  }
  async dispatch(input:Record<string,string>, vaultName?:()=>string):Promise<void>{

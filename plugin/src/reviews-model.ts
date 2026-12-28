@@ -46,7 +46,11 @@ export function byYear(entries: ReviewEntry[]): Array<{year: string; entries: Re
     }
     return [...groups].map(([year, entries]) => ({year, entries})).sort((a, b) => a.year === 'No date' ? 1 : b.year === 'No date' ? -1 : b.year.localeCompare(a.year));
 }
+export function archiveEligible(entry: ReviewEntry): boolean {
+    return !entry.small && previewText(entry.text).split(/\s+/u).length >= 30;
+}
 export function archivePick(entries: ReviewEntry[], random: () => number): ReviewEntry | null {
-    const candidates = entries.filter(entry => !entry.small && previewText(entry.text).split(/\s+/u).length >= 30);
+    const candidates = entries.filter(archiveEligible);
+    if (!candidates.length) return null;
     return candidates[Math.min(candidates.length - 1, Math.max(0, Math.floor(random() * candidates.length)))] ?? null;
 }

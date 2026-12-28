@@ -71,11 +71,11 @@ If you use a custom Books folder, the page’s `file.inFolder(...)` filter must 
 
 ## Library chart
 
-Choose **Group by** to set the categories and **Measure** to choose what to calculate. With the default settings, each row counts notes with the same `Status`. The built-in table draws a bar for each positive value. When there are more than 100 group and split combinations, Library adds **Previous** and **Next** above the table. Each page holds up to 100 rows.
+Choose **Group by** to set the categories and **Measure** to choose what to calculate. With the default settings, each row counts notes with the same `Status`. The built-in table draws a bar for each positive value. Select a populated amount to see contributing notes, then select it again to collapse the list. The list starts with up to five notes and offers **Show 𝑛 more** when needed. When there are more than 100 group and split combinations, Library adds **Previous** and **Next** above the table. Each page holds up to 100 rows.
 
 If the optional Charts plugin (`obsidian-charts`) provides a graph, hover over or select a bar or point for its value. The **Chart** setting changes the graph shape. The table uses the same calculations.
 
-![Movies by status with three completed, three queued, one index and three upcoming titles](../images/bases-chart.png)
+![Chart table with Queue expanded to five contributing notes and Show 5 more](../images/bases-chart.png)
 
 | Option | Key and default | Effect |
 | --- | --- | --- |

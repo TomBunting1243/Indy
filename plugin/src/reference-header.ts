@@ -2,11 +2,12 @@ import {PEOPLE, personAt} from './person-paths';
 
 
 
-import {Menu, SuggestModal, setIcon, type App, type TFile} from 'obsidian';
+import {Menu, Notice, SuggestModal, setIcon, type App, type TFile} from 'obsidian';
 import {stringValue} from './lens';
 import {displayDate} from './display-format';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {addReferenceAlias, type ReferenceKind} from './reference-page';
+import {isPublicReferenceFile} from './reference-eligibility';
 import {referenceTally} from './reference-tally';
 import {aliasFailed, fillFromWikipedia} from './reference-names';
 import {indexedCredits, personShelfRoots, runPersonGenerator} from './person-links';
@@ -47,10 +48,13 @@ export function shelfOf(app: App, file: TFile, kindOf: (f: TFile) => string): TF
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 class AliasPicker extends SuggestModal<string> {
-    constructor(app: App, private page: TFile) {super(app); this.setPlaceholder(`Another name for ${page.basename}`);}
+    constructor(app: App, private page: TFile, private readonly canSubmit: () => boolean) {super(app); this.setPlaceholder(`Another name for ${page.basename}`);}
     getSuggestions(query: string): string[] {const q = query.trim(); return q ? [q] : [];}
     renderSuggestion(name: string, el: HTMLElement): void {el.setText(`Also known as ${name}`);}
-    onChooseSuggestion(name: string): void {void addReferenceAlias({app: this.app, notice: undoNotice}, this.page, name).catch(aliasFailed);}
+    onChooseSuggestion(name: string): void {
+        if (!this.canSubmit()) return;
+        void addReferenceAlias({app: this.app, notice: undoNotice}, this.page, name).catch(aliasFailed);
+    }
 }
 
 export interface ReferenceHeaderDeps {app: App; images: {display(v: unknown, kind: 'cover', path: string): string | null}; kindOf(file: TFile): string; deleteNote(file: TFile): void;}
@@ -97,16 +101,32 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
     if (/^https:\/\/openlibrary\.org\//u.test(stringValue(fm['Open Library URL'] ?? ''))) links.push(['Open Library', stringValue(fm['Open Library URL'])]);
     if (links.length) {const l = text.createDiv({cls: 'library-header-links'}); for (const [label, url] of links) l.createEl('a', {cls: 'external-link', text: label, attr: {href: url, target: '_blank', rel: 'noopener'}});}
 
-    const act = (text.lastElementChild as HTMLElement | null) ?? text;
-    const more = act.createEl('button', {cls: 'library-header-more', attr: {type: 'button'}}); setIcon(more, 'more-horizontal'); more.createSpan({cls: 'library-visually-hidden', text: 'More'});
+    // The inline title can hide the heading. Only metadata rows can host More.
+    const act = links.length || facts.length ? text.lastElementChild as HTMLElement : text;
+    const more = act.createEl('button', {cls: 'library-header-more', attr: {type: 'button'}});
+    if (act === text) {
+        more.setAttribute('aria-haspopup', 'menu');
+        setIcon(more.createSpan({attr: {'aria-hidden': 'true'}}), 'more-horizontal');
+        more.createSpan({text: 'Page actions'});
+    } else {
+        setIcon(more, 'more-horizontal');
+        more.createSpan({cls: 'library-visually-hidden', text: 'More'});
+    }
+    // A TFile follows renames while the menu or alias picker is open.
+    const current = () => {
+        if (file.path === path && app.vault.getFileByPath(path) === file && isPublicReferenceFile(app, file)) return true;
+        new Notice('The page changed. Check it and try again.');
+        return false;
+    };
+    const checked = (run: () => void) => () => {if (current()) run();};
     more.addEventListener('click', () => {
         const menu = new Menu();
-        menu.addItem(i => i.setTitle('Also known as…').setIcon('at-sign').onClick(() => new AliasPicker(app, file).open()));
+        menu.addItem(i => i.setTitle('Also known as…').setIcon('at-sign').onClick(checked(() => new AliasPicker(app, file, current).open())));
         const profile = wiki || line || cache?.headings?.some(h => h.level === 2 && h.heading === 'Profile');
-        menu.addItem(i => i.setTitle(profile ? 'Refresh from Wikipedia' : 'Add from Wikipedia').setIcon('refresh-cw').onClick(() => void fillFromWikipedia(app, file, title, kind, path).catch(() => {})));
-        if (personAt(file.path.replace(/\.md$/u, ''))) menu.addItem(i => i.setTitle('Refresh from TMDB').setIcon('film').onClick(() => void refreshPerson(app, file)));
+        menu.addItem(i => i.setTitle(profile ? 'Refresh from Wikipedia' : 'Add from Wikipedia').setIcon('refresh-cw').onClick(checked(() => void fillFromWikipedia(app, file, title, kind, path).catch(() => {}))));
+        if (personAt(path.replace(/\.md$/u, ''))) menu.addItem(i => i.setTitle('Refresh from TMDB').setIcon('film').onClick(checked(() => void refreshPerson(app, file))));
         menu.addSeparator();
-        menu.addItem(i => i.setTitle('Delete page…').setIcon('trash-2').setWarning(true).onClick(() => deps.deleteNote(file)));
+        menu.addItem(i => i.setTitle('Delete page…').setIcon('trash-2').setWarning(true).onClick(checked(() => deps.deleteNote(file))));
         const r = more.getBoundingClientRect(); menu.showAtPosition({x: r.left, y: r.bottom + 4}, more.ownerDocument);
     });
     if (shelf.length) {

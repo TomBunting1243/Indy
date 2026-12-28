@@ -4,7 +4,9 @@ import {HOME_PATH} from './hub-ownership';
 import type {TvAiring} from './tv-airing';
 import {playlistMemberMedium, type PlaylistState} from './playlist-model';
 import {seeAll} from './credits-widget';
-import {paintPosterSignals, posterSignals} from './poster-signals';
+import {button as kitButton} from './kit/button';
+import {segmented} from './kit/segmented';
+import {paintPosterSignals, paintRowGlyphs, posterSignals} from './poster-signals';
 import {Notice, type App, type TFile} from 'obsidian';
 import type {Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
@@ -18,7 +20,7 @@ import {canGradeRead} from './watch-dates';
 import {engagedAge} from './engaged';
 import type {MediaFolderRevision} from './media-folders';
 import {indexedTvActivity} from './tv-indexed-activity';
-import {nextStep} from './now-view';
+import {nextStep, str} from './now-view';
 import {attentionRow} from './one-at-a-time';
 import {waitingLabel} from './stalled-sheet';
 import {openLibraryPage} from './library-pages';
@@ -58,7 +60,14 @@ export interface HomeDeps {
 
 /** The month a tap picked survives the live re-render (a note changed), not a reload. */
 const picked = new WeakMap<HTMLElement, string>();
-const homeReleases = new WeakMap<HTMLElement, () => void>();
+type HomeOwner = {box: HTMLElement; file: TFile; path: string; current(): boolean; release(): void};
+const homeReleases = new WeakMap<HTMLElement, HomeOwner>();
+const shelfTargets = new WeakMap<Element, {target: TFile; path: string; allowed(): boolean}>();
+const pageSize = 16;
+type ShelfState = {mode: 'covers' | 'list'; limit: number; offset: number};
+type ShelfView = {state: ShelfState; signal: AbortSignal; current: () => boolean};
+const shelfStates = new WeakMap<HTMLElement, {file: TFile; active: ShelfState; recent: ShelfState}>();
+const newShelf = (): ShelfState => ({mode: 'covers', limit: pageSize, offset: 0});
 type CountMode = 'all' | 'unviewed';
 const COUNT_KEY = 'library-home-count';
 const MOTION_WORD: Record<Medium, string> = {movie: 'in queue', tv: 'watching', book: 'reading', game: 'playing'};
@@ -79,9 +88,81 @@ export function withTvProgress(app: App, rows: MediaRow[], read: HomeDeps['readM
     });
 }
 
+// A small pixel correction can snap straight back to a clipped position. Use the
+// nearest item start that fits the whole link, moving only the horizontal strip.
+function revealHomeCover(strip: HTMLElement, link: HTMLElement): void {
+    const item = link.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
+    if (!item.width || !bounds.width) return;
+    const style = strip.ownerDocument.defaultView!.getComputedStyle(strip);
+    const left = bounds.left + (parseFloat(style.borderLeftWidth) || 0);
+    const right = bounds.right - (parseFloat(style.borderRightWidth) || 0);
+    if (item.left >= left && item.right <= right) return;
+    const rtl = style.direction === 'rtl', pad = parseFloat(style.scrollPaddingInlineStart) || 0;
+    const start = rtl ? right - pad : left + pad;
+    let shift = (rtl ? item.right : item.left) - start;
+    if (rtl ? item.left < left : item.right > right) {
+        for (let prev = link.previousElementSibling; prev; prev = prev.previousElementSibling) {
+            const box = prev.getBoundingClientRect();
+            const delta = (rtl ? box.right : box.left) - start;
+            if (rtl ? item.left - delta < left : item.right - delta > right) break;
+            shift = delta;
+        }
+    }
+    strip.scrollLeft += shift;
+}
+
+// A synchronous handoff only. The old controls still own focus at capture,
+// and the new controls must be visible in the same active pane at delivery.
+function homeFocus(root: HTMLElement, file: TFile, app: App, prior?: HomeOwner) {
+    const doc = root.ownerDocument, active = doc.activeElement;
+    if (!prior || !active || !prior.box.contains(active) || prior.file !== file || !prior.current()) return;
+    const pane = root.closest('.workspace-leaf.mod-active');
+    const owned = () => pane && root.closest('.workspace-leaf.mod-active') === pane && doc.hasFocus() && !doc.hidden
+        && file.path === prior.path && app.vault.getFileByPath(prior.path) === file && app.workspace.getActiveFile() === file
+        && ![...doc.querySelectorAll('.menu,.modal,.prompt,dialog[open],[role="dialog"]')].some(el => el.checkVisibility?.() !== false);
+    const visible = (el: Element) => {
+        const field = el.matches('.lhm-month-choice') && el.closest('.lhm-month-field');
+        if (field && (!field.getBoundingClientRect().width || field.checkVisibility?.({opacityProperty: true}) === false)) return false;
+        if (el.closest('[hidden],[inert],[aria-hidden="true"],.is-hidden') || el.matches(':disabled,[aria-disabled="true"]')
+            || el.checkVisibility?.({visibilityProperty: true, opacityProperty: !field}) === false) return false;
+        const strip = el.closest('.lhm-flow')?.getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        const x = (bounds.left + bounds.right) / 2, y = (bounds.top + bounds.bottom) / 2;
+        return bounds.width > 0 && bounds.height > 0 && (!strip || (x >= strip.left && x < strip.right))
+            && !!doc.elementFromPoint && el.contains(doc.elementFromPoint(x, y));
+    };
+    if (!owned() || !visible(active)) return;
+    const shelf = active.closest('.lhm-browse-shelf');
+    const scope = shelf?.matches('.lhm-continue') ? '.lhm-browse-shelf.lhm-continue' : '.lhm-browse-shelf:not(.lhm-continue)';
+    const link = shelfTargets.get(active);
+    const mode = active.getAttribute('data-fd-value'), month = active.getAttribute('data-month');
+    const selector = shelf
+        ? mode === 'covers' || mode === 'list' ? `.lhm-shelf-view [data-fd-value="${mode}"]`
+            : active.matches('.lhm-shelf-page button') ? '.lhm-shelf-page button' : ''
+        : active.matches('.lhm-month-choice') ? '.lhm-month-choice'
+            : active.matches('.lhm-column') && month && /^\d{4}-\d{2}$/u.test(month) ? `.lhm-column[data-month="${month}"]`
+                : active.matches('.lhm-show-recent') ? '.lhm-show-recent' : '';
+    const sameLinks = (card: Element) => [...card.querySelectorAll<HTMLElement>('a.lhm-item')].filter(el => {
+        const info = shelfTargets.get(el);
+        return link && info && info.target === link.target && info.path === link.path && info.allowed();
+    });
+    if (link ? !shelf || sameLinks(shelf).length !== 1 : !selector) return;
+    return (box: HTMLElement) => {
+        if (doc.activeElement !== doc.body || !owned()) return;
+        const card = shelf ? box.querySelector(scope) : box;
+        if (!card) return;
+        const links = link ? sameLinks(card) : [];
+        const target = link ? links.length === 1 ? links[0] : undefined : card.querySelector<HTMLElement>(selector);
+        if (!target) return;
+        const strip = link && target.closest<HTMLElement>('.lhm-flow:not(.is-compact-rows)');
+        if (strip && visible(strip)) revealHomeCover(strip, target);
+        if (visible(target) && doc.activeElement === doc.body) target.focus({preventScroll: true});
+    };
+}
+
 /** A redraw replaces this root's previous bindings. Release the final draw when its owner unloads. */
 export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () => void {
-    homeReleases.get(root)?.();
+    const prior = homeReleases.get(root);
     const {app} = deps, today = deps.now?.() ?? new Date();
     const rows = deps.rows();
     // Read once per paint. A partial index still has usable rows and actions.
@@ -94,9 +175,16 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const motion = homeMotion({...rows, tv}, today, held, (row: ActivityRow) => row.episodeActivity?.latest);
     let countMode: CountMode = (() => { try { return app.loadLocalStorage(COUNT_KEY) === 'unviewed' ? 'unviewed' : 'all'; } catch { return 'all'; } })();
     const all = finishes(rows);
+    const restore = homeFocus(root, file, app, prior);
+    prior?.release();
     const box = beginFolio(root, 'library-home library-ui');
-    const current = () => homeReleases.get(root) === release && root.isConnected && box.parentElement === root && deps.active?.() !== false;
+    const current = () => homeReleases.get(root)?.release === release && root.isConnected && box.parentElement === root && deps.active?.() !== false;
     const {section, shelf, listRow} = homeParts(box, deps);
+    const lifetime = new AbortController();
+    const saved = shelfStates.get(root);
+    const shelves = saved?.file === file ? saved : {file, active: newShelf(), recent: newShelf()};
+    shelfStates.set(root, shelves);
+    const viewOf = (state: ShelfState): ShelfView => ({state, signal: lifetime.signal, current});
 
     /* ------------------------------------------------------------ header: title, facts, Add, a tile per library */
     const total = HOME_MEDIA.reduce((sum, medium) => sum + rows[medium].length, 0);
@@ -238,7 +326,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const beforeMovies = continueEntries.findIndex(entry => entry.medium === 'movie');
     continueEntries.splice(beforeMovies < 0 ? continueEntries.length : beforeMovies, 0, ...followed);
     // Feature scout 5: when everything in motion has gone quiet, the card stays to hold the decision.
-    const continued = shelf('Continue', continueEntries.slice(0, 16), continueEntries.length, true, false, {continueSignals: true, partial: loading})
+    const continued = shelf('Continue', continueEntries, continueEntries.length, true, false, {continueSignals: true, partial: loading, view: viewOf(shelves.active)})
         ?? (waiting.length && openWaiting ? section(box, 'Continue').card : null);
     continued?.addClass('lhm-continue');
     if (continued && openWaiting && waiting.length) attentionRow(continued.createDiv({cls: 'library-attention'}), waitingLabel(waiting.length), () => openWaiting(waiting));
@@ -280,7 +368,10 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
             });
         }
     }
-    shelf('Recently added', recentlyAdded(rows, 16).map(entry => ({...entry, meta: `${MEDIUM_NOUN[entry.medium]} · ${displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear()))}`})));
+    const recent = recentlyAdded(rows, total);
+    shelf('Recently added', recent, recent.length, false, false, {
+        partial: loading, view: viewOf(shelves.recent), addedYear: String(today.getFullYear())
+    });
 
     /* ------------------------------------------------------------ the year so far, and twelve months */
     const year = section(box, `${today.getFullYear()} so far`, thisYear, loading);
@@ -319,7 +410,8 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const chart = year.card.createDiv({cls: 'lhm-chart'});
     // Nothing in twelve months: one line with the next step, not an empty chart.
     if (!twelve) chart.addClass('is-empty');
-    const readout = chart.createDiv({cls: 'lhm-readout', attr: {'aria-live': loading ? 'off' : 'polite'}});
+    const field = twelve ? chart.createDiv({cls: 'lhm-month-field'}) : chart;
+    const readout = field.createDiv({cls: 'lhm-readout', attr: {'aria-live': loading ? 'off' : 'polite'}});
     const readTitle = readout.createSpan({cls: 'lhm-readout-title'}), readText = readout.createSpan({cls: 'lhm-readout-text'});
     const plot = chart.createDiv({cls: 'lhm-bars'});
     hiddenLabel(chart, plot, 'Finishes by month');
@@ -331,6 +423,18 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         const label = bar ? monthBreakdown(bar) : plural(twelve, ['finish', 'finishes']);
         return loading ? `${label} so far` : label;
     };
+    // Keep the native choice on the committed month while the readout previews the plot.
+    const chooser = twelve ? field.createEl('select', {cls: 'dropdown lhm-month-choice'}) : null;
+    if (chooser) {
+        hiddenLabel(field, chooser, 'Choose a month for finished titles');
+        glyph(field, 'chevron-down', 'lhm-month-chevron');
+        chooser.createEl('option', {text: 'Last 12 months'}).value = '';
+        for (const bar of bars) {
+            const count = plural(bar.total, ['finish', 'finishes']) + (loading ? ' so far' : '');
+            chooser.createEl('option', {text: monthName(bar.key) + ' · ' + count}).value = bar.key;
+        }
+        chooser.value = selected;
+    }
     const show = (bar: MonthBar | null) => {
         readTitle.setText(bar ? monthName(bar.key) : 'Last 12 months');
         readText.setText(breakdown(bar));
@@ -341,11 +445,16 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const pick = (key: string, clear = true) => {
         selected = clear && selected === key ? '' : key;
         if (selected) picked.set(root, selected); else picked.delete(root);
+        if (chooser) chooser.value = selected;
         for (const [columnKey, el] of columns) el.setAttribute('aria-pressed', String(columnKey === selected));
         showPicked(); drawFinished();
     };
+    chooser?.addEventListener('change', () => {
+        if (current() && chooser.selectedIndex >= 0) pick(chooser.value, false);
+    }, {signal: lifetime.signal});
     for (const bar of bars) {
         const column = plot.createEl('button', {cls: 'lhm-column', attr: {type: 'button', 'aria-pressed': String(bar.key === selected)}});
+        column.dataset.month = bar.key;
         if (bar.key === bars[bars.length - 1].key) column.addClass('is-current');
         const track = column.createDiv({cls: 'lhm-track'});
 
@@ -417,8 +526,8 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         finishedCard.head.createEl('button', {cls: 'lhm-clear lhm-reviews-link', text: 'Reviews', attr: {type: 'button'}})
             .addEventListener('click', event => {void openLibraryPage(app, 'Reviews', event);});
     }
-    const clear = finishedCard.head.createEl('button', {cls: 'lhm-clear', text: 'Show recent', attr: {type: 'button'}});
-    clear.addEventListener('click', () => { selected = ''; picked.delete(root); for (const el of columns.values()) el.setAttribute('aria-pressed', 'false'); showPicked(); drawFinished(); });
+    const clear = finishedCard.head.createEl('button', {cls: 'lhm-clear lhm-show-recent', text: 'Show recent', attr: {type: 'button'}});
+    clear.addEventListener('click', () => pick('', false), {signal: lifetime.signal});
     let finishedPaint = 0;
     function drawFinished(): void {
         const paint = ++finishedPaint;
@@ -449,15 +558,18 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     }
 
     const strip = continued?.querySelector<HTMLElement>('.lhm-continue-signals');
-    const stopFade = strip && watchContinue(root, strip, current);
+    let stopFade: (() => void) | undefined;
     function release(): void {
-        if (homeReleases.get(root) !== release) return;
+        if (homeReleases.get(root)?.release !== release) return;
+        lifetime.abort();
         homeReleases.delete(root);
         view.removeEventListener('keydown', moveCount);
         stopFade?.();
     }
-    homeReleases.set(root, release);
+    homeReleases.set(root, {release, current, box, file, path: file.path});
     drawFinished();
+    if (restore && current()) restore(box);
+    if (strip && homeReleases.get(root)?.release === release) stopFade = watchContinue(root, strip, current);
     return release;
 }
 
@@ -468,25 +580,15 @@ function watchContinue(root: HTMLElement, strip: HTMLElement, current: () => boo
         if (!current() || !strip.isConnected) return;
         strip.toggleClass('is-at-end', Math.abs(strip.scrollLeft) + strip.clientWidth >= strip.scrollWidth - 1);
     };
-    const reveal = () => {
-        if (!current()) return;
-        const link = strip.querySelector<HTMLElement>(':scope > .lhm-item:focus-visible');
-        if (!link) return;
-        // Tabbing to an already peeking poster can leave it partly behind the fade.
-        const item = link.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
-        if (item.left < bounds.left || item.right > bounds.right) link.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
-    };
     const resize = win?.ResizeObserver && new win.ResizeObserver(sync);
     const appearance = win?.MutationObserver && new win.MutationObserver(sync);
     resize?.observe(strip);
     appearance?.observe(root, {attributes: true, attributeFilter: ['data-folio-appearance']});
     strip.addEventListener('scroll', sync, {passive: true});
-    strip.addEventListener('focusin', reveal);
     const frame = win?.requestAnimationFrame(sync);
     return () => {
         if (frame !== undefined) win?.cancelAnimationFrame(frame);
         strip.removeEventListener('scroll', sync);
-        strip.removeEventListener('focusin', reveal);
         resize?.disconnect();
         appearance?.disconnect();
     };
@@ -518,11 +620,12 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
     const {app} = deps;
     const open = (target: TFile, event: MouseEvent | KeyboardEvent) => { void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target); };
 
-    const titleLink = (parent: HTMLElement, cls: string, target: TFile, medium?: Medium, next?: TFile) => {
+    const titleLink = (parent: HTMLElement, cls: string, target: TFile, medium?: Medium, next?: TFile, current?: () => boolean) => {
         const link = parent.createEl('a', {cls, attr: {href: target.path, 'data-href': target.path}});
         const path = target.path;
-        const allowed = () => (!next || (link.isConnected && target.path === path && app.vault.getFileByPath(path) === target))
+        const allowed = () => (!current || current()) && ((!next && !current) || (link.isConnected && target.path === path && app.vault.getFileByPath(path) === target))
             && (medium === undefined || deps.canOpen?.(medium, next ?? target) !== false);
+        if (current) shelfTargets.set(link, {target, path, allowed});
         link.addEventListener('click', event => { event.preventDefault(); if (allowed()) open(target, event); });
         attachFileMenu(app, link, () => allowed() ? target : null);
         return link;
@@ -558,46 +661,122 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
         return {card, head, heading};
     };
 
-    const shelf = (title: string, entries: Array<HomeRow & {meta: string | string[]; progress?: number | null; link?: TFile; title?: string; signals?: false}>, count?: number, quietStatus = false, expandable = false, options: {continueSignals?: boolean; partial?: boolean} = {}) => {
+    const shelf = (title: string, entries: Array<HomeRow & {meta?: string | string[]; date?: string; progress?: number | null; link?: TFile; title?: string; signals?: false}>, count?: number, quietStatus = false, expandable = false, options: {continueSignals?: boolean; partial?: boolean; view?: ShelfView; addedYear?: string} = {}) => {
         if (!entries.length) return null;
         const {card, head} = section(box, title, count, options.partial);
         const strip = card.createDiv({cls: 'fp-flow lhm-flow'});
-        const compact = options.continueSignals && entries.length <= 2;
-        if (options.continueSignals) {
-            strip.addClass('lhm-continue-signals');
-            if (compact) strip.addClass('is-compact-rows');
+        const {view} = options;
+        const listed = () => !!view && (entries.length <= 2 || view.state.mode === 'list');
+        if (options.continueSignals) strip.addClass('lhm-continue-signals');
+        if (view) {
+            card.addClass('lhm-browse-shelf');
+            strip.toggleClass('is-compact-rows', listed());
         }
+        const present: (() => void)[] = [];
         const draw = (entry: typeof entries[number]) => {
-            const item = titleLink(strip, 'fp-flow-item lhm-item', entry.link ?? entry.row.file, entry.medium, entry.link ? entry.row.file : undefined);
+            const item = titleLink(strip, 'fp-flow-item lhm-item', entry.link ?? entry.row.file, entry.medium, entry.link ? entry.row.file : undefined, view?.current);
             const title = entry.title ?? entry.row.title;
+            const added = options.addedYear && entry.date ? displayDate(entry.date, entry.date.slice(0, 4) !== options.addedYear) : '';
+            const year = str(entry.row.year).trim().match(/^\d{4}$/u)?.[0] ?? entry.row.file.basename.match(/\((\d{4})\)$/u)?.[1];
+            let caption = added ? MEDIUM_NOUN[entry.medium] + ' · ' + added : entry.meta;
             // Continue uses local progress and personal marks.
             const paint = (cover: HTMLElement) => {
                 if (entry.progress != null) cover.createDiv({cls: 'fp-cover-bar'}).createSpan().setCssProps({width: `${Math.round(Math.min(1, Math.max(0, entry.progress)) * 100)}%`});
                 if (entry.signals !== false) {
                     if (options.continueSignals) {
                         const signals = posterSignals(fmOf(entry.row), entry.medium, {status: false});
-                        paintPosterSignals(compact ? item : cover, {...signals, downloaded: false});
+                        paintPosterSignals(cover, {...signals, downloaded: false});
                     } else paintPosterSignals(cover, posterSignals(fmOf(entry.row), entry.medium, {status: !quietStatus}));
                 }
             };
             paint(coverInto(item, entry, false, paint));
             item.createDiv({cls: 'fp-season-title', text: title});
+            if (view) {
+                const update = () => {
+                    item.querySelector('.lhm-shelf-detail')?.remove();
+                    if (!listed()) return;
+                    const detail = item.createDiv({cls: 'lhm-shelf-detail'});
+                    if (entry.link) {
+                        const parts = Array.isArray(entry.meta) ? entry.meta : [entry.meta];
+                        detail.setText(['Playlist', ...parts].filter(Boolean).join(' · '));
+                        return;
+                    }
+                    const {row, medium} = entry, signals = posterSignals(fmOf(row), medium);
+                    paintRowGlyphs(detail, signals);
+                    const facts = [MEDIUM_NOUN[medium], year, signals.word, displayGrade(signals.grade)];
+                    if (Array.isArray(entry.meta)) facts.push(...entry.meta);
+                    else if (added) {
+                        facts.push('Added ' + added);
+                        if (hubProgress(MEDIA[medium], row) != null) {
+                            if (medium === 'tv') facts.push(hubSub(MEDIA.tv, row));
+                            if (medium === 'book') facts.push(nextStep(row));
+                        }
+                    }
+                    detail.append([...new Set(facts.filter(Boolean))].join(' · '));
+                };
+                present.push(update);
+                update();
+            }
             if (options.continueSignals && !entry.link) {
                 const fm = fmOf(entry.row);
-                const rawYear = entry.row.year;
-                const year = (typeof rawYear === 'string' || typeof rawYear === 'number' ? String(rawYear) : '').match(/^\d{4}$/u)?.[0] ?? entry.row.file.basename.match(/\((\d{4})\)$/u)?.[1];
                 const creator = fm[({book: 'Author', movie: 'Director', tv: 'Created By', game: 'Developer'})[entry.medium]];
-                const maker = names(creator)[0] ?? '';
+                const maker = names(Array.isArray(creator) ? creator.filter(value => typeof value === 'string') : str(creator))[0] ?? '';
                 const detail = year || maker;
-                if (!year && maker && Array.isArray(entry.meta) && entry.meta[0] === maker) entry = {...entry, meta: entry.meta.slice(1)};
+                if (!year && maker && Array.isArray(caption) && caption[0] === maker) caption = caption.slice(1);
                 item.createDiv({cls: 'lhm-identity', text: [MEDIUM_NOUN[entry.medium], detail].filter(Boolean).join(' · ')});
             }
-            if (Array.isArray(entry.meta)) {
+            if (Array.isArray(caption)) {
                 const meta = item.createDiv({cls: 'fp-season-meta lhm-meta-pieces'});
-                for (const piece of entry.meta) meta.createSpan({cls: 'lhm-meta-piece', text: piece});
-            } else if (entry.meta) item.createDiv({cls: 'fp-season-meta', text: entry.meta});
+                for (const piece of caption) meta.createSpan({cls: 'lhm-meta-piece', text: piece});
+            } else if (caption) item.createDiv({cls: 'fp-season-meta', text: caption});
         };
-        entries.slice(0, expandable ? 16 : entries.length).forEach(draw);
+        if (view) {
+            const {state, signal, current} = view;
+            if (entries.length > 2) {
+                const host = head.createDiv({cls: 'library-kit lhm-shelf-view'});
+                segmented(host, {name: title + ' view', signal, value: state.mode,
+                    options: [{value: 'covers', label: 'Covers'}, {value: 'list', label: 'List'}],
+                    onChange: mode => {
+                        if (!current()) return;
+                        if (!listed()) state.offset = strip.scrollLeft;
+                        state.mode = mode;
+                        strip.toggleClass('is-compact-rows', listed());
+                        present.forEach(update => update());
+                        if (!listed()) strip.scrollLeft = state.offset;
+                    }});
+            }
+            entries.slice(0, state.limit).forEach(draw);
+            if (!listed()) strip.scrollLeft = state.offset;
+            strip.addEventListener('focusin', event => {
+                const link = event.target as HTMLElement;
+                if (listed() || !current() || link.parentElement !== strip || !link.matches('a.lhm-item:is(:focus-visible, body.library-keyboard :focus)')) return;
+                revealHomeCover(strip, link);
+            }, {signal});
+            strip.addEventListener('scroll', () => {
+                if (!listed() && current()) state.offset = strip.scrollLeft;
+            }, {passive: true, signal});
+            if (entries.length > pageSize) {
+                const footer = card.createDiv({cls: 'library-kit lhm-shelf-page'});
+                const status = footer.createSpan({attr: {role: 'status'}});
+                const more = kitButton(footer, {label: '', kind: 'quiet', signal, onClick: () => {
+                    if (!current() || state.limit >= entries.length) return;
+                    const first = state.limit;
+                    state.limit += pageSize;
+                    entries.slice(first, state.limit).forEach(draw);
+                    describe();
+                    const next = strip.children[first] as HTMLElement;
+                    next.focus({preventScroll: true});
+                    next.scrollIntoView?.({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+                }});
+                const describe = () => {
+                    const shown = Math.min(state.limit, entries.length);
+                    status.setText(shown.toLocaleString() + ' of ' + entries.length.toLocaleString() + (options.partial ? '+ available' : ' shown'));
+                    more.hidden = shown === entries.length;
+                    if (!more.hidden) more.querySelector('.fd-btn__label')!.textContent = 'Show ' + Math.min(entries.length - shown, pageSize) + ' more';
+                };
+                describe();
+            }
+        } else entries.slice(0, expandable ? 16 : entries.length).forEach(draw);
         if (expandable && entries.length > 16) seeAll(head, entries.length, open => {
             if (open) {
                 const width = strip.firstElementChild?.getBoundingClientRect().width;

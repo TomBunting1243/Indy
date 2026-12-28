@@ -6,10 +6,13 @@
 
 
 
+import type {NoteLines} from './page-rhythm';
+import {personAt} from './person-paths';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {Keymap, type App, type TFile, type Menu} from 'obsidian';
 import {arrive} from './tv-page-widgets';
 import {attachFileMenu} from './file-menu';
+import {glyph} from './dashboard-ui';
 import type {PeopleMedium} from './people-history';
 import {curationOf, dispatchCompanyConnectionMenu, type ConnectionsDeps} from './connections-core';
 
@@ -114,6 +117,87 @@ export function seeAll(parent: HTMLElement, count: number, toggle: (open: boolea
     return button;
 }
 
+export interface MovieCast {
+    heading: number;
+    first: number;
+    last: number;
+    rows: {name: string; role: string}[];
+}
+
+/** The public writer emits a plain list and an ordered Starring prefix. Neither is sufficient alone. */
+export function movieCastSource(note: NoteLines, fields: Record<string, unknown> | null | undefined): MovieCast | undefined {
+    if (fields?.Type !== 'movie' || fields['Movie Schema Version'] !== 1 || !Array.isArray(fields.Starring)) return;
+    const {lines} = note;
+    // A YAML comment can look like a heading. Only scan the body of this snapshot.
+    const close = lines.findIndex((line, i) => i > 0 && /^---\r?$/u.test(line));
+    if (close < 0 || !/^\uFEFF?---\r?$/u.test(lines[0])) return;
+    let credits = -1, heading = -1;
+    for (let i = close + 1; i < lines.length; i++) {
+        const line = lines[i].replace(/\r$/u, '');
+        // The writer puts Cast first. Any intervening content, including a new
+        // heading or a protected region, breaks ownership in both render modes.
+        if (credits >= 0 && heading < 0 && line.trim() && line !== '### Cast') return;
+        if (note.protected.has(i)) continue;
+        if (/^\s*##\s+Credits(?:\s+#+)?\s*$/iu.test(line)) {
+            if (credits !== -1 || line !== '## Credits') return;
+            credits = i;
+        }
+        if (/^\s*###\s+Cast\b/iu.test(line)) {
+            if (heading !== -1 || line !== '### Cast' || credits < 0 || note.h2[i] !== credits) return;
+            heading = i;
+        }
+    }
+    if (heading < 0) return;
+    let first = heading + 1;
+    while (first < lines.length && !lines[first].trim()) first++;
+    let end = first;
+    while (end < lines.length && !/^#{1,3} /u.test(lines[end])) {
+        if (note.protected.has(end) || note.edges.has(end)) return;
+        end++;
+    }
+    if (lines[end]?.startsWith('### ') && !/^### (?:Crew|Companies)\r?$/u.test(lines[end])) return;
+    while (end > first && !lines[end - 1].trim()) end--;
+    if (end - first < 2 || fields.Starring.length !== Math.min(10, end - first)) return;
+    const rows: MovieCast['rows'] = [];
+    for (let i = first; i < end; i++) {
+        const line = lines[i].replace(/\r$/u, '');
+        if (!line.startsWith('- ') || /[[\]*_`<>|\\~^#$\t]|%%|==|:\/\//u.test(line)) return;
+        const [name, role, extra] = line.slice(2).split('·');
+        if (!name?.trim() || !role?.trim() || extra !== undefined || line !== `- ${name.trim()} · ${role.trim()}`) return;
+        const person = name.trim();
+        if (rows.length < fields.Starring.length) {
+            const value: unknown = fields.Starring[rows.length];
+            if (typeof value !== 'string') return;
+            if (value !== person) {
+                const link = /^\[\[([^|\]]+)\|([^|\]]+)\]\]$/u.exec(value);
+                if (!link || link[2] !== person || personAt(link[1]) !== person) return;
+            }
+        }
+        rows.push({name: person, role: role.trim()});
+    }
+    return {heading, first, last: end - 1, rows};
+}
+
+/** Validate every rendered node before changing the list. Only Obsidian's empty bullet is decorative. */
+export function enhanceMovieCast(host: HTMLElement, compact: boolean, cast: MovieCast): number {
+    const list = host.querySelector<HTMLElement>(':scope > ul');
+    if (!list || list.children.length !== cast.rows.length || host.querySelector('.library-credits-cast')) return 0;
+    const heading = host.firstElementChild;
+    if (host.lastElementChild !== list || (heading !== list &&
+        (host.childElementCount !== 2 || heading?.tagName !== 'H3' || heading.textContent?.trim() !== 'Cast'))) return 0;
+    if ([...host.childNodes].some(node => node.nodeType !== 1 && (node.nodeType !== 3 || node.textContent?.trim()))) return 0;
+    if ([...list.childNodes].some(node => node.nodeType !== 1 && (node.nodeType !== 3 || node.textContent?.trim()))) return 0;
+    const items = Array.from(list.children);
+    for (const [i, item] of items.entries()) {
+        if (item.tagName !== 'LI' || item.matches('.task-list-item, [data-task]')) return 0;
+        const nodes = [...item.childNodes];
+        if (item.firstElementChild?.matches('span.list-bullet:empty') && nodes[0] === item.firstElementChild) nodes.shift();
+        const {name, role} = cast.rows[i];
+        if (nodes.some(node => node.nodeType !== 3) || item.textContent?.trim() !== `${name} · ${role}`) return 0;
+    }
+    return castGrid(list, compact, cast.rows.map(({name, role}) => ({label: role, nodes: [host.ownerDocument.createTextNode(name)]})));
+}
+
 /** Cast grid. With the section's source lines (`source`), roles and names come from them, not from the rendered text.
  *  Returns 1 when the paragraph was replaced. */
 export function enhanceCast(el: HTMLElement, compact: boolean, source?: readonly string[]): number {
@@ -121,6 +205,10 @@ export function enhanceCast(el: HTMLElement, compact: boolean, source?: readonly
     if (!p || el.querySelector('.library-credits-cast')) return 0;
     const lines = source ? sourceLines(p, source) : creditLines(p);
     if (lines.length < 2) return 0;
+    return castGrid(p, compact, lines);
+}
+
+function castGrid(p: HTMLElement, compact: boolean, lines: Line[]): number {
     const grid = createDiv({cls: 'library-credits-cast library-ui'});
 
     const limit = lines.length - (compact ? 4 : 6) >= 3 ? (compact ? 4 : 6) : lines.length;
@@ -131,8 +219,66 @@ export function enhanceCast(el: HTMLElement, compact: boolean, source?: readonly
         if (line.label) item.createDiv({cls: 'library-credit-role', text: line.label});
     });
     p.replaceWith(grid);
-    if (lines.length > limit) grid.after(seeAll(createDiv(), lines.length, open => grid.querySelectorAll<HTMLElement>('.library-credit').forEach((n, i) => n.toggleClass('is-hidden', !open && i >= limit))));
+    if (lines.length > limit) {
+        if (p.tagName === 'UL') generatedCastControls(grid, limit);
+        else grid.after(seeAll(createDiv(), lines.length, open => grid.querySelectorAll<HTMLElement>('.library-credit').forEach((n, i) => n.toggleClass('is-hidden', !open && i >= limit))));
+    }
     return 1;
+}
+
+function visibleCastPane(grid: HTMLElement) {
+    const pane = grid.closest<HTMLElement>('.markdown-preview-view, .cm-scroller');
+    const win = grid.ownerDocument.defaultView;
+    if (!pane || !win) return;
+    const box = pane.getBoundingClientRect();
+    const top = Math.max(0, box.top), bottom = Math.min(win.innerHeight, box.bottom);
+    if (bottom > top) return {pane, top, bottom};
+}
+
+/** Keep the original disclosure before the new names, even for a cast spanning many screens. */
+function generatedCastControls(grid: HTMLElement, limit: number): void {
+    const items = Array.from(grid.querySelectorAll<HTMLElement>('.library-credit'));
+    const extra = items.slice(limit);
+    const more = `See all ${items.length}`;
+    const control = (cls: string, expanded: boolean) => {
+        const button = grid.createEl('button', {cls: 'library-see-all library-credits-more ' + cls,
+            text: expanded ? 'Show less' : more, attr: {type: 'button', 'aria-expanded': String(expanded)}});
+        button.addEventListener('click', toggle);
+        return button;
+    };
+    const opener = control('library-cast-toggle', false);
+    extra[0].before(opener);
+    let end: HTMLButtonElement | undefined;
+
+    function toggle(event: MouseEvent) {
+        if (!opener.isConnected || opener.parentElement !== grid ||
+            (event.currentTarget !== opener && event.currentTarget !== end)) return;
+        const returnY = event.currentTarget === end ? end?.getBoundingClientRect().top : undefined;
+        const open = opener.getAttribute('aria-expanded') !== 'true';
+        for (const item of extra) item.toggleClass('is-hidden', !open);
+        opener.setText(open ? 'Show less' : more);
+        opener.setAttr('aria-expanded', String(open));
+        end?.remove();
+        end = undefined;
+        if (!opener.isConnected) return;
+        if (returnY !== undefined) {
+            opener.focus({preventScroll: true});
+            if (!opener.isConnected || opener.ownerDocument.activeElement !== opener) return;
+        }
+        const view = visibleCastPane(grid);
+        const rect = opener.getBoundingClientRect();
+        if (open) {
+            const last = extra[extra.length - 1].getBoundingClientRect();
+            const measured = view && rect.height > 0 && last.height > 0 && last.bottom > rect.top;
+            if (measured ? last.bottom - rect.top > view.bottom - view.top : extra.length >= 24) {
+                end = control('library-cast-end', true);
+            }
+        } else if (returnY !== undefined && view && rect.height > 0 &&
+            (rect.top < view.top || rect.bottom > view.bottom)) {
+            const target = Math.max(view.top + 4, Math.min(returnY, view.bottom - rect.height - 4));
+            view.pane.scrollTop += rect.top - target;
+        }
+    }
 }
 
 /** Crew (and Production) as a definition list; repeated roles share one row. */
@@ -290,9 +436,18 @@ export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonl
             tile.dataset.path = title.path; tile.hidden = i >= (options.limit ?? Infinity);
             const src = deps.cover(title), name = String(deps.app.metadataCache.getFileCache(title)?.frontmatter?.Title ?? title.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
             const art = tile.createDiv({cls: 'library-company-art'});
-            if (src) art.createEl('img', {attr: {src, alt: name, loading: 'lazy', draggable: 'false'}});
             const fm = deps.app.metadataCache.getFileCache(title)?.frontmatter ?? {};
             const ownMedium = title.path.startsWith('Library/Books/') ? 'book' : title.path.startsWith('Library/Video Games/') ? 'game' : title.path.startsWith('Library/TV/') ? 'tv' : medium;
+            const fallback = () => glyph(art, {movie: 'film', tv: 'tv', game: 'gamepad-2', book: 'book-open'}[ownMedium], 'library-company-fallback');
+            if (src) {
+                const image = art.createEl('img', {attr: {alt: '', loading: 'lazy', draggable: 'false'}});
+                image.addEventListener('error', () => {
+                    if (image.parentElement !== art) return;
+                    image.remove();
+                    fallback();
+                }, {once: true});
+                image.src = src;
+            } else fallback();
             paintPosterSignals(art, {...posterSignals(fm, ownMedium), ...(options.downloaded === false ? {downloaded: false} : {})});
             tile.createDiv({cls: 'library-company-cover-title', text: name});
             tile.addEventListener('click', event => {event.preventDefault(); void deps.app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(title);});

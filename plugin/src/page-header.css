@@ -187,6 +187,23 @@ body.show-inline-title .library-has-header .library-header.is-coverless :is(.lib
 @container (max-width:340px){.library-header-chip.is-favorite .lh-chip-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.library-header-chip.is-favorite{padding:0 11px}}
 
 .library-header-text .library-header-more{display:inline-grid;width:28px;height:28px;margin-left:8px;vertical-align:middle;border-radius:var(--folio-radius-pill);background:var(--background-modifier-hover);border:0;box-shadow:none;position:relative}
+.library-reference .library-header-title{-webkit-line-clamp:none;overflow:visible;overflow-wrap:anywhere}
+.library-reference .library-header-text > .library-header-title + .library-header-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-left: 0;
+  padding-inline: 12px;
+  & > [aria-hidden] { display: inline-flex; }
+  .is-mobile & {
+    min-height: 44px;
+    &::before { content: none; }
+  }
+}
 .is-mobile .library-header-text .library-header-more::before{content:'';position:absolute;inset:-8px}
 .is-mobile .library-header-chips{row-gap:8px}
 .is-mobile button.library-header-chip{position:relative}
@@ -642,3 +659,38 @@ body.show-inline-title .library-has-header .library-header.is-inline-title-only[
 .library-startup-header .lh-start-line:nth-child(2){width:40%}
 .library-startup-header .lh-start-chips{height:28px;width:55%;border-radius:999px}
 .library-startup-header .lh-start-actions{height:34px;width:180px}
+
+/* Title history stays separate from the status menu, reading meter and episode lead. */
+.library-header button.library-kit.lh-title-history {
+  min-height: 44px;
+  min-width: 44px;
+  gap: var(--fd-space-1);
+  color: var(--note-quiet, var(--text-muted));
+  font-size: var(--fd-type-13);
+  & .fd-icon { width: var(--fd-icon-s); height: var(--fd-icon-s); }
+}
+.library-header :is(.library-header-facts,.lh-record-scores) > .lh-title-history { margin-inline-start: auto; }
+.library-header .library-header-chips:has(> .lh-title-history) > .is-grade { margin-inline-start: auto; }
+.library-header .lh-game-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  gap: 0 var(--fv-space-2);
+  max-width: 100%;
+}
+
+/* In a narrow title column keep activity above its supporting numbers. */
+.library-header .library-header-progress.lh-compact-activity {
+  & > .library-header-chips, & > .lh-game-history { flex-basis: 100%; min-width: 0; }
+  & .lh-title-history { margin-inline-start: auto; }
+  & > .lh-game-history {
+    justify-content: space-between;
+    margin-inline-start: 0;
+    & > .is-platform { min-width: 0; max-width: 100%; }
+    & .lh-chip-label { white-space: normal; overflow-wrap: anywhere; }
+    & > .lh-progress-label { margin-inline-start: 0; }
+  }
+  & > :is(.lh-progress-label,.lh-progress-percent) { padding-bottom: var(--fv-space-1); }
+}

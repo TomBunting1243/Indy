@@ -252,7 +252,7 @@ describe('hub counts agree with the in-motion shelf', () => {
         const rows = Array.from({length: 6}, (_, i) => row(String(i), status, i < 4 ? '2026-11-09' : '2026-09-01'));
         const root = draw(medium, rows);
         expect(count(segment(root, def.statuses[0].label))).toBe('4');
-        expect(root.querySelector('.fp-hub-now-head .fp-card-title')?.textContent).toBe(def.statuses[0].label);
+        expect(root.querySelector('.fp-hub-now-head .fp-card-title')?.textContent).toBe('Continue');
         expect(root.querySelector('.fp-flow.is-compact-rows')).toBeNull();
         expect(root.querySelector('.fp-hub-now-head .fp-card-sub')?.textContent).toBe('4');
         expect([...root.querySelectorAll('.fp-flow-item')].map(item => item.getAttribute('href'))).toEqual(rows.slice(0, 4).map(row => row.file.path));
@@ -274,7 +274,7 @@ describe('hub counts agree with the in-motion shelf', () => {
         const rows = [row('held', 'Watching', '2026-09-01'), row('waiting', 'Watching', '2026-09-01')];
         const root = draw('tv', rows, path => path === rows[0].file.path ? '2026-12-01' : '');
         expect(count(segment(root, 'Watching'))).toBe('1');
-        expect(root.querySelector('.fp-hub-now-head')?.textContent).toBe('Watching1');
+        expect(root.querySelector('.fp-hub-now-head')?.textContent).toBe('Continue1');
         renderHub(root, {path: MEDIA.tv.hubNote} as TFile, MEDIA.tv, {app: {} as App, rows, heldUntil: () => '', cover: () => '', isPreview: () => true, runCommand: async () => undefined});
         expect(count(segment(root, 'Watching'))).toBe('0');
         expect(segment(root, 'Watching').disabled).toBe(true);
@@ -320,7 +320,7 @@ describe('hub counts agree with the in-motion shelf', () => {
         const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(beforeMidnight).mockReturnValue(new Date(2026, 10, 11).getTime());
         const root = draw('tv', [row('boundary', 'Watching', '2026-10-11')]);
         expect(count(segment(root, 'Watching'))).toBe('1');
-        expect(root.querySelector('.fp-hub-now-head')?.textContent).toBe('Watching1');
+        expect(root.querySelector('.fp-hub-now-head')?.textContent).toBe('Continue1');
         expect(clock).toHaveBeenCalledTimes(1);
     });
 });

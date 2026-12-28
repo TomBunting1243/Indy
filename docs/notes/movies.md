@@ -90,6 +90,6 @@ From a theater note, choose **Log a watch here** → **Choose a film** to select
 
 ## Details, Box office and Credits
 
-**Details** lists the release date, US release type, runtime in minutes, genres and TMDB rating out of 10 where available. Select a linked genre to open Add movie with that genre selected. **Box office** can include production budget, worldwide gross and dated domestic and worldwide figures in US dollars. **Awards** lists recorded nominations and wins. **Credits** groups the cast and their roles, crew and companies. Select **Update info…** to check the matched TMDB record and preview changes before saving.
+**Details** lists the release date, US release type, runtime in minutes, genres and TMDB rating out of 10 where available. Select a linked genre to open Add movie with that genre selected. **Box office** can include production budget, worldwide gross and dated domestic and worldwide figures in US dollars. **Awards** lists recorded nominations and wins. **Credits** groups the cast and their roles, crew and companies. On supported generated movie notes, a long cast shows four people on mobile or six on desktop. Choose **See all** to reveal the remaining names and **Show less** to collapse them. Shorter casts appear in full. Select **Update info…** to check the matched TMDB record and preview changes before saving.
 
 [Update catalog details](../import/updates.md) · [Choose artwork and stills](../import/artwork.md) · [View title history](../library/history.md)

@@ -4,6 +4,10 @@
 .fp-lens-picker :is(.jp-results,.jp-aside)::-webkit-scrollbar { width: 6px; }
 .fp-lens-picker :is(.jp-results,.jp-aside)::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb-bg, var(--background-modifier-border)); border-radius: 6px; }
 .fp-lens-picker .jp-claude { display: none; }
+/* Let matching titles shorten without losing the year that distinguishes them. */
+.fp-lens-picker .jp-row .jp-name.jp-dated { display: flex; align-items: baseline; min-width: 0; text-overflow: clip; }
+.fp-lens-picker .jp-row .jp-dated > span { flex: 0 1 auto; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-lens-picker .jp-row .jp-dated > small { flex: none; white-space: nowrap; }
 
 .fp { display: grid; gap: 12px; font-family: var(--font-interface); color: var(--text-normal); font-variant-numeric: tabular-nums; container-type: inline-size; }
 .fp *, .fp *::before, .fp *::after { box-sizing: border-box; }

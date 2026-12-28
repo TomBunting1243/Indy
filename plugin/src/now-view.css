@@ -7,7 +7,11 @@
 .library-now-row+.library-now-row{border-top:1px solid var(--background-modifier-border)!important}
 .library-now-row:hover{background:var(--background-modifier-hover)!important}
 .library-now-copy{min-width:0}
-.library-now-title{font-size:var(--folio-type-14);line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;text-overflow:ellipsis}
+.library-now-title{font-size:var(--folio-type-14);line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+.library-now .library-now-section-title:has(.library-now-queue-count){display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fv-space-2)}
+.library-now-queue-count{margin-inline-start:auto;font-weight:var(--fv-weight-regular);font-variant-numeric:tabular-nums}
+.library-now .library-now-section{min-width:0}
+.library-now .library-now-list .fd-btn__label{white-space:normal;overflow-wrap:anywhere}
 .library-now-year{color:var(--text-muted)}
 .library-now-meta{font-size:var(--folio-type-12);color:var(--text-muted);margin-top:3px;overflow-wrap:anywhere}
 .library-now-cover{width:34px;aspect-ratio:2/3;overflow:hidden;border-radius:var(--folio-radius-s);background:var(--background-secondary);display:grid;place-items:center;color:var(--text-muted)}

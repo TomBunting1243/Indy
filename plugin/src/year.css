@@ -79,6 +79,7 @@
 .library-year-segmented>button[aria-pressed="true"]{background:var(--background-primary);color:var(--text-normal);font-weight:600;box-shadow:var(--folio-shadow-thumb)}
 
 .is-mobile .library-year-segmented>button,.is-mobile .library-year-banner>button{min-height:44px}
+.is-mobile .library-year-segmented>button{min-width:44px}
 @container(max-width:479px){.library-year .library-year-row{grid-template-columns:24px 34px minmax(0,1fr) auto 40px;gap:8px;padding-left:8px}}
 @media(prefers-reduced-motion:reduce){.library-year button,.library-year-agenda-row{transition:none}.library-year button:active{transform:none}}
 /* The glyph and the cover share one cell, so a cover arriving never moves anything (a second grid row would). */

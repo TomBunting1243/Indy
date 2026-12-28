@@ -78,7 +78,7 @@ In **Quick actions**, a switch appears for each playlist the title belongs to. T
 
 ## Create from search or pasted text
 
-On a collection index, open **Search movies**, **Search TV shows**, **Search books** or **Search games**. Set the filters and sort order, then choose [Save or export…](../search/saved.md) → **Create playlist…**. The playlist copies the matches in result order once. Later changes to the search leave the playlist unchanged. In **Saved items**, open a search and use **Filter titles** before **Create playlist…** to capture a subset. The review includes matches beyond the visible page.
+On a collection index, open **Search movies**, **Search TV shows**, **Search books** or **Search games**. Set the filters and sort order, then choose [Save or export…](../search/saved.md) → **Playlist** → **Create playlist…**. The playlist copies the matches in result order once. Later changes to the search leave the playlist unchanged. In **Saved items**, open a search and use **Filter titles** before **Create playlist…** to capture a subset. The review includes matches beyond the visible page.
 
 For pasted text, choose **New** → **Add from a list…**. Paste one title per line, optionally with its year in parentheses. Where available, **Playlist** defaults to **None**. Choose a destination or **New playlist…** and enter **Playlist name**. Review the checked rows, including existing notes marked **In library · add to playlist**, before choosing **Add** with the count and playlist name.
 

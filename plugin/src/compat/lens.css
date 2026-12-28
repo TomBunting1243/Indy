@@ -21,3 +21,60 @@
 .media-lens-empty { padding: 4px 0 8px; }
 .jack-claude-label { margin-left: auto; align-self: center; padding: 1px 4px; border: 1px solid var(--background-modifier-border); border-radius: 4px; color: var(--text-faint); font-size: 9px; font-weight: var(--font-semibold, 600); letter-spacing: .06em; line-height: 1.3; }
 .theme-dark .media-lens-cover { box-shadow: inset 0 0 0 .5px rgba(255,255,255,.1); }
+/* Keep the native sheet footer outside the scrolling destination controls. */
+.modal.library-lens-builder-modal .library-lens-destination,
+.modal.library-lens-builder-modal .library-lens-note:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-3);
+}
+.modal.library-lens-builder-modal .library-lens-destination {
+    padding-block: var(--fd-space-3);
+    overflow-wrap: anywhere;
+}
+.modal.library-lens-builder-modal .library-lens-destination :is(.library-modal-context, .library-lens-details, .library-lens-builder-warning) {
+    margin: 0;
+}
+.modal.library-lens-builder-modal .library-lens-destination :is(.library-modal-context, .library-lens-consequence, .library-lens-caveat) {
+    color: var(--text-muted);
+    font-size: var(--fd-type-13);
+    font-variant-numeric: tabular-nums;
+}
+.modal.library-lens-builder-modal .library-lens-destination .fd-seg__option,
+.modal.library-lens-builder-modal .library-finish-actions .fd-btn {
+    min-height: 44px;
+    white-space: normal;
+}
+.modal.library-lens-builder-modal .library-lens-destination .fd-seg__option {
+    height: auto;
+    padding-inline: var(--fd-space-2);
+    font-size: var(--fd-type-13);
+}
+.modal.library-lens-builder-modal .library-finish-actions {
+    justify-content: flex-end;
+}
+.is-mobile .modal.library-lens-builder-modal .library-finish-actions .fd-btn {
+    width: 100%;
+}
+.is-mobile .modal.library-lens-builder-modal .library-lens-destination :is(input[type="text"], select.dropdown) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+}
+
+/* Only the shared Name row is a direct child. Note format fields stay inline. */
+.modal.library-lens-builder-modal .library-lens-destination > .library-finish-group .setting-item:has(input[type="text"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: var(--fd-space-3);
+}
+.modal.library-lens-builder-modal .library-lens-destination > .library-finish-group .setting-item-control,
+.modal.library-lens-builder-modal .library-lens-destination > .library-finish-group input[type="text"] {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+.is-mobile .modal.library-lens-builder-modal .library-lens-destination > .library-finish-group .setting-item:has(input[type="text"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-2);
+}

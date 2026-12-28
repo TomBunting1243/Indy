@@ -477,6 +477,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             const detail = (row.platforms || []).map((platform) => platform.abbreviation || platform.name).filter(Boolean).slice(0, 4).join(", ");
             return { ...base, year: row.coming_date.slice(0, 4), meta: [date, detail].filter(Boolean).join(" · "), metaShort: date };
         };
+        if (options.initialRecommendation?.current?.() === false) return null;
         sheet = Picker.openSheet(app, {
             obsidian: tp.obsidian, Lens: pickerLens,
             id: "game-add",
@@ -486,6 +487,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             compact: options.compact,
             source: String(options.initialMode || "igdb") === "local" ? "local" : "igdb",
             initialSearch: options.initialSearch || "",
+            initialRecommendation: options.initialRecommendation,
             destinations,
             idleSummary: (current) => current.source === "coming" ? comingSummary : "",
             onSource: (key, current) => {
