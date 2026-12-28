@@ -3,6 +3,7 @@ import type {TFile} from 'obsidian';
 import {renderHome, type HomeDeps} from '../src/home-view';
 import {createMockApp, installObsidianDom} from './obsidian-mock';
 import {checkReadingLink} from './reading-navigation';
+import * as tvIndex from '../src/tv-indexed-activity';
 
 installObsidianDom();
 Object.defineProperty(HTMLElement.prototype, 'appendText', {configurable: true, value(this: HTMLElement, text: string) {this.append(text);}});
@@ -26,6 +27,30 @@ function setup(length: number, partial = false) {
 const mode = (shelf: HTMLElement, name: string) => shelf.querySelector<HTMLButtonElement>('[data-fd-value="' + name + '"]')!;
 const more = (shelf: HTMLElement) => shelf.querySelector<HTMLButtonElement>('.lhm-shelf-page button')!;
 const links = (shelf: HTMLElement) => [...shelf.querySelectorAll<HTMLAnchorElement>('a.lhm-item')];
+
+it('shows the same indexed episode count in both Home lists without looking it up twice', () => {
+    const {mock, deps, draw, shelves} = setup(0);
+    const show = {file: mock.addFile('Library/TV/Passage.md', '') as unknown as TFile, title: 'Passage', year: '2026',
+        frontmatter: {Type: 'tv-show', Title: 'Passage', Status: 'Watching', 'Date Added': '2026-12-03', 'Total Episodes': 8}};
+    deps.rows = () => ({movie: [], game: [], book: [], tv: [show]});
+    deps.readMediaFolders = () => {throw new Error('Unexpected folder read outside the index');};
+    const indexed = vi.spyOn(tvIndex, 'indexedTvActivity').mockReturnValue([
+        {date: '2026-12-18', label: 'Episode 2'}, {date: '2026-12-12', label: 'Episode 1'}
+    ]);
+    try {
+        const release = draw();
+        const lists = shelves();
+        expect(lists).toHaveLength(2);
+        for (const shelf of lists) {
+            expect(links(shelf)[0].querySelector('.lhm-shelf-detail')?.textContent).toContain('2 of 8');
+        }
+        expect(indexed).toHaveBeenCalledOnce();
+        expect(mock.writes).toEqual([]);
+        release();
+    } finally {
+        indexed.mockRestore();
+    }
+});
 
 it('keeps each view local and restores the same cover position and links', () => {
     const {draw, shelves, mock} = setup(7);

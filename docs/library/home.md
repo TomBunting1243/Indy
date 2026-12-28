@@ -117,7 +117,7 @@ Turn on **Settings → Library → Media pages → Interactive Library blocks** 
 
 ![Now shows five of seven queued titles and Show 2 more](../images/home-now.png)
 
-**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, episode progress or creator, network or platform information. Choose the row to open the note. When more titles are queued, **Show 𝑛 more** reveals the next group and **Show fewer** returns to five. **Nothing queued yet** offers **Set up Library**. Add a title to Queue from a collection or title note to populate this list.
+**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, creator, network or platform information. Choose the row to open the note. When more titles are queued, **Show 𝑛 more** reveals the next group and **Show fewer** returns to five. **Nothing queued yet** offers **Set up Library**. Add a title to Queue from a collection or title note to populate this list.
 
 **Recent changes** shows up to three changes from the current session. Use the action beside an entry, such as **Undo**, while available. **See all …** opens the longer list when there are more than three.
 

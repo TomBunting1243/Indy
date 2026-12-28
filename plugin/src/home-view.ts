@@ -368,7 +368,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
             });
         }
     }
-    const recent = recentlyAdded(rows, total);
+    const recent = recentlyAdded({...rows, tv}, total);
     shelf('Recently added', recent, recent.length, false, false, {
         partial: loading, view: viewOf(shelves.recent), addedYear: String(today.getFullYear())
     });
