@@ -23,6 +23,9 @@ const sameKeys = (a: readonly string[] | undefined, b: readonly string[] | undef
 
 export class HiddenStore {
     private readonly identities = new Map<string, number>();
+    // Identical mark arrays can belong to different actions (Follow, Unfollow, Follow).
+    private readonly owners = new Map<string, symbol>();
+    private readonly writing = new Set<string>();
     private readonly listeners = new Set<() => void>();
     constructor(private readonly host: HiddenHost) {}
 
@@ -38,11 +41,7 @@ export class HiddenStore {
 
     /** Hides (or shows) one row on one note. Resolves to an Undo that puts this note's set back exactly as it was. */
     async set(path: string, key: string, hidden: boolean): Promise<() => Promise<void>> {
-        const before = this.host.read()[path];
-        const next = new Set(before ?? []);
-        if (hidden) next.add(key); else next.delete(key);
-        await this.put(path, [...next]);
-        return () => this.put(path, before ? [...before] : []);
+        return this.update(path, {[key]: hidden});
     }
     /** One path's marks, owned as one postimage rather than several independently reversible writes. */
     async update(path: string, changes: Readonly<Record<string, boolean>>, validate: () => void = () => {}, settleIdentity: () => void = validate): Promise<HiddenUndo> {
@@ -66,6 +65,12 @@ export class HiddenStore {
         validate();
         const all = this.host.read(), order = Object.keys(all);
         const before = new Map([...after.keys()].map(path => [path, all[path] === undefined ? undefined : [...all[path]]]));
+        const owner = Symbol(), previous = new Map([...after.keys()].map(path => [path, this.owners.get(path)]));
+        const checkOwner = (undo: boolean) => {
+            for (const path of after.keys()) {
+                if (this.writing.has(path) || (undo && this.owners.get(path) !== owner)) throw Error('Library: newer changes prevent Undo');
+            }
+        };
         const identities = new Map([...after.keys()].map(path => [path, this.identities.get(path) ?? 0]));
         const identity = () => {settleIdentity(); for (const path of after.keys()) if ((this.identities.get(path) ?? 0) !== identities.get(path)) throw Error('Library: newer changes prevent Undo');};
         const checkImage = (image: typeof after, settlement = false) => {
@@ -84,6 +89,10 @@ export class HiddenStore {
         const put = async (image: typeof after, preimage: typeof after, options: Pick<HiddenWriteOptions, 'settlement' | 'captureImage' | 'restoreImage'> = {}, preferred?: readonly string[]) => {
             const {settlement} = options;
             checkImage(preimage, settlement);
+            const undo = preimage === after;
+            checkOwner(undo);
+            // Protect the interval between a host publishing in memory and acknowledging the save.
+            for (const path of after.keys()) this.writing.add(path);
             try {await this.host.write(merge(image, preferred), {...options, validate: () => checkImage(preimage, settlement), identity, preimage});}
             catch (error) {
                 // A host may reject after publishing its new map. Restore only our still-owned touched postimages.
@@ -91,12 +100,19 @@ export class HiddenStore {
                     checkImage(image, settlement); await this.host.write(merge(preimage), {settlement, identity});
                 }
                 throw error;
+            } finally {
+                for (const path of after.keys()) this.writing.delete(path);
+            }
+            // An actual Undo returns ownership to the preceding action for multi-step restores.
+            for (const [path, prior] of previous) {
+                const next = undo ? prior : owner;
+                if (next === undefined) this.owners.delete(path); else this.owners.set(path, next);
             }
             this.changed();
         };
         let restoreImage: HiddenWriteImage | undefined;
         await put(after, before, {captureImage: image => {restoreImage = image;}});
-        const check = () => checkImage(after);
+        const check = () => {checkImage(after); checkOwner(true);};
         const checkPersisted = async () => {check(); await this.host.verify?.(after); check();};
         const restore = (settlement: boolean) => put(before, after, {settlement, restoreImage}, order);
         return Object.assign(() => restore(false), {check, checkPersisted, cancel: () => restore(true)});
@@ -111,11 +127,6 @@ export class HiddenStore {
             const target = path === from ? to : path;
             next[target] = [...new Set([...(next[target] ?? []), ...keys.map(key => key === from ? to : key)])];
         }
-        await this.host.write(next); this.changed();
-    }
-    private async put(path: string, keys: string[]): Promise<void> {
-        const next = {...this.host.read()};
-        if (keys.length) next[path] = keys; else delete next[path];
         await this.host.write(next); this.changed();
     }
 }
