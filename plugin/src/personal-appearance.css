@@ -72,6 +72,9 @@
     color: var(--text-normal);
     border-radius: var(--folio-radius-s);
   }
+  &.prompt.library-search.library-sheet-compact .library-editor-suggest-row {
+    padding-block: var(--fv-space-1, 4px);
+  }
   & .library-editor-suggest-title {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -171,7 +174,7 @@
   & :is(.library-quick-date, .history-body button.fd-btn, select.dropdown, textarea, input) {
     color: var(--text-normal);
   }
-  & :is(.history-body button.fd-btn--secondary, .library-finish-actions button:not(.mod-cta), select.dropdown) {
+  & :is(.history-body button.fd-btn--secondary, .library-finish-actions button:not(.mod-cta,.mod-warning,.mod-destructive), select.dropdown) {
     background-color: var(--personal-control);
     box-shadow: var(--personal-elevation);
     border-radius: var(--folio-radius-s);

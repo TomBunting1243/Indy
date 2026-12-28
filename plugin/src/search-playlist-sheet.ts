@@ -1,6 +1,7 @@
 import {Scope, type TFile} from 'obsidian';
 import {actions, button} from './kit/button';
 import {field} from './kit/field';
+import {bindSetupDialogViewport} from './setup-dialog-viewport';
 import {list, row} from './kit/row';
 import {sheetFocusResolver} from './mobile-sheet';
 import {playlistDestinationHint} from './native-hub-actions';
@@ -199,6 +200,7 @@ export function openSearchPlaylist(source: SnapshotSource, name: string, filter?
     dialog.addEventListener('keydown', handleKeyboard, {signal});
     form.addEventListener('submit', event => { event.preventDefault(); void submit(); }, {signal});
     dialog.showModal();
+    bindSetupDialogViewport(dialog, signal);
     // Obsidian routes shortcuts before the DOM dialog can stop them.
     if (singleTitle && keymap && typeof Scope === 'function') {
         keyScope = new Scope();

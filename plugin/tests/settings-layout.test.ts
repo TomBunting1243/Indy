@@ -1,7 +1,8 @@
+import {readFileSync} from 'node:fs';
 import {afterEach, expect, it, vi} from 'vitest';
 import {SettingsPanel} from '../src/settings-tab';
 import {DEFAULT_SETTINGS} from '../src/settings';
-import {ButtonComponent, createMockApp, DropdownComponent, installObsidianDom, Setting, SettingGroup, ToggleComponent} from './obsidian-mock';
+import {ButtonComponent, createMockApp, DropdownComponent, installObsidianDom, Platform, Setting, SettingGroup, ToggleComponent} from './obsidian-mock';
 import {deferred, settle} from './settings-reload-harness';
 
 afterEach(() => {
@@ -10,7 +11,7 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-function render() {
+function render(notifyOnSet = false) {
     installObsidianDom();
     vi.stubGlobal('LIBRARY_BUILD', 'synthetic');
     const mock = createMockApp(), scroller = document.body.createDiv({cls: 'vertical-tab-content'});
@@ -46,7 +47,15 @@ function render() {
     vi.spyOn(Setting.prototype, 'addSlider').mockImplementation(function (this: Setting, build) {
         const sliderEl = this.controlEl.createEl('input', {attr: {type: 'range'}});
         return original.call(this, control => {
-            Object.assign(control, {sliderEl});
+            const set = control.setValue.bind(control);
+            Object.assign(control, {sliderEl, setInstant: vi.fn(), setValue(value: number) {
+                const changed = sliderEl.valueAsNumber !== value;
+                sliderEl.valueAsNumber = value;
+                set(value);
+                // Native setValue can notify onChange before the setter returns.
+                if (notifyOnSet && changed) void control.change?.(value as never);
+                return control;
+            }});
             sliderEl.onchange = () => { void control.change?.(sliderEl.valueAsNumber as never); };
             build(control);
         });
@@ -89,6 +98,84 @@ it('offers linked or downloaded posters for new titles in Metadata services with
     }
     expect(h.mock.writes).toEqual([]);
 });
+
+it('extends only the mobile Metadata cache slider hit area around the native 4px rail', () => {
+    const {field} = render();
+    const slider = field('Metadata cache'), other = document.createElement('input');
+    other.type = 'range';
+    slider.after(other);
+    const style = document.createElement('style');
+    style.textContent = 'input[type="range"] { height: 4px; }' + readFileSync('src/settings.css', 'utf8');
+    const mobile = document.body.classList.contains('is-mobile');
+    document.head.append(style);
+    try {
+        document.body.classList.add('is-mobile');
+        const css = getComputedStyle(slider);
+        expect(css.height).toBe('44px');
+        expect(css.boxSizing).toBe('border-box');
+        expect(css.borderBlock).toBe('20px solid transparent');
+        expect(css.backgroundClip).toBe('content-box');
+        // Touch gestures start on the native track, even when a tap hits the input.
+        const track = [...style.sheet!.cssRules].find((rule): rule is CSSStyleRule =>
+            rule instanceof CSSStyleRule && rule.selectorText === 'body.is-mobile .folio-settings input[type="range"][aria-label="Metadata cache"]::-webkit-slider-runnable-track');
+        expect(track?.style.height).toBe('44px');
+        expect(track?.style.boxSizing).toBe('border-box');
+        expect(track?.style.paddingBlock).toBe('12px');
+        expect(track?.style.background).toBe('transparent');
+        expect(getComputedStyle(other).height).toBe('4px');
+        document.body.classList.remove('is-mobile');
+        expect(getComputedStyle(slider).height).toBe('4px');
+    } finally {
+        style.remove();
+        document.body.classList.toggle('is-mobile', mobile);
+    }
+});
+
+it.each(['pointercancel', 'touchcancel', 'sync pointercancel', 'sync touchcancel', 'key', 'fresh pointer', 'expired', 'assistive', 'desktop'])(
+    'keeps Metadata cache changes local to the intended gesture (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = mode !== 'desktop';
+        try {
+            const {field, plugin, containerEl, panel} = render(mode.startsWith('sync '));
+            const slider = field('Metadata cache') as HTMLInputElement;
+            const pointer = (type: string, pointerId = 3) => slider.dispatchEvent(Object.assign(new Event(type),
+                {pointerId, pointerType: 'touch', isPrimary: true, clientX: 0, clientY: 0}));
+            const touch = (type: string, identifier = 5) => slider.dispatchEvent(Object.assign(new Event(type), {changedTouches: [{identifier}]}));
+            const preview = (value: number) => {
+                slider.valueAsNumber = value;
+                slider.dispatchEvent(new Event('input'));
+            };
+            pointer('pointerdown');touch('touchstart');preview(56);
+            pointer('pointercancel', 4);touch('touchcancel', 6);
+            expect(slider.valueAsNumber).toBe(56);
+            if (mode.endsWith('touchcancel')) touch('touchcancel');
+            else pointer('pointercancel');
+            if (mode !== 'desktop') {
+                expect(slider.valueAsNumber).toBe(24);
+                expect(slider.getAttribute('aria-valuetext')).toBe('24 hours');
+                expect(containerEl.querySelector('.library-cache-hours')?.textContent).toBe('24 hours');
+            }
+            if (!mode.endsWith('touchcancel')) touch('touchend');
+            if (mode.endsWith('pointercancel') || mode.endsWith('touchcancel')) {
+                // Some engines deliver the abandoned value again at touchend.
+                if (mode.endsWith('pointercancel')) slider.valueAsNumber = 56;
+                slider.dispatchEvent(new Event('change'));await settle();
+                expect(plugin.saveSettings).not.toHaveBeenCalled();
+                expect(slider.valueAsNumber).toBe(24);
+                expect(plugin.settings.cacheMinutes.metadata).toBe(1440);
+            }
+            if (mode === 'key') slider.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+            if (mode === 'fresh pointer') pointer('pointerdown', 7);
+            if (mode === 'expired') await new Promise(resolve => setTimeout(resolve, 220));
+            const next = mode === 'assistive' ? 19 : 56;
+            preview(next);
+            if (mode === 'fresh pointer') pointer('pointerup', 7);
+            slider.dispatchEvent(new Event('change'));await settle();
+            expect(plugin.saveSettings).toHaveBeenCalledOnce();
+            expect(plugin.settings.cacheMinutes.metadata).toBe(next * 60);
+            panel.hide();
+        } finally { Platform.isMobile = wasMobile; }
+    });
 
 it('groups controls by task and keeps the whole panel bound to appearance and motion', async () => {
     const h = render();

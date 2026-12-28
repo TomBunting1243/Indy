@@ -278,6 +278,7 @@ it.each([
         f.openRule('no-poster');
         action('Find poster…')!.click();
         await vi.waitFor(() => expect(document.querySelector('.library-art-modal button[data-id=fixture]')).toBeTruthy());
+        document.querySelector<HTMLImageElement>('.library-art-modal button[data-id=fixture] img')!.dispatchEvent(new Event('load'));
         document.querySelector<HTMLButtonElement>('.library-art-modal button[data-id=fixture]')!.click();
         const save = document.querySelector<HTMLButtonElement>('.library-art-modal button.mod-cta')!;
         save.click();
@@ -316,6 +317,7 @@ it.each(['movie', 'book'] as const)('locks the prepared %s art controls after a 
     action('Find poster…')!.click();
     const tile = () => document.querySelector<HTMLButtonElement>('.library-art-modal button[data-id=fixture]')!;
     await vi.waitFor(() => expect(tile()).toBeTruthy());
+    tile().querySelector('img')!.dispatchEvent(new Event('load'));
     tile().click();
     const save = document.querySelector<HTMLButtonElement>('.library-art-modal button.mod-cta')!;
     expect(save.disabled).toBe(false);
@@ -353,6 +355,7 @@ it.each(['resolve', 'reject'])('locks a stale art chooser after a collection rou
     f.openRule('no-poster');
     action('Find poster…')!.click();
     await flush();
+    document.querySelector<HTMLImageElement>('.library-art-modal button[data-id=fixture] img')!.dispatchEvent(new Event('load'));
     document.querySelector<HTMLButtonElement>('.library-art-modal button[data-id=fixture]')!.click();
     document.querySelector<HTMLButtonElement>('.library-art-modal button.mod-cta')!.click();
     await flush();

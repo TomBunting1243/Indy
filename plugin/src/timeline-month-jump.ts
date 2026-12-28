@@ -1,8 +1,8 @@
-import {Notice,SuggestModal,setIcon,type App} from 'obsidian';
+import {Notice,setIcon,type App} from 'obsidian';
 import type {TimelineModel} from './bases-timeline';
 import {coverInset} from './cover-inset';
 import {CM_SCROLLER} from './host-seams';
-import {bindOwnedRoot} from './mobile-sheet';
+import {MobileSuggestModal} from './mobile-sheet';
 
 export interface MonthTarget {key:string;label:string;count:number;}
 /** Newest first, as drawn; Undated last when present. Grouped Timelines have no targets. */
@@ -22,16 +22,11 @@ export function matchMonths(targets:readonly MonthTarget[],query:string):MonthTa
 const live=new WeakMap<HTMLElement,(key:string)=>boolean>();
 export function setLiveJump(container:HTMLElement,jump:((key:string)=>boolean)|null):void {if(jump)live.set(container,jump);else live.delete(container);}
 
-export class MonthJumpPicker extends SuggestModal<MonthTarget> {
-    private chosen=false;
-    private releaseLook?:()=>void;
+export class MonthJumpPicker extends MobileSuggestModal<MonthTarget> {
+    private chosen?:MonthTarget;
     constructor(app:App,private container:HTMLElement,private targets:MonthTarget[],private trigger:HTMLElement){
         super(app);this.setPlaceholder('Jump to month');this.emptyStateText='No matching month';this.limit=Math.max(1,targets.length);
         this.modalEl.addClass('library-ui','library-month-jump');
-    }
-    onOpen():void {
-        void super.onOpen();
-        this.releaseLook??=bindOwnedRoot(this.app,this.modalEl);
     }
     getSuggestions(query:string):MonthTarget[] {return matchMonths(this.targets,query);}
     renderSuggestion(target:MonthTarget,el:HTMLElement):void {
@@ -40,17 +35,18 @@ export class MonthJumpPicker extends SuggestModal<MonthTarget> {
         el.createSpan({cls:'library-month-jump-count',text:target.count.toLocaleString()});
     }
     onChooseSuggestion(target:MonthTarget):void {
-        this.chosen=true;
-        // After the modal has closed and restored focus, so the jump's own focus wins.
+        this.chosen=target;
+    }
+    onClose():void {
+        super.onClose();
+        // Native selection may call close first. Wait for both the choice callback
+        // and the mobile sheet's final focus restoration before aligning the heading.
         this.container.ownerDocument.defaultView?.setTimeout(()=>{
+            const target=this.chosen;
+            if(!target){if(this.trigger.isConnected)this.trigger.focus({preventScroll:true});return;}
             const jump=live.get(this.container);if(!jump||!this.container.isConnected)return;
             if(!jump(target.key))new Notice(`Nothing in ${target.label} right now`);
         },0);
-    }
-    onClose():void {
-        this.releaseLook?.();this.releaseLook=undefined;
-        super.onClose();
-        this.container.ownerDocument.defaultView?.setTimeout(()=>{if(!this.chosen&&this.trigger.isConnected)this.trigger.focus({preventScroll:true});},0);
     }
 }
 

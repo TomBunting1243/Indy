@@ -63,7 +63,13 @@ it.each(['movie', 'tv', 'book', 'game'])('keeps one destination and one secondar
     expect(f.root.querySelector('.jp-source-line .jp-match-count')?.textContent).toBe('2 matches');
     const manual = f.button('.jp-head .jp-secondary');
     expect(manual.textContent).toBe('Manual');
+    expect(manual.getAttribute('aria-label')).toBe('Manual · Add without lookup');
+    f.api.changeLayout(false);
+    expect(manual.textContent).toBe('Add without lookup');
     expect(manual.getAttribute('aria-label')).toBe('Add without lookup');
+    f.api.changeLayout(true);
+    expect(manual.textContent).toBe('Manual');
+    expect(manual.getAttribute('aria-label')).toBe('Manual · Add without lookup');
     expect(manual.querySelector('.jp-manual-icon[data-icon=pen-line][aria-hidden=true]'))
         .not.toBeNull();
     expect(f.root.querySelector('.jp-actions .mod-cta')?.textContent).toBe('Add');

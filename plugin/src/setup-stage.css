@@ -4,7 +4,7 @@ dialog.library-setup.is-guided-setup:not(.library-showing-guide),
 .modal.library-setup-metadata.is-guided-setup:has(.ls-stage:not([hidden])) {
     container: setup-stage / inline-size;
 }
-dialog.library-setup.is-guided-setup:not(.library-showing-guide),
+body:not(.is-mobile) dialog.library-setup.is-guided-setup:not(.library-showing-guide),
 body:not(.is-mobile) .modal.library-setup-metadata.is-guided-setup:has(.ls-stage:not([hidden])) {
     --stage-clearance: 24px;
     @media (max-width: 900px), (max-height: 780px) {

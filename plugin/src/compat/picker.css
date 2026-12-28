@@ -320,3 +320,26 @@
   .jp-actions > .mod-cta { flex: 1 1 100%; }
 }
 .jp-results > * { animation: folio-arrive var(--folio-motion-fade) var(--folio-ease) both; }
+
+/* The sheet has already arrived. Repainting a real result set should not
+   fade the whole list, or scale a full-width row under the user's finger. */
+body.is-mobile :is(.modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data-media-kind],
+                    .modal.library-mobile-sheet.library-lens-sheet .fp-lens-picker > .jp.is-inline) .jp-results {
+  & > :is(.jp-list,.jp-grid)[role=listbox] { animation: none; }
+  & > .jp-list[role=listbox] button.jp-row:not(:disabled):active {
+    transform: none;
+    &:not(.is-selected) { background: var(--background-modifier-active-hover); }
+  }
+}
+
+@keyframes library-pick-settle {
+  from { transform: scale(.86); }
+  58% { transform: scale(1.06); }
+  to { transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-library-reduced-motion]) body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet
+    .jp.is-compact[data-media-kind] .jp-results .jp-check.is-settling {
+    animation: library-pick-settle var(--folio-motion-settle) var(--folio-ease);
+  }
+}

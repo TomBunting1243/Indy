@@ -59,6 +59,31 @@
 }
 .ls-workflow .ls-add.modal.jp-sheet .jp.is-compact .jp-peek-card { padding-bottom: 14px; }
 
+/* Practice already clears the home indicator. Keep the sticky surface
+   flush with the bottom of the only scrolling card. */
+body.is-mobile .ls-add .jp.is-compact[data-media-kind] > .jp-peek[role="dialog"] > .jp-peek-card:not(.is-prompt) {
+    padding-bottom: 0;
+    overflow-anchor: none;
+    scroll-padding-bottom: 68px;
+    & > .jp-peek-actions {
+        bottom: 0;
+        padding-block: 8px 12px;
+    }
+    @container add-canvas (min-width: 640px) and (max-height: 360px) {
+        &.has-key-facts {
+            --detail-art: 64px;
+            display: flex;
+            flex-wrap: wrap;
+            column-gap: 16px;
+            row-gap: 0;
+            padding-top: 12px;
+            & > .jp-peek-head { flex: 42 1 0; min-width: 0; }
+            & > .jp-peek-body { flex: 58 1 0; min-width: 0; margin-top: 0; }
+            & > .jp-peek-actions { flex: 0 0 100%; min-width: 0; }
+        }
+    }
+}
+
 /* The wide picker puts its header, results and footer in explicit grid rows.
    The narrow picker uses flex order and needs no separate placement. */
 .ls-workflow .ls-add__receipt { grid-area: 5 / 1 / 6 / -1; }

@@ -28,6 +28,84 @@ export const validDate = (value: string): boolean => {
 const noteError = (draft: MovieLogDraft, short = false) => short || draft.viewingMode === ''
     ? movieViewingNoteError(draft.viewingNotes) : null;
 
+let dateHintId = 0;
+/** Keep date feedback next to Watched, independent of viewing-note and save errors. */
+export function bindWatchDateHint(root: HTMLElement, today: string, month?: MovieLogOptions['completionMonth']) {
+    const input = root.querySelector<HTMLInputElement>('input[type="date"]');
+    if (!input) return;
+    const hint = input.ownerDocument.createElement('div');
+    hint.className = 'library-watch-date-hint';
+    hint.id = 'library-watch-date-' + ++dateHintId;
+    const context = root.ownerDocument.body.classList.contains('is-mobile') ? month : undefined;
+    (input.closest('.library-quick-date-navigator') ?? input).after(hint);
+    const update = (value: string) => {
+        const future = validDate(value) && value > today;
+        const scoped = context && completionMonthDate(context, value, today);
+        const error = future ? 'Choose today or an earlier date.' : value && scoped && !scoped.valid ? scoped.message : '';
+        if (context) {
+            const ids = new Set(input.getAttribute('aria-describedby')?.split(/\s+/u).filter(Boolean));
+            if (!value) ids.add(hint.id);
+            else ids.delete(hint.id);
+            if (ids.size) input.setAttribute('aria-describedby', [...ids].join(' '));
+            else input.removeAttribute('aria-describedby');
+        }
+        if (error) {
+            input.setAttribute('aria-invalid', 'true');
+            input.setAttribute('aria-errormessage', hint.id);
+        } else {
+            input.removeAttribute('aria-invalid');
+            input.removeAttribute('aria-errormessage');
+        }
+        if (context && !value) {
+            // Describe the empty month without announcing a validation error.
+            hint.removeAttribute('role');
+            hint.replaceChildren();
+            hint.createSpan({cls: 'setting-item-description', text: `Choose a day in ${context.label}`});
+        } else {
+            hint.setAttribute('role', 'status');
+            hint.textContent = error;
+        }
+    };
+    update(input.value);
+    return update;
+}
+
+/** Native selects can clip their label even when their scrollWidth equals clientWidth.
+ * Keep the selected note and its location readable through rotation and child returns. */
+export function bindWatchVenueHint(app: App, picker: HTMLSelectElement, lifetime: AbortSignal) {
+    const doc = picker.ownerDocument, win = doc.defaultView;
+    const hint = picker.parentElement!.createDiv({cls: 'library-watch-venue-hint'});
+    hint.hidden = true;
+    let selected: TheaterChoice | undefined;
+    const render = () => {
+        hint.hidden = true;
+        hint.textContent = '';
+        if (!selected || picker.value !== selected.link || !theaterIsCurrent(app, selected)) return;
+        const label = picker.selectedOptions[0]?.text ?? selected.file.basename;
+        if (win && picker.clientWidth) {
+            const style = win.getComputedStyle(picker);
+            const context = doc.createElement('canvas').getContext('2d');
+            if (context) {
+                context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+                const available = picker.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+                if (context.measureText(label).width <= available) return;
+            }
+        }
+        const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(selected.file)?.frontmatter;
+        const location = [fm?.Address, fm?.City].find((value: unknown): value is string => typeof value === 'string' && !!value.trim());
+        // Same-name options include the folder that distinguishes the selected note.
+        const detail = location?.trim();
+        hint.textContent = detail && !label.toLowerCase().includes(detail.toLowerCase()) ? label + ' · ' + detail : label;
+        hint.hidden = false;
+    };
+    if (win?.ResizeObserver) {
+        const observer = new win.ResizeObserver(render);
+        observer.observe(picker);
+        lifetime.addEventListener('abort', () => observer.disconnect(), {once: true});
+    }
+    return (choice?: TheaterChoice) => {selected = choice; render();};
+}
+
 export function bindViewingNoteValidity(root: HTMLElement) {
     const notes = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Viewing notes"]');
     return (short: boolean) => {
@@ -181,6 +259,8 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                     Boolean(draft.selectedTheater && draft.theater.length === 1 && draft.selectedTheater.link === draft.theater[0] &&
                         theaterIsCurrent(app, draft.selectedTheater)));
                 let updateNoteValidity: ((short: boolean) => void) | undefined;
+                let updateDate: ReturnType<typeof bindWatchDateHint>;
+                let updateVenue: ReturnType<typeof bindWatchVenueHint> | undefined;
                 let showingNoteError = false;
                 const sync = () => {
                     if (!this.unconfirmed && !this.saving && this.screen) {
@@ -197,6 +277,7 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                     if (value !== ADD_THEATER) {
                         draft.selectedTheater = choices.get(value);
                         draft.theater = value ? [value] : [];
+                        updateVenue?.(draft.selectedTheater);
                         sync();
                         return;
                     }
@@ -211,6 +292,7 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                             delete draft.selectedTheater;
                             draft.theater=[];
                             component?.setValue('');
+                            updateVenue?.();
                             this.screen?.setError('This theater is no longer available. Choose a theater before saving.');
                             return;
                         }
@@ -223,7 +305,7 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                             for (const [value, label] of options) select.createEl('option', {text: label, attr: {value}});
                         }
                         updateTheater();
-                        component?.setValue(receipt.link);this.screen?.setError('');
+                        component?.setValue(receipt.link);updateVenue?.(draft.selectedTheater);this.screen?.setError('');
                     },(error:unknown)=>{if(!this.closed)this.screen?.setError(watchFeedback(error, 'theater'));}).finally(()=>{this.creating=false;
                         if(!this.closed) {
                             sync();
@@ -236,9 +318,10 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                     title: M.names?.(fm.Title)?.[0] ?? file.basename, year: M.year?.(fm.Year ?? fm['Release Date']) || '',
                     meta: [M.names?.(fm.Director)?.[0], M.runtimeText?.(fm.Runtime)].filter(Boolean).join(' · '), image: M.coverOf?.(file) || '', icon: 'film',
                     groups: [[
-                        {key: 'date', name: context?`Watched · ${context.label}`:'Watched', type: 'date', value: draft.date, ...(bounds?{min:bounds.min,max:bounds.max}:{}), release, onChange: (v: string) => {draft.date = v; sync();}},
+                        {key: 'date', name: context?`Watched · ${context.label}`:'Watched', type: 'date', value: draft.date, ...(bounds?{min:bounds.min,max:bounds.max}:{}), release, onChange: (v: string) => {draft.date = v; updateDate?.(v); sync();}},
                         {key: 'mode', name: 'Watched on', type: 'dropdown', options: [['', 'Not recorded'], ...WATCH_MODES.map(value => [value, value])], value: draft.viewingMode, onChange: (v: MovieLogDraft['viewingMode']) => {
                             delete draft.selectedTheater;
+                            updateVenue?.();
                             draft.viewingMode = v; draft.theater = [];
                             const screen = this.screen!;
                             for(const key of ['place','theater']){screen.settings[key].components[0]?.setValue('');screen.show(key,key==='theater'?v==='Theater':v==='Service or format');}
@@ -288,6 +371,11 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                     if (empty) empty.hidden = !!choices.size;
                 };
                 updateTheater();
+                updateDate = bindWatchDateHint(this.contentEl, today, context ?? undefined);
+                if (picker && host) {
+                    updateVenue = bindWatchVenueHint(app, picker, this.childLifetime.signal);
+                    updateVenue(draft.selectedTheater);
+                }
                 // Prefer an existing native dialog. Only supply semantics missing from this Movie sheet.
                 const dialog = this.containerEl?.matches('dialog, [role="dialog"], [role="alertdialog"]') ? this.containerEl : this.modalEl;
                 if (!dialog.hasAttribute('role') && !dialog.matches('dialog')) dialog.setAttribute('role', 'dialog');

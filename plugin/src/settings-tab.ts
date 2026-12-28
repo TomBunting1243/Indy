@@ -19,6 +19,72 @@ const linksHint = "Choose which links and actions appear on each collection’s 
 const wishlistLabel = "Wishlist for books and games";
 const sectionCommandsLabel = "Collection section commands";
 
+// A vertical scroll can cancel the pointer but still commit a native range
+// change just after touchend. Keep the preview local to this slider gesture.
+function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) => void, signal: AbortSignal) {
+    const options = {signal, passive: true};
+    let gesture: {pointer: number; touch?: number; start: number; abandoned?: number} | undefined;
+    let timer: number | undefined;
+    let restoring = false;
+    const restore = (hours: number) => {
+        // Native setValue refreshes the formatted label and can synchronously
+        // call onChange. That notification must not consume the trailing change.
+        restoring = true;
+        try { setPreview(hours); }
+        finally { restoring = false; }
+    };
+    const clear = () => {
+        gesture = undefined;
+        window.clearTimeout(timer);
+    };
+    const expire = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(clear, 120);
+    };
+    const cancel = () => {
+        if (!gesture || gesture.abandoned !== undefined) return;
+        const current = gesture;
+        current.abandoned = input.valueAsNumber;
+        restore(current.start);
+        if (gesture === current && current.touch === undefined) expire();
+    };
+    signal.addEventListener("abort", clear, {once: true});
+    input.addEventListener("keydown", clear, options);
+    input.addEventListener("pointerdown", event => {
+        if (!event.isPrimary) return;
+        clear();
+        if (event.pointerType === "touch") gesture = {pointer: event.pointerId, start: input.valueAsNumber};
+    }, options);
+    input.addEventListener("pointerup", event => {
+        if (gesture?.pointer === event.pointerId) clear();
+    }, options);
+    input.addEventListener("pointercancel", event => {
+        if (gesture?.pointer === event.pointerId) cancel();
+    }, options);
+    input.addEventListener("touchstart", event => {
+        if (gesture) gesture.touch ??= event.changedTouches[0]?.identifier;
+    }, options);
+    const finish = (event: TouchEvent) => {
+        if (!gesture || !Array.from(event.changedTouches).some(touch => touch.identifier === gesture?.touch)) return;
+        const current = gesture;
+        if (event.type === "touchcancel") cancel();
+        if (gesture !== current) return;
+        if (gesture.abandoned !== undefined) expire();
+        else clear();
+    };
+    input.addEventListener("touchcancel", finish, options);
+    input.addEventListener("touchend", finish, options);
+    return (value: number) => {
+        if (restoring) return true;
+        if (gesture?.abandoned === undefined) return false;
+        const {start, abandoned} = gesture;
+        clear();
+        if (value !== start && value !== abandoned) return false;
+        if (input.valueAsNumber !== start) restore(start);
+        return true;
+    };
+}
+
 export class SettingsPanel {
     private kind: PageKind = "movie";
     private linkMedium: LinkMedium = "movie";
@@ -34,6 +100,7 @@ export class SettingsPanel {
     private releaseAppearance?: () => void;
     private documentEditor?: import("./document-editor").DocumentEditor;
     private templateControls?: AbortController;
+    private cacheTouch?: AbortController;
 
     constructor(private readonly app: App, private plugin: LibraryPlugin & {autoHeader?: Pick<AutoHeader, 'schedule'>}, private readonly tab: {containerEl: HTMLElement}) {}
     private get containerEl(): HTMLElement {return this.tab.containerEl;}
@@ -69,6 +136,7 @@ export class SettingsPanel {
     }
 
     hide() {
+        this.cacheTouch?.abort();
         this.templateControls?.abort();
         this.clearHeaderWarning();
         this.headerRow = undefined;
@@ -105,6 +173,7 @@ export class SettingsPanel {
     }
 
     display() {
+        this.cacheTouch?.abort();
         const parent = this.containerEl, doc = parent.ownerDocument, active = doc.activeElement;
         const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? parent;
         const top = scroller.scrollTop;
@@ -235,7 +304,7 @@ export class SettingsPanel {
     }
 
     private pageControl<T>(setting: Setting, key: string, control: ValueComponent<T> & {onChange(fn: (value: T) => Promise<void>): unknown},
-        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void) {
+        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void, discard?: (value: T) => boolean) {
         const settings = this.plugin.settings, generation = this.displayGeneration;
         control.setValue(read(settings));
         let restoring = false;
@@ -247,6 +316,7 @@ export class SettingsPanel {
         control.onChange(async value => {
             if (restoring || this.plugin.disposed || settings !== this.plugin.settings || generation !== this.displayGeneration
                 || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
+            if (discard?.(value)) return;
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
             const request = new SettingsEdit(model => edit(model, value));
@@ -345,11 +415,20 @@ export class SettingsPanel {
                                 if (output) output.textContent = hours(value);
                             };
                             input?.addEventListener("input", () => display(input.valueAsNumber));
+                            let discard: ((value: number) => boolean) | undefined;
+                            if (input && Platform.isMobile) {
+                                slider.setInstant(false);
+                                this.cacheTouch = new AbortController();
+                                discard = guardCacheScroll(input, value => {
+                                    slider.setValue(value);
+                                    display(value);
+                                }, this.cacheTouch.signal);
+                            }
                             this.pageControl(setting, "metadata", slider, model => {
                                 const value = model.cacheMinutes.metadata / 60;
                                 display(value);
                                 return value;
-                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; });
+                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, discard);
                         });
                 });
             },

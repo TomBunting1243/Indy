@@ -594,3 +594,92 @@ body.show-inline-title .markdown-source-view.mod-cm6 .cm-sizer>.inline-title.lib
     &[aria-expanded="false"]:dir(rtl) .fp-hub-chevron { transform: rotate(180deg); }
   }
 }
+
+/* The sheet supplies the visible height. Embedded Lens pickers keep their
+   configured height, and inline naming keeps its own scrolling card. */
+body.is-mobile .modal.library-mobile-sheet.library-lens-sheet > .modal-content:has(> .library-lens-sheet-body) {
+  padding-block: 0;
+  overflow: hidden;
+  & :is(.library-lens-sheet-body,.fp-lens-host,.fp-lens,.fp-lens-picker,.jp.is-inline) {
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+  }
+  & :is(.fp-lens-host,.fp-lens) { grid-template-rows: minmax(0, 1fr); }
+  & .fp-lens-picker { container: lens-picker / size; }
+
+  /* Normally only results scroll. With tokens or wrapping controls the
+     picker can also scroll, keeping search alongside the native Close. */
+  & .fp-lens-picker > .jp.is-inline:not(:has(> .library-lens-naming)) {
+    overflow-y: auto;
+    scroll-padding-top: 64px;
+    & > .jp-bar {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--modal-background, var(--background-primary));
+    }
+    & .jp-suggest { max-height: min(280px, 100cqh - 72px); }
+    & > .jp-facets { flex-wrap: wrap; }
+    & > .jp-main { min-height: 76px; }
+    & > .jp-main > .jp-results {
+      min-height: 0;
+      overflow-y: auto;
+      &:has(> .jp-state) { align-content: safe center; }
+    }
+
+    @container lens-picker (min-width: 600px) and (max-height: 440px) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: 64px auto auto minmax(76px, 1fr);
+      /* The sticky bar needs the whole grid as its containing block. */
+      & > .jp-bar { grid-area: 1 / 1 / -1 / -1; align-self: start; }
+      & > .jp-head { grid-area: 2 / 1; padding: 2px 12px 2px 16px; }
+      & > .jp-facets { grid-area: 2 / 2; padding: 0 16px 0 0; }
+      & > .jp-search-filters { grid-area: 3 / 1 / 4 / -1; min-width: 0; }
+      & > .jp-main { grid-area: 4 / 1 / 5 / -1; }
+    }
+    /* At 734 × 188 usable points, keep 72 for a result below Search
+       and the 52px control row. Large counts can wrap before the chips collapse. */
+    @container lens-picker (min-width: 700px) and (max-height: 440px) {
+      &:has(> .jp-search-filters:not(:empty)) {
+        grid-template-columns: fit-content(43%) minmax(0, 1fr) fit-content(35%);
+        grid-template-rows: 64px auto minmax(72px, 1fr);
+        & > .jp-head { padding-right: 4px; }
+        & > .jp-search-filters { grid-area: 2 / 2; }
+        & > .jp-facets { grid-area: 2 / 3; padding-left: 4px; }
+        & > .jp-main { grid-area: 3 / 1 / 4 / -1; min-height: 72px; }
+      }
+    }
+    @container lens-picker (max-height: 440px) {
+      & > .jp-search-filters:not(:empty) {
+        min-height: 52px;
+        align-self: stretch;
+        align-items: center;
+        overflow-x: auto;
+        padding: 4px;
+        scroll-padding-inline: 4px;
+        & > .jp-token { max-width: min(220px, 100%); }
+        & > .jp-token > span { min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+        & > .jp-token > button { flex: 0 0 44px; height: 44px; opacity: 1; }
+        & > .jp-token.is-negated { color: color-mix(in srgb, var(--color-red) 46%, var(--text-normal)); }
+      }
+      & .jp-results > .jp-state {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 16px;
+        & > .jp-state-icon { display: none; }
+      }
+    }
+  }
+}
+
+/* Compact sheets put the shared Name label beside its field. */
+body.is-mobile .modal.library-mobile-sheet.library-lens-builder-modal.library-sheet-compact .library-lens-destination > .library-finish-group .setting-item:has(input[type="text"]) {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-block: 4px;
+}

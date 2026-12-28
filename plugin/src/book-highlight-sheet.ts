@@ -54,7 +54,7 @@ export async function openBookHighlight(app: App, file: TFile, path: string, sco
                 this.screen?.setError('');
                 this.sync();
             };
-            this.modalEl.addClass('library-ui');
+            this.modalEl.addClass('library-ui', 'library-book-highlight');
             const screen = this.screen = finishModal(this, {}, {
                 heading: 'Add highlight', icon: 'book-open', meta: path,
                 title: typeof frontmatter.Title === 'string' ? frontmatter.Title : file.basename,

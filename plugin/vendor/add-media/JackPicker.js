@@ -1,3 +1,4 @@
+const { libraryMotionReduced, onLibraryMotionChange } = require("../../src/motion-preference.ts");
 const { pickerImageUrl } = require("../../src/catalog-image.ts");
 /*
  * Library's bundled Add picker. Adapted from the JackPicker source recorded in
@@ -29,6 +30,35 @@ function JackPicker(options = undefined) {
             all[id] = { ...(all[id] || {}), ...value };
             window.localStorage.setItem(PREFS_KEY, JSON.stringify(all));
         } catch (_) {}
+    };
+
+    // A compact overlay or receipt can disappear before the picker has its
+    // final height. Follow only the focus and scroll position we restored.
+    const revealRecoveryFocus = (root, control, current) => {
+        const doc = root.ownerDocument;
+        const activeId = control.getAttribute("aria-activedescendant");
+        const target = activeId ? doc.getElementById(activeId) : control;
+        const results = activeId ? control.closest(".jp-results") : null;
+        const outer = root.scrollTop, inner = results?.scrollTop;
+        doc.defaultView.requestAnimationFrame(() => {
+            if (!current() || !root.isConnected || !root.contains(control) || doc.activeElement !== control ||
+                control.closest("[hidden],[inert]") || root.querySelector(":scope > .jp-peek") ||
+                root.scrollTop !== outer || results?.scrollTop !== inner ||
+                control.getAttribute("aria-activedescendant") !== activeId ||
+                !target || !control.contains(target) || (activeId && target.id !== activeId)) return;
+            // Reveal the option inside the results first. Re-measure before
+            // moving the outer picker past its sticky header.
+            const reveal = (scroller, inset = 0) => {
+                if (!scroller?.clientHeight || scroller.scrollHeight <= scroller.clientHeight) return;
+                const top = scroller.getBoundingClientRect().top;
+                const rect = target.getBoundingClientRect();
+                if (rect.top < top + inset) scroller.scrollTop -= Math.ceil(top + inset - rect.top);
+                else if (rect.bottom > top + scroller.clientHeight) scroller.scrollTop += Math.ceil(rect.bottom - top - scroller.clientHeight);
+            };
+            reveal(results);
+            const inset = parseFloat(doc.defaultView.getComputedStyle(root).scrollPaddingTop);
+            if (inset) reveal(root, inset);
+        });
     };
 
     /**
@@ -230,6 +260,12 @@ function JackPicker(options = undefined) {
         let destinationKey;
         let destinationChoice = null;
         let manualActions = null;
+        const manualTitle = "Add without lookup";
+        const labelManual = () => {
+            if (!manualActions) return;
+            secondary.setAttribute("aria-label", config.compact ? "Manual · " + manualTitle : manualTitle);
+            secondary.querySelector(".jp-manual-label").textContent = config.compact ? "Manual" : manualTitle;
+        };
 
         /* ---------------------------------------------- lens helpers */
         // The live lens: committed tokens plus whatever is typed so far
@@ -567,7 +603,7 @@ function JackPicker(options = undefined) {
                 const existing = (config.saved.list() || []).find((entry) => entry.lens === currentText);
                 menu.addSeparator();
                 if (existing) menu.addItem((item) => item.setTitle(`Remove "${existing.name}"`).setIcon("bookmark-minus").onClick(async () => { await config.saved.remove(existing.name); update(); }));
-                else if (currentText) menu.addItem((item) => item.setTitle("Save search…").setIcon("bookmark-plus").onClick(() => askName("Save search", suggestName(), async (name) => { await config.saved.save(name, currentText); update(); })));
+                else if (currentText) menu.addItem((item) => item.setTitle("Save search…").setIcon("bookmark-plus").onClick(() => askName("Save search", suggestName(), (name) => config.saved.save(name, currentText))));
             }
             const rect = sortButton.getBoundingClientRect();
             menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 }, doc);
@@ -576,11 +612,79 @@ function JackPicker(options = undefined) {
             const lens = liveLens();
             return [...lens.tokens.map((token) => Lens.describeToken(token, schema)), lens.text ? `"${lens.text}"` : ""].filter(Boolean).join(" · ").slice(0, 60);
         };
+        // Absolute overlays use the picker as their containing block. At keyboard
+        // height it can itself be scrolled, independently of results and receipts.
+        let naming = false;
+        const openOverlay = (prompt, row, opener) => {
+            closePeek?.();
+            const compact = config.compact && detail && !config.inline;
+            const offset = root.scrollTop;
+            const origin = compact ? opener || elementCache.get(row)?.button : doc.activeElement;
+            // Facets can move out of the bar on rotation. Release only our own inert state.
+            const suspended = compact || prompt
+                ? [...new Set([...root.children, facetsEl])].filter(el => !el.hasAttribute("inert")) : [];
+            for (const el of suspended) el.setAttribute("inert", "");
+            if (compact) {
+                root.scrollTop = 0;
+                root.classList.add("is-peeking");
+            }
+            naming = prompt;
+            const layer = root.createDiv({ cls: "jp-peek", attr: prompt ? {} : { role: "dialog", "aria-modal": "true" } });
+            const card = layer.createDiv({ cls: prompt ? "jp-peek-card is-prompt" : "jp-peek-card" });
+            const restore = () => {
+                if (destroyed || closePeek || !pickerActive() || root.closest("[hidden]")) return;
+                if (!compact) {
+                    if (prompt) {
+                        sortButton.focus({ preventScroll: true });
+                        if (doc.activeElement !== sortButton) input.focus({ preventScroll: true });
+                    } else if (origin?.isConnected && root.contains(origin)) origin.focus({preventScroll: true});
+                    return;
+                }
+                root.scrollTop = Math.min(offset, Math.max(0, root.scrollHeight - root.clientHeight));
+                const equivalent = opener && row && config.checkedPreview?.() === row && summary.querySelector(".jp-show-detail");
+                for (let target of [origin, equivalent, elementCache.get(row)?.button, container,
+                    root.querySelector('.jp-seg-source button[aria-pressed="true"]'), root.querySelector(".jp-source-menu"), sortButton]) {
+                    if (!target || !root.contains(target) || target.disabled || target.closest("[inert],[hidden]")) continue;
+                    if (target.matches('[role="option"]')) {
+                        // Press-and-hold and swipe bypass the listbox's keyboard cursor.
+                        // Resolve the live index again after any refresh or reordering.
+                        const index = indexOf(target);
+                        if (!container?.contains(target) || state.result?.items[index] !== row) continue;
+                        setActive(index, false);
+                        target = container;
+                    }
+                    target.focus({preventScroll: true});
+                    if (doc.activeElement !== target) continue;
+                    if (!prompt && target === container && root.closest(".library-mobile-sheet")) {
+                        revealRecoveryFocus(root, target, () => !destroyed && config.compact && !closePeek);
+                    }
+                    break;
+                }
+            };
+            const finish = action => {
+                if (closePeek !== close) return;
+                releaseHold?.();
+                if (!prompt) retirePreview(card);
+                closePeek = null;
+                peekRow = null;
+                naming = false;
+                layer.remove();
+                for (const el of suspended) el.removeAttribute("inert");
+                if (compact) root.classList.remove("is-peeking");
+                // Select/Deselect can replace the opener and change the footer height.
+                if (!compact) restore();
+                try { action?.(); } finally { if (compact) restore(); }
+            };
+            const close = () => finish();
+            closePeek = close;
+            peekRow = prompt ? null : row;
+            return {layer, card, close, finish};
+        };
+
         // A small in-sheet prompt (no window.prompt, which mobile Obsidian lacks).
         const askName = (title, initial, onDone) => {
-            root.querySelector(":scope > .jp-peek")?.remove();
-            const layer = root.createDiv({ cls: "jp-peek" });
-            const card = layer.createDiv({ cls: "jp-peek-card is-prompt" });
+            if (destroyed) return;
+            const {layer, card, close, finish} = openOverlay(true, null, sortButton);
             const titleId = `jp-prompt-${Math.random().toString(36).slice(2, 8)}`;
             card.createDiv({ cls: "jp-peek-title", text: title, attr: { id: titleId } });
             const field = card.createEl("input", { cls: "jp-prompt-input", attr: { type: "text", "aria-labelledby": titleId } });
@@ -588,12 +692,21 @@ function JackPicker(options = undefined) {
             const bar = card.createDiv({ cls: "jp-peek-actions" });
             const cancel = bar.createEl("button", { text: "Cancel", attr: { type: "button" } });
             const save = bar.createEl("button", { cls: "mod-cta", text: "Save", attr: { type: "button" } });
-            const close = () => { layer.remove(); input.focus(); };
-            const done = () => { const name = field.value.trim(); if (!name) return; layer.remove(); onDone(name); };
+            const done = () => {
+                const name = field.value.trim();
+                if (name) finish(() => onDone(name));
+            };
             cancel.addEventListener("click", close);
             save.addEventListener("click", done);
-            field.addEventListener("keydown", (event) => {
-                if (event.key === "Enter") { event.preventDefault(); done(); }
+            layer.addEventListener("keydown", (event) => {
+                if (closePeek !== close || event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+                if (event.key === "Tab") {
+                    if (event.shiftKey && event.target === field) { event.preventDefault(); save.focus(); }
+                    else if (!event.shiftKey && event.target === save) { event.preventDefault(); field.focus(); }
+                    return;
+                }
+                if (event.repeat || event.shiftKey) return;
+                if (event.key === "Enter" && event.target === field) { event.preventDefault(); done(); }
                 else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
             });
             field.focus({ preventScroll: true });
@@ -601,7 +714,32 @@ function JackPicker(options = undefined) {
         };
 
         /* ---------------------------------------------- results */
-        const pick = (row) => { rememberSearch(); config.onPick?.(row); };
+        // Only the user pick path earns a settle. The sheet can refuse a pick,
+        // and an accepted pick refreshes (and may replace) the button synchronously.
+        let stopSettle;
+        const pick = (row) => {
+            rememberSearch();
+            const selecting = config.compact && detail && !config.inline
+                && root.closest(".library-mobile-sheet.jp-modal.jp-sheet") && !config.isSelected?.(row);
+            config.onPick?.(row);
+            if (!selecting || !config.isSelected?.(row) || libraryMotionReduced(doc)) return;
+            const button = elementCache.get(row)?.button;
+            if (!button || !currentRow(button, row)) return;
+            const check = button.querySelector(".jp-check");
+            if (!check) return;
+            const finish = () => {
+                check.classList.remove("is-settling");
+                check.removeEventListener("animationend", finish);
+                check.removeEventListener("animationcancel", finish);
+                release();
+                stopSettle = null;
+            };
+            const release = onLibraryMotionChange(doc, reduced => { if (reduced) finish(); });
+            stopSettle = finish;
+            check.addEventListener("animationend", finish);
+            check.addEventListener("animationcancel", finish);
+            check.classList.add("is-settling");
+        };
         const coverEl = (parentEl, item) => {
             const cover = parentEl.createDiv({ cls: "jp-cover" });
             if (practice && item.cover) {
@@ -641,8 +779,51 @@ function JackPicker(options = undefined) {
             suppressClick.delete(event.target.closest?.("[role=option]"));
         }, true);
 
+        // Opening a preview makes the held row inert. Touchend still belongs
+        // to that row, but compatibility mouse events can hit the new overlay.
+        let releaseHold;
+        const ownHoldRelease = (pointerId, touchId) => {
+            const controller = new win.AbortController();
+            const {signal} = controller;
+            const capture = {capture: true, signal};
+            const stop = () => {
+                controller.abort();
+                releaseHold = null;
+            };
+            releaseHold = stop;
+            let release;
+            const end = event => {
+                const point = event.changedTouches
+                    ? Array.from(event.changedTouches).find(touch => touch.identifier === touchId)
+                    : event.pointerId === pointerId && event;
+                if (!point) return;
+                if (event.type.endsWith("cancel")) return stop();
+                release = point;
+                if (event.cancelable) event.preventDefault();
+            };
+            const compatibility = event => {
+                if (!release || !event.detail || !event.composedPath().includes(root)) return;
+                if (event.pointerType && event.pointerId !== pointerId) return;
+                if (Math.hypot(event.clientX - release.clientX, event.clientY - release.clientY) > 2) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (event.type === "click") stop();
+            };
+            win.addEventListener("blur", stop, {signal});
+            win.addEventListener("pointerdown", stop, capture);
+            win.addEventListener("touchstart", stop, {...capture, passive: true});
+            for (const type of ["pointerup", "pointercancel", "touchend", "touchcancel"]) {
+                win.addEventListener(type, end, {...capture, passive: false});
+            }
+            for (const type of ["mousedown", "mouseup", "click"]) win.addEventListener(type, compatibility, capture);
+        };
+
         const attachGestures = (el, wrap, row) => {
-            let startX = 0, startY = 0, axis = "", dx = 0, pressTimer = 0, pointerId = null;
+            let startX = 0, startY = 0, axis = "", dx = 0, pressTimer = 0, pointerId = null, touchId;
+            // Touch identifiers and pointer IDs are different namespaces.
+            if (detail && !config.inline) el.addEventListener("touchstart", event => {
+                if (pointerId != null && event.touches.length === 1) touchId = event.changedTouches[0]?.identifier;
+            }, {passive: true});
             const reset = () => {
                 win.clearTimeout(pressTimer);
                 if (cancelGesture === cancel) cancelGesture = null;
@@ -662,6 +843,7 @@ function JackPicker(options = undefined) {
             el.addEventListener("pointerdown", (event) => {
                 if (event.button !== 0 || event.isPrimary === false || !currentRow(el, row)) return;
                 cancelGesture = cancel;
+                touchId = undefined;
                 startX = event.clientX; startY = event.clientY; axis = ""; dx = 0; pointerId = event.pointerId;
                 el.style.transition = "";
                 if (config.onLongPress && event.pointerType !== "mouse") {
@@ -670,6 +852,7 @@ function JackPicker(options = undefined) {
                         suppressClick.add(el);
                         reset();
                         config.onLongPress(row);
+                        if (root.classList.contains("is-peeking")) ownHoldRelease(event.pointerId, touchId);
                     }, 450);
                 }
             });
@@ -714,7 +897,7 @@ function JackPicker(options = undefined) {
 
         const optionId = index => `${inputName.id}-result-${index}`;
         const itemSignature = (item, swipe, row) => [row === recommended, state.view, config.compact, swipe, item.title, item.year, item.meta, item.metaShort, item.film?.coming, item.badge, item.cover].join("|");
-        const resultMeta = text => config.compact && config.mediaKind === "tv"
+        const resultMeta = text => config.compact && (config.mediaKind === "tv" || config.mediaKind === "game")
             ? text.replace(/★ (?=\d)/gu, "★\u00a0") : text;
         const gridCaption = (el, item, row) => {
             const meta = [row === recommended && "Recommended", item.film?.coming || item.year, item.metaShort ?? item.meta].filter(Boolean).join(" · ");
@@ -870,6 +1053,8 @@ function JackPicker(options = undefined) {
             const focused = container?.contains(doc.activeElement);
             const scrollTop = results.scrollTop;
             observer?.disconnect();
+            // Clear the marker before detaching cached rows, even mid-animation.
+            stopSettle?.();
             container = null;
             results.empty();
             state.flat = [];
@@ -1177,32 +1362,19 @@ function JackPicker(options = undefined) {
             else previewTimer = win.setTimeout(show, 140);
         };
         // Phones: press-and-hold opens the same preview as a card over the list.
-        const peek = (row) => {
+        const peek = (row, opener) => {
             if (destroyed) return;
-            closePeek?.();
-            const origin = doc.activeElement;
-            const layer = root.createDiv({ cls: "jp-peek", attr: { role: "dialog", "aria-modal": "true" } });
-            const card = layer.createDiv({ cls: "jp-peek-card" });
-            const close = () => {
-                if (closePeek !== close) return;
-                retirePreview(card);
-                closePeek = null;
-                peekRow = null;
-                layer.remove();
-                if (!destroyed && origin?.isConnected && root.contains(origin)) origin.focus({preventScroll: true});
-            };
-            closePeek = close;
-            peekRow = row;
+            const {layer, card, close, finish} = openOverlay(false, row, opener);
             const selected = Boolean(config.isSelected?.(row));
             renderPreviewInto(card, row, {
                 actions: [
                     { text: "Close", run: close },
-                    { text: selected ? "Deselect" : "Select", cta: !selected, run: () => {
-                        if (closePeek !== close || !layer.isConnected || !root.contains(layer) || root.closest("[hidden], [inert]")) return;
+                    { text: selected ? "Deselect" : "Select", cta: !selected, run: event => {
+                        if (destroyed || closePeek !== close || peekRow !== row || !layer.isConnected || !root.contains(layer)
+                            || !layer.contains(event.currentTarget) || event.currentTarget.closest("[hidden], [inert]")) return;
                         if (selected !== Boolean(config.isSelected?.(row))) return;
                         if (!state.result?.items.includes(row) && !(selected && config.checkedPreview?.() === row)) return;
-                        close();
-                        pick(row);
+                        finish(() => pick(row));
                     } }
                 ]
             });
@@ -1243,13 +1415,18 @@ function JackPicker(options = undefined) {
             };
             const text = footer.summary?.() || "";
             const checked = config.checkedPreview?.();
-            if (text && checked && detail && config.preview && !aside?.offsetWidth && !(config.compact && footer.isBatch?.())) {
+            const batch = config.compact && detail && footer.isBatch?.();
+            if (text && checked && detail && config.preview && !aside?.offsetWidth && !batch) {
                 const show = summary.createEl("button", {cls: "jp-show-detail", attr: {type: "button", "aria-label": "Preview " + text.replace("\n", " · ")}});
                 show.createSpan({text});
                 icon(show.createSpan({attr: {"aria-hidden":"true"}}), "chevron-right");
-                show.addEventListener("click", () => { if (show.isConnected && config.checkedPreview?.() === checked) peek(checked); });
+                show.addEventListener("click", () => { if (show.isConnected && config.checkedPreview?.() === checked) peek(checked, show); });
                 beforeCount(show);
-            } else if (text) beforeCount(summary.createSpan({ text }));
+            } else if (text) {
+                const caption = summary.createSpan({ text });
+                if (batch && !footer.lockDestination) caption.setAttribute("data-jp-batch", "");
+                beforeCount(caption);
+            }
             if (added.length && !savedCountLink) {
                 const link = summary.createEl("button", { cls: "jp-link", text: label, attr: { type: "button" } });
                 savedCountLink = link;
@@ -1313,7 +1490,7 @@ function JackPicker(options = undefined) {
             }
             if (!primary) {
                 primary = actions.createEl("button", { cls: "mod-cta", attr: { type: "button" } });
-                primary.addEventListener("click", () => { if (!primary.disabled) footer.onPrimary?.(); });
+                primary.addEventListener("click", () => { if (!naming && !primary.disabled) footer.onPrimary?.(); });
             }
             destinationSeg?.querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.value === footer.destination?.())));
             if (destinationChoice) {
@@ -1331,10 +1508,9 @@ function JackPicker(options = undefined) {
             if (secondary) {
                 secondary.hidden = !secondarySpec;
                 if (secondarySpec) {
-                    const manual = detail && secondarySpec.text === "Add without lookup";
+                    const manual = detail && secondarySpec.text === manualTitle;
                     if (manual && secondary.parentElement !== manualActions) {
                         secondary.empty();
-                        secondary.setAttribute("aria-label", secondarySpec.text);
                         icon(secondary.createSpan({ cls: "jp-manual-icon", attr: { "aria-hidden": "true" } }), "pen-line");
                         secondary.createSpan({ cls: "jp-manual-label" });
                         manualActions = head.createDiv({ cls: "jp-actions jp-manual-actions" });
@@ -1346,12 +1522,27 @@ function JackPicker(options = undefined) {
                         secondary.removeAttribute("aria-label");
                         secondary.textContent = secondarySpec.text;
                     }
-                    if (manual) secondary.querySelector(".jp-manual-label").textContent = config.compact ? "Manual" : secondarySpec.text;
+                    if (manual) labelManual();
                     secondary.disabled = secondarySpec.enabled === false;
                 }
             }
-            primary.textContent = footer.primaryText?.() || "Add";
-            const disabled = footer.primaryEnabled ? !footer.primaryEnabled() : false;
+            const blockedSaved = footer.blockedSaved?.(state.result?.items || []);
+            const disabled = blockedSaved || (footer.primaryEnabled ? !footer.primaryEnabled() : false);
+            const visible = el => el && !el.hidden && win.getComputedStyle(el).display !== "none";
+            let action;
+            if (blockedSaved) {
+                action = { label: "Choose from Library" };
+            } else if (disabled && footer.blockedPlaythrough?.()) {
+                const named = visible(destinationChoice) || visible(destinationSeg)
+                    || (visible(titleEl) && /\bin progress\b/iu.test(titleEl.textContent));
+                action = { label: named ? "Choose one game" : "In progress · Choose one game",
+                    description: "A playthrough starts with one game." };
+            } else if (config.compact && footer.compactAction && visible(destinationChoice)) {
+                action = footer.compactAction();
+            }
+            primary.textContent = action?.label || footer.primaryText?.() || "Add";
+            if (action?.description) primary.setAttribute("aria-description", action.description);
+            else if (footer.blockedPlaythrough) primary.removeAttribute("aria-description");
             // Transfer focus before disabling Add. The browser keeps its keyboard
             // or pointer modality, and a later receipt never steals focus.
             if (submitting && disabled && config.compact && detail && doc.activeElement === primary
@@ -1605,6 +1796,7 @@ function JackPicker(options = undefined) {
             }
         });
         const onGlobalKey = (event) => {
+            if (naming || root.classList.contains("is-peeking")) return;
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
                 if (primary && !primary.disabled) config.footer?.onPrimary?.();
@@ -1623,6 +1815,7 @@ function JackPicker(options = undefined) {
             config.compact = compact;
             if (detail) renderTool();
             root.toggleClass("is-compact", compact);
+            labelManual();
             renderHint();
             if (!compact && config.preview && !aside) {
                 aside = main.createDiv({ cls: "jp-aside", attr: { "aria-live": "polite" } });
@@ -1686,6 +1879,42 @@ function JackPicker(options = undefined) {
             refresh() { compute({ keepScroll: true }); },
             invalidateStatus() { state.prepared = null; },
             refreshFooter: renderFooter,
+            // Recovery changes only selection. Do not rerun the search or fetch a new preview.
+            refreshSelection() {
+                for (const el of itemEls()) {
+                    const selected = Boolean(config.isSelected(state.result.items[indexOf(el)]));
+                    el.classList.toggle("is-selected", selected);
+                    el.setAttribute("aria-selected", String(selected));
+                }
+                if (aside && !asideRender && !config.compact && !aside.hidden && win.getComputedStyle(aside).display !== "none") {
+                    const checked = config.checkedPreview?.();
+                    const items = state.result?.items || [];
+                    const row = checked || items[state.active] || items[0] || null;
+                    aside.toggleClass("has-draft", Boolean(checked));
+                    if (!row || row !== previewRow) {
+                        win.clearTimeout(previewTimer);
+                        retirePreview(aside);
+                        lastControls = null;
+                        aside.scrollTop = 0;
+                        aside.empty();
+                        // Identity only. Leave the full preview unclaimed for the next ordinary highlight.
+                        previewRow = null;
+                        if (row) {
+                            const item = config.item(row);
+                            const head = aside.createDiv({cls: "jp-peek-head"});
+                            const cover = /^(?:app|capacitor):/iu.test(item.cover) ? item.cover : "";
+                            coverEl(head.createDiv({cls: "jp-peek-cover"}), {cover, icon: item.icon});
+                            const titles = head.createDiv({cls: "jp-peek-titles"});
+                            detail.identity(titles, item, config.mediaKind, null, renderValue);
+                        }
+                    }
+                    const outside = checked && !items.some(entry => entry === checked || config.isSelected?.(entry));
+                    const label = aside.querySelector(".jp-outside");
+                    if (!outside) label?.remove();
+                    else if (!label) aside.prepend(aside.createDiv({cls: "jp-outside", text: "Outside results"}));
+                }
+                renderFooter();
+            },
             savedReceiptTarget,
             dismissSuggestions,
             changeLayout,
@@ -1715,6 +1944,7 @@ function JackPicker(options = undefined) {
                 return () => retirePreview(box);
             },
             askName,
+            get naming() { return naming; },
             dismissPreview() { if (!closePeek) return false; closePeek(); return true; },
             get rows() { return state.rows; },
             reload() { update({ reload: true }); },
@@ -1723,6 +1953,7 @@ function JackPicker(options = undefined) {
             destroy() {
                 destroyed = true;
                 retireRecommendation();
+                stopSettle?.();
                 closePeek?.();
                 for (const box of previewTokens.keys()) retirePreview(box);
                 interrupt();
@@ -1948,6 +2179,7 @@ function JackPicker(options = undefined) {
                     }
                     if (this.step || modal.closest("[inert]")) return;
                     this.picker.refreshFooter();
+                    this.revealSavedRecovery();
                     this.picker.layoutPreview();
                     if (destinationFocus?.isConnected && (doc.activeElement === destinationFocus || doc.activeElement === doc.body)
                         && !destinationFocus.getClientRects().length) {
@@ -1995,6 +2227,7 @@ function JackPicker(options = undefined) {
                     this.savedResults.set(key, receipt);
                 }
                 this.picker?.invalidateStatus?.();
+                if (spec.guardSavedResults && this.selected.size) this.picker?.refreshFooter?.();
                 return () => {
                     for (const [key, prior] of previous) {
                         if (this.savedResults.get(key) !== receipt) continue;
@@ -2045,6 +2278,9 @@ function JackPicker(options = undefined) {
                 this.dock.className = "jp-receipts";
                 const message = this.dock.createDiv({ cls: "jp-message", attr: { role: "status" } });
                 message.append(row);
+                // Keep recovery reachable at the scroll end alongside ordinary receipts.
+                const recovery = this.guidance?.nextElementSibling?.closest(".jp-message");
+                if (recovery?.parentElement === this.dock) recovery.before(message);
                 this.receipts.set(row, transfer);
                 this.placeReceipts();
                 this.dock.scrollTop = this.dock.scrollHeight;
@@ -2066,13 +2302,163 @@ function JackPicker(options = undefined) {
                 this.contentEl.empty();
             }
 
+            savedStatus(source, row) {
+                return spec.sources[source].remote && spec.resultKey
+                    ? this.savedResults.get(spec.resultKey(row))?.destination : undefined;
+            }
+
+            // A badge is not an existing file binding. A receipt can also arrive
+            // while the user has already reselected the original provider row.
+            staleResult(source, row) {
+                return spec.guardSavedResults && !row.file && !row.existing && !row.manual && this.savedStatus(source, row);
+            }
+
+            blockedKeys() {
+                const keys = [];
+                for (const [key, {source, row}] of this.selected) {
+                    if (this.staleResult(source, row)) keys.push(key);
+                }
+                return keys;
+            }
+
+            deselectSaved(button) {
+                if (this.retired || this.step || this.busy || button !== this.guidance?.nextElementSibling
+                    || !this.receiptArea()?.contains(button) || button.closest("[hidden],[inert]")) return;
+                // Undo and newer picks may have changed the selection since the count was painted.
+                for (const key of this.blockedKeys()) this.selected.delete(key);
+                this.refusedSaved = null;
+                this.picker.refreshSelection();
+            }
+
+            // Never recenter an existing recovery on provider refresh, viewport
+            // scroll or a repeated resize event. Only scroll the picker itself.
+            revealSavedRecovery() {
+                const button = this.guidance?.nextElementSibling;
+                const root = this.picker?.root;
+                if (!button || !this.compact || this.step || this.retired || !root?.isConnected ||
+                    !this.modalEl.classList.contains("library-mobile-sheet") || !root.contains(button) ||
+                    root.closest("[hidden],[inert]") || root.querySelector(":scope > .jp-peek")) return;
+                const height = root.clientHeight;
+                if (!height || (this.recoveryLayout?.root === root && this.recoveryLayout.height === height)) return;
+                const layout = this.recoveryLayout = {root, height};
+                const doc = root.ownerDocument, win = doc.defaultView;
+                const focus = doc.activeElement;
+                // Treat this height as handled even after Search loses focus.
+                if (focus === this.picker.input || root.scrollHeight <= height) return;
+                const reveal = () => {
+                    const inset = parseFloat(win.getComputedStyle(root).scrollPaddingTop);
+                    if (!inset) return;
+                    const top = root.getBoundingClientRect().top;
+                    const footer = this.dock.parentElement.getBoundingClientRect();
+                    const fits = footer.height <= height - inset;
+                    const target = fits ? footer : button.getBoundingClientRect();
+                    if (target.bottom > top + height) root.scrollTop += Math.ceil(target.bottom - top - height);
+                    else if (target.top < top + inset) root.scrollTop -= Math.ceil(top + inset - target.top);
+                    return fits;
+                };
+                if (reveal() !== false) return;
+
+                // The keyboard can remove the bottom inset after the picker has
+                // already reached its final height. Recheck a tall footer once.
+                const offset = root.scrollTop, destination = this.destination;
+                const picked = [...this.selected], revision = this.picker.searchRevision;
+                const interactions = new win.AbortController();
+                const stop = () => interactions.abort();
+                for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "input", "focusin"]) {
+                    doc.addEventListener(event, stop, {capture: true, passive: true, signal: interactions.signal});
+                }
+                win.setTimeout(() => {
+                    if (interactions.signal.aborted) return;
+                    stop();
+                    if (layout !== this.recoveryLayout || this.retired || this.step || !this.compact ||
+                        this.picker?.root !== root || root.clientHeight !== height || root.scrollTop !== offset ||
+                        !root.isConnected || !this.modalEl.contains(root) || doc.activeElement !== focus ||
+                        button !== this.guidance?.nextElementSibling || !root.contains(button) ||
+                        button.closest("[hidden],[inert]") || root.querySelector(":scope > .jp-peek") ||
+                        this.destination !== destination || this.picker.searchRevision !== revision ||
+                        this.selected.size !== picked.length || picked.some(([key, entry]) => this.selected.get(key) !== entry)) return;
+                    reveal();
+                }, 120);
+            }
+
+            clearGuidance() {
+                this.recoveryLayout = null;
+                const button = this.guidance?.nextElementSibling;
+                const focused = button && button.ownerDocument.activeElement === button;
+                this.removeGuidance?.();
+                this.guidance = this.removeGuidance = null;
+                if (!focused || this.retired || this.step) return;
+                const root = this.picker.root;
+                if (!root.isConnected || root.closest("[hidden],[inert]") || root.querySelector(":scope > .jp-peek")) return;
+                for (const selector of ['.jp-results > [role="listbox"][aria-activedescendant]',
+                    '.jp-seg-source button[aria-pressed="true"]', '.jp-source-menu']) {
+                    const control = root.querySelector(selector);
+                    if (!control) continue;
+                    control.focus({preventScroll: true});
+                    if (root.ownerDocument.activeElement !== control) continue;
+                    if (this.compact && this.modalEl.classList.contains("library-mobile-sheet")) {
+                        revealRecoveryFocus(root, control, () => !this.retired && !this.step && this.compact &&
+                            this.picker?.root === root && this.modalEl.contains(root));
+                    }
+                    break;
+                }
+            }
+
+            refuseSaved(row) {
+                if (!this.staleResult(this.source, row)) return false;
+                this.refusedSaved = {key: spec.resultKey(row), query: this.picker.input.value, revision: this.picker.searchRevision};
+                this.picker.refreshFooter();
+                return true;
+            }
+
+            savedGuidance(items) {
+                const count = this.blockedKeys().length;
+                // The previous provider page can still be visible while the next query loads.
+                const refused = this.refusedSaved;
+                if (refused && (refused.query !== this.picker.input.value || refused.revision !== this.picker.searchRevision
+                    || !items.some(row => spec.resultKey(row) === refused.key && this.staleResult(this.source, row)))) {
+                    this.refusedSaved = null;
+                }
+                const text = count ? (count === 1 ? `1 selected ${one} is already saved.` : `${count} selected ${many} are already saved.`)
+                    : this.refusedSaved ? `Already saved. Choose this ${one} from Library.` : "";
+                if (count && this.guidance?.nextElementSibling) {
+                    if (text !== this.guidance.textContent) this.guidance.textContent = text;
+                } else if (text !== (this.guidance?.textContent || "")) {
+                    this.clearGuidance();
+                    if (text && !this.step && this.picker?.root.isConnected) {
+                        const line = this.contentEl.ownerDocument.createElement("div");
+                        line.className = count ? "jp-toast" : "jp-progress";
+                        this.removeGuidance = this.showReceipt(line, () => this.clearGuidance());
+                        if (this.removeGuidance) {
+                            this.guidance = line.createSpan({text});
+                            if (count) {
+                                const button = line.createEl("button", {text: "Deselect saved", attr: {
+                                    type: "button", "aria-description": "Keeps your other selections and all saved changes."
+                                }});
+                                button.addEventListener("click", () => this.deselectSaved(button));
+                                if (this.compact && this.modalEl.classList.contains("library-mobile-sheet")) {
+                                    if (button.ownerDocument.activeElement === this.picker.input) this.revealSavedRecovery();
+                                    else button.ownerDocument.defaultView.requestAnimationFrame(() => {
+                                        if (button === this.guidance?.nextElementSibling) this.revealSavedRecovery();
+                                    });
+                                }
+                            }
+                            this.dock.scrollTop = this.dock.scrollHeight;
+                        }
+                    }
+                }
+                return count > 0;
+            }
+
             render() {
+                this.refusedSaved = null;
                 this.picker?.destroy();
                 this.contentEl.empty();
-                const source = spec.sources[this.source];
+                const sourceKey = this.source;
+                const source = spec.sources[sourceKey];
                 const sheet = this;
                 const savedStatus = source.remote && spec.resultKey
-                    ? row => this.savedResults.get(spec.resultKey(row))?.destination : undefined;
+                    ? row => this.savedStatus(sourceKey, row) : undefined;
                 this.picker = mount(this.contentEl, {
                     app: appRef, obsidian, Lens: spec.Lens,
                     id: `${spec.id}:${this.source}`,
@@ -2123,7 +2509,9 @@ function JackPicker(options = undefined) {
                     preview: source.preview,
                     previewControls: source.previewControls ? (row, el) => source.previewControls(row, el, this) : null,
                     swipe: spec.swipe ? {
-                        right: spec.swipe.right && { ...spec.swipe.right, run: (row) => spec.swipe.right.run(row, this) },
+                        right: spec.swipe.right && { ...spec.swipe.right, run: (row) => {
+                            if (!this.refuseSaved(row)) return spec.swipe.right.run(row, this);
+                        } },
                         left: spec.swipe.left && { ...spec.swipe.left, run: (row) => spec.swipe.left.run(row, this) }
                     } : null,
                     saved: typeof spec.saved === "function" ? spec.saved(this.source) : spec.saved,
@@ -2154,16 +2542,23 @@ function JackPicker(options = undefined) {
                             sheet.app.workspace.getLeaf(false).openFile(file);
                         } })),
                         primaryText: () => (this.busy ? `Adding ${this.selected.size}…` : (spec.primaryText?.(this.selected.size, this.destination) || (this.selected.size > 1 ? `Add ${this.selected.size} ${many} to ${String(statusLabel(this.destination)).toLowerCase()}` : `Add to ${String(statusLabel(this.destination)).toLowerCase()}`))),
+                        compactAction: spec.compactDestinationActions ? () => this.compactAction() : null,
+                        blockedSaved: spec.guardSavedResults ? items => this.savedGuidance(items) : null,
+                        blockedPlaythrough: mediaKind === "game" && spec.canCommit
+                            ? () => !this.busy && this.destination === "In Progress" && this.selected.size > 1 : null,
                         primaryEnabled: () => !this.busy && this.selected.size > 0 && (spec.canCommit ? spec.canCommit(this) : true),
                         onPrimary: () => this.commit(),
                         secondary: spec.secondary ? () => spec.secondary(this) : null
                     }
                 });
                 this.placeReceipts();
+                if (spec.guardSavedResults) this.savedGuidance(this.picker.items);
             }
 
             /** A step over the picker (details, rating). Back returns to the same list. */
             showStep(stepSpec) {
+                this.clearGuidance();
+                this.refusedSaved = null;
                 this.picker.root.hidden = true;
                 this.step?.close();
                 const api = showStep(this.contentEl, {
@@ -2197,8 +2592,35 @@ function JackPicker(options = undefined) {
 
             selectedRows() { return [...this.selected.values()].map((entry) => entry.row); }
 
+            // With the destination visible beside the button, describe the next action.
+            compactAction() {
+                if (this.busy) return null;
+                const count = this.selected.size;
+                if (mediaKind === "game" && this.destination === "In Progress") {
+                    const entry = this.selected.values().next().value;
+                    const known = entry && (entry.row.file || entry.row.existing);
+                    return { label: known ? "Start playing…" : "Add and start…" };
+                }
+                if (mediaKind === "tv" && this.destination === "Completed") return { label: "Log finish…" };
+                if (!(mediaKind === "tv" && this.destination === "Watching" || mediaKind === "book" && this.destination === "Reading")) return null;
+                let existing = 0;
+                for (const { source, row } of this.selected.values()) {
+                    if (row.file || row.existing) existing++;
+                    // A live receipt can outlast the search snapshot. It does not establish a file identity.
+                    else if (this.savedStatus(source, row)) return { label: "Add or update" };
+                }
+                if (existing && existing !== count) return { label: "Add or update" };
+                if (existing) return { label: mediaKind === "tv" ? "Mark as watching" : "Mark as reading" };
+                return { label: count > 1 ? `Add ${count} ${many}` : `Add ${one}` };
+            }
+
             /** Select rows programmatically (a resolved link, a bulk match). */
             select(rows) {
+                if (spec.guardSavedResults) {
+                    this.refusedSaved = null;
+                    rows = rows.filter(row => !this.refuseSaved(row));
+                    if (!rows.length) return;
+                }
                 if (!multiFor(this.source)) [...this.selected].forEach(([key, entry]) => { if (entry.source === this.source) this.selected.delete(key); });
                 (multiFor(this.source) ? rows : rows.slice(0, 1)).forEach((row) => this.selected.set(spec.keyOf(row), { row, source: this.source }));
                 this.picker.refresh();
@@ -2218,7 +2640,10 @@ function JackPicker(options = undefined) {
             }
 
             pick(row) {
-                const allowed = spec.canPick ? spec.canPick(row) : true;
+                this.refusedSaved = null;
+                const deselect = spec.guardSavedResults && this.selected.has(spec.keyOf(row));
+                if (!deselect && this.refuseSaved(row)) return;
+                const allowed = !deselect && spec.canPick ? spec.canPick(row) : true;
                 if (allowed !== true) { new Notice(String(allowed)); return; }
                 const key = spec.keyOf(row);
                 const multi = multiFor(this.source);
@@ -2233,8 +2658,8 @@ function JackPicker(options = undefined) {
             }
 
             async commit() {
-                if (this.busy || this.step || !this.selected.size || !this.modalEl.isConnected || this.modalEl.inert) return;
-                if (spec.canCommit && !spec.canCommit(this)) { this.picker.refreshFooter(); return; }
+                if (this.busy || this.step || this.picker?.naming || !this.selected.size || !this.modalEl.isConnected || this.modalEl.inert) return;
+                if ((spec.guardSavedResults && this.blockedKeys().length) || (spec.canCommit && !spec.canCommit(this))) { this.picker.refreshFooter(); return; }
                 this.busy = true;
                 const rows = [...this.selected.entries()];
                 this.picker.refreshFooter({ submitting: true });

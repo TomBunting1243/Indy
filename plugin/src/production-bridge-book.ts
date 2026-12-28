@@ -70,7 +70,10 @@ class BookUpdatePicker extends MobileSuggestModal<BookRecord> {
         super(app);
         this.modalEl.addClass('library-book-update-picker');
         this.setPlaceholder(work ? 'ISBN-10 or ISBN-13' : 'Find this book on Open Library');
-        if (work) this.emptyStateText = 'Enter the ISBN from your copy.';
+        this.emptyStateText = this.instruction;
+    }
+    private get instruction(): string {
+        return this.work ? 'Enter the ISBN from your copy.' : 'Enter a title, author or ISBN.';
     }
     onOpen(): void {void super.onOpen(); this.inputEl.value = this.initial; this.inputEl.dispatchEvent(new Event('input', {bubbles: true}));}
     async getSuggestions(query: string): Promise<BookRecord[]> {
@@ -78,15 +81,15 @@ class BookUpdatePicker extends MobileSuggestModal<BookRecord> {
         this.latest = [];
         const current = () => generation === this.generation && this.active();
         if (!current()) return [];
-        if (this.work && !query.trim()) {
-            this.emptyStateText = 'Enter the ISBN from your copy.';
+        if (!query.trim()) {
+            this.emptyStateText = this.instruction;
             return [];
         }
         try {
             const results = this.work ? [await matchWorkEdition(this.provider, this.work, query, current)]
                 : await bookMatches(this.provider, query.trim());
             if (current()) {
-                this.emptyStateText = this.work ? 'Enter the ISBN from your copy.' : 'No matches. Try a title, author or ISBN.';
+                this.emptyStateText = this.work ? this.instruction : 'No matches. Try a title, author or ISBN.';
                 this.latest = results;
             }
         } catch (error) {

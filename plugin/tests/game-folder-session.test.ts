@@ -302,6 +302,50 @@ async function chooseFinish() {
     return action!;
 }
 
+describe('Game sheet clarity', () => {
+    it.each(['desktop', 'mobile', 'mobile with finish'])('keeps the Hours example separate from the draft on %s', async variant => {
+        const f = fixture(), file = f.addFile(startedBytes());
+        const mobile = variant !== 'desktop';
+        document.body.classList.toggle('is-mobile', mobile);
+        cleanups.push(() => document.body.classList.remove('is-mobile'));
+        const pending = openGameSheet(f.app, finishSheet, {}, file, 'session', today,
+            {started, finishFrom: variant === 'mobile with finish' ? started : undefined});
+        const hours = document.querySelector<HTMLInputElement>('input[type=number]')!;
+        expect(hours.placeholder).toBe(mobile ? 'e.g. 1.5' : '1.5');
+        expect(hours.value).toBe('');
+        expect(hours.getAttribute('aria-required')).toBe(mobile ? 'true' : null);
+        expect(primary().disabled).toBe(true);
+        if (variant === 'mobile with finish') {
+            await chooseFinish();
+            expect(hours.hasAttribute('aria-required')).toBe(false);
+            expect(primary().disabled).toBe(false);
+            type(actionSelector, 'session');
+            expect(hours.getAttribute('aria-required')).toBe('true');
+            expect(primary().disabled).toBe(true);
+        }
+        type('input[type=number]', '1.25');
+        expect(primary().disabled).toBe(false);
+        primary().click();
+        expect(await pending).toMatchObject({mode: 'session', hours: '1.25'});
+    });
+
+    it.each(['desktop', 'mobile', 'mobile move'])('explains direct Abandon separately from a move on %s', async variant => {
+        const f = fixture(), file = f.addFile(sessionBytes());
+        document.body.classList.toggle('is-mobile', variant !== 'desktop');
+        cleanups.push(() => document.body.classList.remove('is-mobile'));
+        const pending = openGameSheet(f.app, finishSheet, {}, file, 'abandon', today, {
+            started, playthrough: 1, moveTo: variant === 'mobile move' ? 'Backlog' : undefined,
+            frontmatter: {Developer: 'Coast', 'Primary Platform': 'Switch'},
+        });
+        expect(document.querySelector('.library-finish-meta')?.textContent).toBe(variant === 'mobile move'
+            ? 'Playthrough 1 will end and stay in your history as Abandoned. Your hours and notes will be kept.'
+            : variant === 'mobile' ? 'Ends this playthrough as Abandoned. Your logged hours and notes are kept.' : 'Coast · Switch');
+        expect(primary().textContent).toBe(variant === 'mobile move' ? 'End and move' : 'Abandon');
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        expect(await pending).toBeNull();
+    });
+});
+
 describe('Finish this playthrough within the scoped Game session sheet', () => {
     it('leaves Finish out of ordinary session sheets and a conflicting scoped note', async () => {
         const f = fixture(), before = startedBytes().replace('Status: In Progress', 'Status: In Progress\r\nQueue Position: 3');
@@ -777,12 +821,27 @@ describe('production Start and session controls in a custom folder', () => {
         expect(recentChanges()).toEqual([]);
     });
 
+    it.each([
+        [{playthrough: 3, started: '2026-03-02'}, 'Playthrough 3 · Started 2 Mar 2026'],
+        [{playthrough: 1, started: '2026-02-30'}, 'Playthrough 1'],
+        [{legacy: true, started: '2026-03-01'}, 'Started 1 Mar 2026'],
+        [{}, ''],
+    ] as const)('separates the discard consequence from known run facts %o', async (context, facts) => {
+        const f = fixture(), file = f.addFile(startedBytes());
+        const pending = openGameSheet(f.app, finishSheet, {}, file, 'discard', today, context);
+        const lines = [...document.querySelectorAll('.library-finish-meta')].map(el => el.textContent);
+        expect(lines).toEqual([facts, 'legacy' in context ? 'This discards the playthrough. Your notes stay.'
+            : 'This removes the playthrough from history. Your notes stay.']);
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        expect(await pending).toBeNull();
+    });
+
     it.each([false, true])('offers only current discard choices and rechecks on save (Wishlist %s)', async enabled => {
         const f = fixture(), file = f.addFile(startedBytes());
         const preference = {enabled};
         cleanups.push(bindWishlist(f.app, () => preference.enabled));
         const pending = openGameSheet(f.app, finishSheet, {}, file, 'discard', today, {playthrough: 1});
-        const select = document.querySelector<HTMLSelectElement>('[data-field="Then"] select')!;
+        const select = document.querySelector<HTMLSelectElement>('[data-field="Move to"] select')!;
         expect([...select.options].map(item => item.value)).toEqual(enabled
             ? ['Queue', 'Backlog', 'Wishlist', 'Index'] : ['Queue', 'Backlog', 'Index']);
         expect(select.value).toBe('Backlog');

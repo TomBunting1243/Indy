@@ -497,6 +497,10 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             },
             destination: playlist ? "Backlog" : target || "Backlog",
             lockDestination: Boolean(target),
+            guardSavedResults: manualAvailable,
+            compactDestinationActions: manualAvailable && !target && (!options.label || options.label === "Add game"),
+            // Start opens one playthrough sheet. Keep the batch intact for other destinations.
+            canCommit: current => current.destination !== "In Progress" || current.selected.size === 1,
             secondary: manualAvailable ? current => current.source === "igdb" ? {
                 text: "Add without lookup",
                 enabled: !current.busy && !onlineAdds,
@@ -593,7 +597,10 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                     lens: { text: options.initialSearch || "", tokens: target ? [{ key: "status", negate: true, op: "is", values: [target] }] : [] },
                     facets: ["status", "platform", "genre", "franchise", "decade", "mode"],
                     flags: ["favorite", "started", "steam"],
-                    placeholder: () => `Search ${(counts.game ??= gameNotes().length)} games`,
+                    placeholder: () => {
+                        const count = counts.game ??= gameNotes().length;
+                        return `Search ${count.toLocaleString()} ${count === 1 ? "game" : "games"}`;
+                    },
                     rows: localNotes,
                     preview,
                     item: (row) => {

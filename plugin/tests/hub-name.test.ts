@@ -5,6 +5,7 @@ import {hubPlaylistPlan, openNativeHubAction, type HubActionContext} from '../sr
 import {createPerson} from '../src/person-links';
 import {syncHubLifecycle} from '../src/native-hub-lifecycle';
 
+let mobileLayout = false;
 vi.mock('obsidian', async original => ({
     ...await original<typeof import('./obsidian-mock')>(),
     Modal: class {
@@ -13,6 +14,7 @@ vi.mock('obsidian', async original => ({
         constructor(public app: unknown) {}
         setTitle(value: string) {this.modalEl.setAttribute('aria-label', value);}
         open() {
+            if (mobileLayout) this.modalEl.classList.add('library-mobile-sheet');
             document.body.append(this.modalEl);
             this.modalEl.addEventListener('keydown', event => {if (event.key === 'Escape') this.close();});
             this.onOpen();
@@ -35,7 +37,7 @@ vi.mock('../src/native-hub-lifecycle', () => ({
     syncHubLifecycle: vi.fn(),
 }));
 installObsidianDom();
-afterEach(() => {document.body.replaceChildren(); vi.resetAllMocks();});
+afterEach(() => {mobileLayout = false; document.body.replaceChildren(); vi.resetAllMocks();});
 function setup(action: 'person' | 'playlist' | 'lifecycle') {
     const mock = createMockApp(), path = 'Library/Movies/Movies.md';
     const file = mock.addFile(path, '# Movies');
@@ -77,6 +79,36 @@ it('uses TV playlist wording, preserving existing notes under Playlists', async 
     document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await vi.waitFor(() => expect(document.querySelector('[role="status"]')?.textContent).toBe('A playlist named “Comedies” already exists'));
     expect(input.value).toBe('Comedies');
+    expect(create).not.toHaveBeenCalled();
+});
+
+it('keeps mobile playlist actions connected to the form and retains the name on Cancel then Keep editing', async () => {
+    mobileLayout = true;
+    const mock = setup('playlist');
+    const create = vi.spyOn(mock.app.vault, 'create');
+    const field = type('Friday picks');
+    const form = field.form!;
+    const footer = document.querySelector('.library-hub-action > .library-mobile-sheet-footer')!;
+    expect(field.labels?.[0]?.textContent).toBe('Playlist name');
+    expect(field.labels?.[0]?.nextElementSibling).toBe(field.parentElement);
+    expect(field.parentElement?.nextElementSibling?.id).toBe(field.getAttribute('aria-describedby'));
+    expect(footer.classList.contains('library-playlist-actions')).toBe(true);
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('Library/Movies/Playlists');
+    expect(footer.contains(button('Cancel'))).toBe(true);
+    expect(footer.contains(button('Create'))).toBe(true);
+    expect(button('Create').form).toBe(form);
+    expect(form.contains(footer)).toBe(false);
+    field.setSelectionRange(1, 5);
+    button('Cancel').click();
+    button('Keep editing').click();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(field);
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['Friday picks', 1, 5]);
+    expect(create).not.toHaveBeenCalled();
+    type('A/B');
+    button('Create').click();
+    await vi.waitFor(() => expect(form.querySelector('[role="status"]')?.textContent).toContain('Enter a name'));
+    expect(button('Create').disabled).toBe(false);
     expect(create).not.toHaveBeenCalled();
 });
 

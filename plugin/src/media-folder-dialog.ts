@@ -2,6 +2,7 @@ import {TFolder, type TAbstractFile, type Vault} from 'obsidian';
 import {actions, button} from './kit/button';
 import {card} from './kit/card';
 import {field} from './kit/field';
+import {bindSetupDialogViewport, focusReturnedFolder} from './setup-dialog-viewport';
 import {formatNumber} from './kit/format';
 import {icon} from './kit/icon';
 import {list, row} from './kit/row';
@@ -174,6 +175,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         frameEvents = new Controller();
         const {signal} = frameEvents;
         content.empty();
+        dialog.removeAttribute('aria-describedby');
         announcement.empty();
         const header = content.createDiv('setup-head');
         const heading = header.createEl('h2', {text: title, attr: {id: id + '-heading', tabindex: -1}});
@@ -193,7 +195,13 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
     function cancelDraft() {
         if (busy) return;
         if (!dirty()) return close({kind: 'cancelled'});
-        const {signal} = frame('Discard unsaved folder choices?', () => review());
+        const {signal, body, heading} = frame('Discard unsaved folder choices?', () => review());
+        if (document.body.classList.contains('is-mobile')) {
+            const message = body.createDiv('setup-discard');
+            message.append(heading);
+            const description = message.createEl('p', {text: 'Folders you created will stay in your vault.', attr: {id: id + '-discard'}});
+            dialog.setAttr('aria-describedby', description.id);
+        }
         const bar = actions(footer());
         button(bar, {kind: 'secondary', label: 'Keep editing', signal, onClick: () => review()}).focus();
         button(bar, {kind: 'primary', label: 'Discard choices', signal, onClick: () => close({kind: 'cancelled'})});
@@ -225,7 +233,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         chosenFolders.set(medium, choice.folder);
     }
 
-    function review(focusIndex?: number, notice = '') {
+    function review(focusIndex?: number, notice = '', returning = false) {
         const {body, signal} = frame('Media folders', cancelDraft);
         const issues = validation();
         const unsupported = snapshot !== undefined && snapshot.version !== 1;
@@ -379,8 +387,9 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             disabled: unsupported || noFolders || Boolean(conflict) || (Boolean(snapshot) && !dirty() && !issues.some(Boolean)), onClick: () => { void saveDraft(); }});
         if (changedAssignment) save.setAttr('aria-describedby', id + '-playlists');
         if (notice) announcement.setText(notice);
-        if (focusIndex !== undefined) controls[focusIndex].control.focus();
-        else reviewCurrent?.focus();
+        if (focusIndex === undefined) reviewCurrent?.focus();
+        else if (returning) focusReturnedFolder(body, controls[focusIndex].control, signal);
+        else controls[focusIndex].control.focus();
 
         async function saveDraft() {
             if (busy || conflict || unsupported || noFolders || !ownerActive()) return;
@@ -421,7 +430,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
     async function picker(i: number, query = '', focus: 'search' | 'custom' | 'standard' = 'search', notice = '') {
         if (!ownerActive()) return;
         const medium = media[i];
-        const back = () => review(i);
+        const back = () => review(i, '', true);
         const {body, heading, signal} = frame('Choose a folder for ' + medium.name, back);
         const listId = id + '-options';
         const roster: FolderChoice[] = [];
@@ -436,13 +445,14 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         input.setAttr('aria-controls', listId);
         input.setAttr('aria-autocomplete', 'list');
         const standardPath = LEGACY_MEDIA_FOLDERS[medium.id];
-        const recommendation = body.createDiv();
-        const error = body.createDiv({attr: {role: 'alert'}});
+        const results = body.createDiv('setup-folder-results');
+        const recommendation = results.createDiv();
+        const error = results.createDiv({attr: {role: 'alert'}});
         if (notice) error.createDiv({cls: 'setup-warning', text: notice});
         let standard: ReturnType<typeof planStandardMediaFolder>;
         let trigger: HTMLButtonElement | undefined;
-        const choices = body.createDiv({cls: 'setup-options', attr: {id: listId, role: 'listbox', 'aria-label': 'Vault folders'}});
-        const state = body.createDiv({attr: {'aria-live': 'polite'}});
+        const choices = results.createDiv({cls: 'setup-options', attr: {id: listId, role: 'listbox', 'aria-label': 'Vault folders'}});
+        const state = results.createDiv({attr: {'aria-live': 'polite'}});
         const bar = actions(footer());
         button(bar, {kind: 'secondary', label: 'Cancel', signal, onClick: back});
         const create = button(bar, {kind: 'secondary', label: 'Create custom folder…', signal, disabled: true,
@@ -457,7 +467,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 }
             }
             if (vault.getFolderByPath(choice.path) !== choice.folder || choice.folder.path !== choice.path) {
-                review(i, 'This folder is unavailable. Choose it again.');
+                review(i, 'This folder is unavailable. Choose it again.', true);
                 return;
             }
             assign(medium.id, choice);
@@ -513,7 +523,18 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 option.setAttr('aria-selected', String(path === draft[medium.id]));
                 if (path === draft[medium.id]) icon(option, 'check');
             });
-            highlight();
+            const current = highlight();
+            if (empty || !current || !revealOption(current)) results.scrollTop = 0;
+        }
+
+        // Only compact search gives the results an independent scrollport.
+        // Scroll the entire option, including any conflict hint, without moving the field.
+        function revealOption(current: Element) {
+            if (document.defaultView?.getComputedStyle(results).overflowY !== 'auto') return false;
+            const port = results.getBoundingClientRect(), box = current.getBoundingClientRect();
+            if (box.top < port.top || box.height > port.height) results.scrollTop += box.top - port.top;
+            else if (box.bottom > port.bottom) results.scrollTop += box.bottom - port.bottom;
+            return true;
         }
 
         function highlight() {
@@ -532,9 +553,21 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 event.preventDefault();
                 const down = event.key === 'ArrowDown';
                 active = active < 0 ? (down ? 0 : paths.length - 1) : (active + (down ? 1 : -1) + paths.length) % paths.length;
-                highlight()?.scrollIntoView({block: 'nearest'});
+                const current = highlight();
+                if (current && !revealOption(current)) current.scrollIntoView({block: 'nearest'});
             }
         }, {signal});
+
+        const Observer = document.defaultView?.ResizeObserver;
+        if (Observer && document.body.classList.contains('is-mobile')) {
+            const observer = new Observer(() => {
+                if (signal.aborted || !input.value.trim()) return;
+                const current = choices.querySelector('.is-active');
+                if (current) revealOption(current);
+            });
+            observer.observe(results);
+            signal.addEventListener('abort', () => observer.disconnect(), {once: true});
+        }
 
         input.disabled = true;
         choices.setAttr('aria-busy', 'true');
@@ -608,7 +641,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             if (!current()) return;
             if ('folder' in result) {
                 assign(medium, {path: plan.path, folder: result.folder});
-                review(i, 'Folder created. It will stay in your vault even if you cancel.');
+                review(i, 'Folder created. It will stay in your vault even if you cancel.', true);
                 return;
             }
             const messages = {
@@ -695,7 +728,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 (libraryParent() !== selected.folder || protectedMediaFolderPath(path, vault.configDir))))) result = {problem: 'unconfirmed'};
             if ('folder' in result) {
                 assign(medium, {path, folder: result.folder});
-                review(i, 'Folder created. It will stay in your vault even if you cancel.');
+                review(i, 'Folder created. It will stay in your vault even if you cancel.', true);
                 return;
             }
             const key = pathKey(path);
@@ -717,6 +750,8 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             error.setText(result.problem === 'overlap' ? overlapMessage(medium, result.medium) : messages[result.problem]);
             control.setAttr('aria-invalid', 'true');
             control.focus();
+            // Submitting with Enter can leave the invalid field focused.
+            refreshViewport?.();
         }
         form.addEventListener('input', update, {signal});
         form.addEventListener('change', update, {signal});
@@ -728,6 +763,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
     // Render first so the native dialog opens onto its title and never focuses background controls.
     review();
     dialog.showModal();
+    const refreshViewport = bindSetupDialogViewport(dialog, lifetime.signal);
     dialog.querySelector('h2')?.focus();
     return dispose;
 }

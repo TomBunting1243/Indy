@@ -1088,7 +1088,15 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     if (!live() || busy) event.stopImmediatePropagation();
                 }, true);
                 sync();
-                (input ?? step.body.querySelector("select:not(.is-measuring)"))?.focus();
+                // Keep the first date row in view. Focusing Watched on would
+                // make the phone sheet scroll past it as the new step opens.
+                const heading = rating && current.compact && step.root.querySelector(".jp-head .jp-title");
+                if (heading) {
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                } else {
+                    (input ?? step.body.querySelector("select:not(.is-measuring)"))?.focus();
+                }
             };
             show();
         };

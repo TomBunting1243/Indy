@@ -53,7 +53,9 @@
     outline-offset: 1px;
 }
 .library-saved-views .history-nav { justify-content: flex-end; }
-.library-saved-views .history-nav.saved-keyboard-dismiss:not(:focus-within) {
+/* At the Saved root the entire row can collapse. Elsewhere retain the leading action. */
+.library-saved-views .history-nav.saved-keyboard-dismiss:not(:focus-within),
+.library-title-history .history-nav button.history-keyboard-dismiss:not(:focus) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -63,6 +65,18 @@
 .library-saved-views .history-nav button:first-child:not(:only-child) { margin-inline-end: auto; }
 .library-saved-views .history-body input.saved-filter { min-height: 44px; width: 100%; }
 .library-saved-views .history-body input.saved-filter::placeholder { color: var(--history-muted); opacity: 1; }
+/* In a wide keyboard viewport the status shares the filter row.
+   Leave enough scroll range even when Clear filter is the only result. */
+.library-saved-views.library-mobile-sheet.library-sheet-compact > .modal-content:has(.saved-filter) {
+    container: saved-filter / size;
+    & > .history-body {
+        grid-template-columns: minmax(0, 1fr) fit-content(35%);
+        & > * { grid-column: 1 / -1; }
+        & > input.saved-filter { grid-column: 1; min-width: 0; }
+        & > input.saved-filter + .history-path[role=status] { grid-column: 2; align-self: center; }
+        & > .saved-rows { min-height: calc(100cqh - var(--fd-control-h) - var(--fd-space-3)); }
+    }
+}
 .library-saved-views .saved-rows { min-width: 0; }
 .library-saved-views .saved-rows h3 {
     margin: var(--fd-space-3) 0 var(--fd-space-1);
