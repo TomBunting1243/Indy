@@ -94,7 +94,7 @@ function shelfFacts(key: Medium, row: MediaRow): Array<[string, string]> {
     return facts.slice(0, 3);
 }
 
-export type LensWidgetDeps = {app: App; shelf?: ShelfState; quickSheet?(file: TFile): void; pending?(): boolean; unavailable?(): boolean; canOpen?(file: TFile): boolean}
+export type LensWidgetDeps = {app: App; shelf?: ShelfState; quickSheet?(file: TFile): void; pending?(text: string): boolean; unavailable?(): boolean; canOpen?(file: TFile): boolean}
     & ({rows(): MediaRow[]} | {frontmatter(file: TFile): Frontmatter});
 export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, deps: LensWidgetDeps, current: () => boolean = () => true): Promise<void> {
     if (!current()) return;
@@ -134,7 +134,7 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
         root.createDiv({cls: 'media-lens-empty', attr: {role: 'status'}, text: 'The selected folder is unavailable. Choose another folder in settings.'});
         return;
     }
-    const pending = deps.pending?.() === true;
+    const pending = deps.pending?.(model && lensText ? parse(lensText, librarySchema(key)).text : '') === true;
     // A generated status section already has a heading. Keep its empty state
     // as one quiet line; standalone and saved queries keep their own cards.
     if (!pending && model && !model.items.length && args.hubStatus && !args.saved && !args.title && !args.lens) {

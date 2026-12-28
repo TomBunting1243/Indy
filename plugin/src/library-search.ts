@@ -37,7 +37,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
             if (!this.modalEl.isConnected) return;
             if (movieChanged && this.search.movieFolderUnavailable && !movieQuery(this.inputEl.value)) new Notice(MOVIE_FOLDER_UNAVAILABLE);
             this.inputEl.dispatchEvent(new Event('input'));
-        });
+        }, () => this.inputEl.value);
         if (this.initial) {this.inputEl.value = this.initial; this.inputEl.dispatchEvent(new Event('input'));}
     }
     onClose(): void {
@@ -49,8 +49,8 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     getSuggestions(query: string): SearchItem[] | Promise<SearchItem[]> {
         const request = ++this.request;
         this.idleLast = undefined;
-        this.emptyStateText = searchEmptyText(query, this.search);
         if (!query.trim()) {
+            this.emptyStateText = searchEmptyText(query, this.search);
             const pending = this.search.idle(recentPaths(this.app.loadLocalStorage(RECENT_KEY)), this.app.workspace.getActiveFile()?.path ?? null).then(({items, recentCount}) => {
                 if (request !== this.request || this.inputEl.value.trim()) return [];
                 if (recentCount && items.length > recentCount) this.idleLast = items[recentCount - 1];
@@ -66,6 +66,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
             return pending;
         }
         const all = this.search.searchAll(query, CEILING);
+        this.emptyStateText = searchEmptyText(query, this.search);
         return all.length <= SHOWN || this.expanded === query ? all : [...all.slice(0, SHOWN), {kind: 'all', total: all.length}];
     }
     renderSuggestion(value: SearchItem, el: HTMLElement): void {

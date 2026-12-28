@@ -6,7 +6,7 @@ Type `@` followed by at least two characters in an Obsidian note to link a title
 
 ## Link a title in the editor
 
-Start with a letter or number after `@`. Spaces, apostrophes and hyphens can follow. Library searches the selected collection folders for local titles and credits, including directors, creators, authors, developers and the first three billed cast members. Up to eight results show a cover or media icon, title, year, medium and status. The folder helps distinguish duplicates.
+Start with a letter or number after `@`. Spaces, apostrophes and hyphens can follow. Library searches the selected collection folders for local titles and indexed credits, including directors, writers, cast, creators, authors and developers. Use [Library Search](../search/search.md#find-titles-by-name) to pick up additional names in movie and TV credit sections. Up to eight results show a cover or media icon, title, year, medium and status. The folder helps distinguish duplicates.
 
 Use **↑** and **↓** to move, **Enter** to link or **Esc** to close. On mobile, tap a match. **No library match** leaves the text alone. The menu skips code, existing links and addresses such as email addresses.
 

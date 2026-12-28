@@ -4,11 +4,12 @@ import * as DefaultLens from './lens';
 import {movieViewCount} from './watch-dates';
 import {resolveProperty} from './props';
 import {stringValue} from './lens';
+import {searchCredits, type SearchCredit} from './search-credits';
 import type {Lens, LensToken, Schema} from './lens';
 export type Medium = 'movie' | 'tv' | 'book' | 'game';
 type LensEngine = Pick<typeof DefaultLens, 'defineSchema' | 'decadeOf' | 'minutes'>;
 /** Flexible boundary shapes accepted by the existing vault schemas. Values remain uncoerced. */
-export interface LibrarySchemaRow { frontmatter?: Record<string, unknown>; file?: {basename: string; stat?: {ctime: number}}; title?: string; year?: unknown; status?: unknown; genres?: string[]; playlists?: string[]; director?: unknown; }
+export interface LibrarySchemaRow { frontmatter?: Record<string, unknown>; file?: {basename: string; stat?: {ctime: number}}; title?: string; year?: unknown; status?: unknown; genres?: string[]; playlists?: string[]; director?: unknown; bodyCredits?: readonly SearchCredit[]; }
 export interface TmdbRow {title?: string; original_title?: string; name?: string; original_name?: string; genre_ids?: number[]; genres?: Array<{id: number}>; release_date?: string; first_air_date?: string; vote_count?: number; vote_average?: number; runtime?: number; original_language?: string; popularity?: number; origin_country?: string[]; existingMatch?: {status?: unknown; frontmatter?: Record<string, unknown>}; existingStatus?: string; coming_date?: string; }
 export interface BookSearchRow {title?: string; subtitle?: string; authors?: string[]; author?: string; categories?: string[]; publisher?: string; publishYear?: unknown; publishedDate?: unknown; pages?: unknown; existingStatus?: string; isbn?: string; }
 export interface IgdbRow {name?: string; first_release_date?: number; genres?: Array<{name: string}>; platforms?: Array<{name: string; abbreviation?: string}>; category?: number; game_type?: number; total_rating_count?: number; total_rating?: number; existingStatus?: string; coming_date?: string; }
@@ -84,7 +85,7 @@ export function movieLibrarySchema(Lens: LensEngine = DefaultLens,
             watched: { label: "Watched", type: "bool", icon: "eye", aliases: ["seen"], get: (row) => movieViewCount(fm(row)) > 0 || (fm(row).Status == null && row.status === "Completed") },
             oscar: { label: "Oscar winner", type: "bool", icon: "award", aliases: ["oscars"], get: (row) => truthy(fm(row)["Academy Award Wins"]) }
         },
-        text: [(row) => row.title, (row) => names(fm(row).Director ?? row.director), (row) => names(fm(row).Starring)],
+        text: [(row) => row.title, (row) => searchCredits('movie', row).map(credit => credit.name)],
         sorts: [
             { key: "", label: "Recently added", get: (row) => stringValue(fm(row)["Date Added"] ?? row.file?.stat?.ctime ?? ""), direction: "desc" },
             { key: "title", label: "Title", get: (row) => row.title },
@@ -160,7 +161,7 @@ export function tvLibrarySchema(Lens: LensEngine = DefaultLens): Schema<LibraryS
             caughtup: { label: "Caught up (imported)", type: "bool", icon: "check-check", aliases: ["current"], suggest: false, get: (row) => truthy(fm(row).plex_caught_up) },
             started: { label: "Started (imported)", type: "bool", icon: "play-circle", suggest: false, get: (row) => Number(fm(row).plex_episode_watched || 0) > 0 }
         },
-        text: [(row) => fm(row).Title || row.file?.basename, (row) => names(fm(row)["Created By"]), (row) => fm(row).Network],
+        text: [(row) => fm(row).Title || row.file?.basename, (row) => searchCredits('tv', row).map(credit => credit.name), (row) => fm(row).Network],
         sorts: [
             { key: "", label: "Recently added", get: (row) => stringValue(fm(row)["Date Added"] || ""), direction: "desc" },
             { key: "watched", label: "Last watched (imported)", suggest: false, get: (row) => stringValue(fm(row).plex_last_watched || ""), direction: "desc" },
@@ -230,7 +231,7 @@ export function bookLibrarySchema(Lens: LensEngine = DefaultLens): Schema<Librar
             highlights: { label: "Readwise", type: "bool", icon: "highlighter", aliases: ["readwise"], get: (row) => stringValue(fm(row)["Readwise Sync Status"] || "") === "mapped" },
             started: { label: "In progress", type: "bool", icon: "book-open", get: (row) => Number(fm(row).Progress || fm(row)["Current Page"] || 0) > 0 && status(row) !== "Completed" }
         },
-        text: [(row) => fm(row).Title || row.file?.basename, authors],
+        text: [(row) => fm(row).Title || row.file?.basename, (row) => searchCredits('book', row).map(credit => credit.name)],
         sorts: [
             { key: "", label: "Recently added", get: (row) => stringValue(fm(row)["Date Added"] || ""), direction: "desc" },
             { key: "title", label: "Title", get: (row) => stringValue(fm(row).Title || row.file?.basename || "") },
@@ -303,7 +304,7 @@ export function gameLibrarySchema(Lens: LensEngine = DefaultLens): Schema<Librar
             started: { label: "Played", type: "bool", icon: "gamepad-2", get: (row) => hours(row) > 0 },
             steam: { label: "On Steam", type: "bool", icon: "monitor", get: (row) => names(fm(row)["Steam App IDs"]).length > 0 }
         },
-        text: [(row) => fm(row).Title || row.file?.basename, (row) => names(fm(row).Franchise), (row) => names(fm(row).Developer)],
+        text: [(row) => fm(row).Title || row.file?.basename, (row) => names(fm(row).Franchise), (row) => searchCredits('game', row).map(credit => credit.name)],
         sorts: [
             { key: "", label: "Recently added", get: (row) => stringValue(fm(row)["Date Added"] || ""), direction: "desc" },
             { key: "title", label: "Title", get: (row) => stringValue(fm(row).Title || row.file?.basename || "") },

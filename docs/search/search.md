@@ -1,6 +1,6 @@
 # Search
 
-Open Obsidian’s command palette and run **Library: Search** to find a title across Movies, TV, Books and Games. Type part of a title or a creator’s name. Select a result to open its note.
+Open Obsidian’s command palette and run **Library: Search** to find a title across Movies, TV, Books and Games. Type part of a title, a person’s name or a game studio’s name. Select a result to open its note.
 
 ![Library Search finds the 2019 film Little Women](../images/search-whole.png)
 
@@ -27,15 +27,23 @@ With the field empty, the first group contains up to five recently opened titles
 | **Show all … in Library** | Expand beyond the first 20 results. **Show … results so far** indicates indexing is still in progress. **Show first 500 in Library** is the limit. Narrow the query to reach other matches. |
 | **Esc** | Close Search. |
 
-Plain text ranks an exact title first, then titles beginning with the query, then titles whose words begin with all the terms. More recently modified notes win ties. If every term has at least three characters, Library also checks the beginnings of words in director, creator, author, developer and cast names. It checks up to four entries per credit and three for cast. Title matches come first.
+Plain text ranks an exact title first, then titles beginning with the query, then titles whose words begin with all the terms. More recently modified notes win ties.
 
-For an exact credit, start with the medium. `kind:movie cast:"Florence Pugh"` searches the full stored cast list. A plain `Pugh` search can miss a credit below the first three. [Search syntax](syntax.md) lists the fields for each collection.
+### Find titles by name
+
+Type `Greta Gerwig` to find films she directed, wrote or appeared in. Title matches come first. A match by name shows the credit under the title, such as **Written by Greta Gerwig**. You can also search for a TV creator, director, writer or actor, a book author or a game developer.
+
+Each word must start a word in the same person’s or studio’s name. Try `Gerw`, `Jet Li` or `U K Le Guin`. A two-letter search such as `Li` matches a complete name word. A single letter on its own searches titles only.
+
+Library uses the credits saved in your notes. It checks properties and can also find additional cast in a movie’s **Credits** section and cast and production credits in a TV show’s **Credits** section. These extra results can appear as the search finishes. Library skips unrecognised layouts and sections in notes larger than 2 MiB. It doesn’t search character names, reviews or individual episode credits.
+
+To narrow the results, try `kind:movie Gerwig`. For a specific property, `kind:movie cast:"Florence Pugh"` checks the **Starring** property. [Search syntax](syntax.md) lists the fields for each collection.
 
 ### Link a title while writing
 
 Type `@` followed by at least two characters in ordinary note text. Type `@Gerwig` to find films by that director, for example. Choose from up to eight results to replace the typed text with a link to the **title note**. The link uses the file path and displays the title. The creator’s name is a lookup term. Undo the insertion with the editor’s **Undo** command.
 
-Start after a space or at the beginning of a line. Library skips code, existing links and email addresses. Suggestions use the same collection folders as **Library: Search**. A result whose path or title cannot form a valid link can still open in **Library: Search**.
+Start after a space or at the beginning of a line. Library skips code, existing links and email addresses. Suggestions use the same collection folders as **Library: Search**. They use credits already indexed and don’t start reading additional note sections. A result whose path or title cannot form a valid link can still open in **Library: Search**.
 
 ## Collection Search
 

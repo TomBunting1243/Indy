@@ -219,7 +219,7 @@ export function lensWidgetCover(app: App, row: MediaRow, _movie: boolean): strin
 // Match the search fields of the four library schemas. Bases searches stored strings,
 // so link aliases, accent folding and Movie title year suffixes can differ from Library.
 const searchProperties: Record<Medium, string[]> = {
-    movie: ['Director', 'Starring'], tv: ['Created By', 'Network'], book: ['Author'], game: ['Franchise', 'Developer'],
+    movie: ['Director', 'Writer', 'Starring'], tv: ['Created By', 'Network', 'Director', 'Writer', 'Starring'], book: ['Author'], game: ['Franchise', 'Developer'],
 };
 const containsText = (ref: string, text: string) =>
     `if(${ref} != null, ${ref}.toString().lower().contains(${quote(text.toLowerCase())}), false)`;

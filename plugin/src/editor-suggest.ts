@@ -6,6 +6,7 @@ import {fold, parse, run, suggest, type FacetValue, type Schema, type Suggestion
 import {names, movieLibrarySchema, tvLibrarySchema, bookLibrarySchema, gameLibrarySchema, type LibrarySchemaRow, type Medium} from './media-lens-schemas';
 import {loadChunk} from './module-loader';
 import {editorComposing} from './host-seams';
+import {searchCredits, type SearchCredit} from './search-credits';
 import {isTrackingPath} from './tracking-fence';
 
 export interface IndexedSuggestionRow {medium: Medium; row: MediaRow;}
@@ -17,8 +18,12 @@ export interface LibraryEditorSuggestOptions {
     isComposing?: (editor: Editor) => boolean;
 }
 export type SuggestionIndex = Pick<LibraryIndex, 'rows' | 'on'> & Partial<Pick<LibraryIndex,
-    'isMediaPending' | 'ready' | 'scopedFolderPath' | 'mediaScopeRevision' | 'isScopedMember' | 'scopedMovieFolderPath' | 'movieScopeRevision' | 'isScopedMovieMember'>> & {readonly isReady?: boolean};
-type LinkSuggestion = {kind: 'link'; medium: Medium; row: MediaRow; parentFolder?: string};
+    'ensureSearchCredits' | 'isSearchCreditsPending' | 'searchCreditsRevision' | 'isMediaPending' | 'ready' | 'scopedFolderPath' | 'mediaScopeRevision' | 'isScopedMember' | 'scopedMovieFolderPath' | 'movieScopeRevision' | 'isScopedMovieMember'>> & {readonly isReady?: boolean};
+type SearchMatch = IndexedSuggestionRow & {credit?: SearchCredit};
+type LinkSuggestion = SearchMatch & {kind: 'link'; parentFolder?: string};
+const CREDIT_LABEL: Record<SearchCredit['role'], string> = {
+    Director: 'Directed by', Writer: 'Written by', Starring: 'Starring', 'Created By': 'Created by', Author: 'By', Developer: 'Developed by',
+};
 export type LibraryEditorSuggestion = LinkSuggestion | {kind: 'lens'; suggestion: Suggestion; json: boolean};
 export interface LibrarySuggestTrigger extends EditorSuggestTriggerInfo {kind: 'link' | 'lens'; medium?: Medium; json?: boolean;}
 const KIND_FILTER = /^\s*kind:((?:movie|tv|book|game)(?:,(?:movie|tv|book|game))*)(?![\w,])\s*/iu;
@@ -145,25 +150,17 @@ export function lensTrigger(lines: string[], cursor: EditorPosition, composing =
     return {kind: 'lens', medium: medium as Medium, json: Boolean(json), start: {line: cursor.line, ch: contentAt + decoded.offsets[start]}, end: cursor, query: fragment};
 }
 
-interface SearchRow {entry: IndexedSuggestionRow; title: string; words: string[]; people: string[]; displayTitle: string; touched: number; key: string;}
+interface SearchRow {entry: IndexedSuggestionRow; title: string; words: string[]; credits: {credit: SearchCredit; words: string[]}[]; displayTitle: string; touched: number; key: string;}
 
-function peopleWords(entry: IndexedSuggestionRow): string[] {
-    const fm = (entry.row.frontmatter ?? {}) as Record<string, unknown>, out: string[] = [];
-    for (const key of ['Director', 'Created By', 'Author', 'Developer', 'Starring']) {
-        const raw = key === 'Author' && entry.medium === 'book' ? fm.Author ?? fm.Authors : fm[key];
-        const list = (Array.isArray(raw) ? raw : [raw]).slice(0, key === 'Starring' ? 3 : 4);
-        for (const value of list) {
-            if (typeof value !== 'string') continue;
-            const m = /^\[\[(?:[^\]|]*\/)?([^\]|]+)(?:\|([^\]]+))?\]\]$/u.exec(value.trim());
-            out.push(...(fold(m ? (m[2] ?? m[1]) : value).match(/[\p{L}\p{N}]+/gu) ?? []));
-        }
-    }
-    return [...new Set(out)];
+// Initials can refine a name, but never create single-character postings.
+function creditPrefix(word: string): string | undefined {
+    return /^../u.exec(word)?.[0];
 }
 function prepareSearch(rows: IndexedSuggestionRow[]): SearchRow[] {
     return rows.map(entry => {
         const {row} = entry, title = fold(row.title);
-        return {entry, title, displayTitle: row.title, words: title.match(/[\p{L}\p{N}]+/gu) ?? [], people: peopleWords(entry), touched: row.file.stat.mtime ?? 0, key: row.file.path};
+        const credits = searchCredits(entry.medium, row).map(credit => ({credit, words: fold(credit.name).match(/[\p{L}\p{N}]+/gu) ?? []}));
+        return {entry, title, displayTitle: row.title, words: title.match(/[\p{L}\p{N}]+/gu) ?? [], credits, touched: row.file.stat.mtime ?? 0, key: row.file.path};
     });
 }
 export function rankLibraryRows(rows: IndexedSuggestionRow[], query: string, limit = 8): IndexedSuggestionRow[] {
@@ -201,20 +198,21 @@ function prepareSearchIndex(rows: SearchRow[]): SearchIndex {
         add(index.exact, row.title, row);
         for (const length of [1, 2]) if (row.title.length >= length) add(index.titlePrefixes, row.title.slice(0, length), row);
         for (const prefix of new Set(row.words.flatMap(word => word.length > 1 ? [word.slice(0, 1), word.slice(0, 2)] : [word]))) add(index.wordPrefixes, prefix, row);
-        for (const prefix of new Set(row.people.map(word => word.slice(0, 2)))) add(index.peoplePrefixes, prefix, row);
+        const prefixes = new Set(row.credits.flatMap(({words}) => words.map(creditPrefix)));
+        for (const prefix of prefixes) if (prefix) add(index.peoplePrefixes, prefix, row);
     }
     return index;
 }
 function rankIndexedSearch(index: SearchIndex, query: string, limit = 8,
-    eligible: (entry: IndexedSuggestionRow) => boolean = entry => !isTrackingPath(entry.row.file.path)): IndexedSuggestionRow[] {
+    eligible: (entry: IndexedSuggestionRow) => boolean = entry => !isTrackingPath(entry.row.file.path)): SearchMatch[] {
     const needle = fold(query), terms = needle.match(/[\p{L}\p{N}]+/gu) ?? [];
     if (!needle || !terms.length) return [];
-    const matches: SearchRow[] = [], seen = new Set<SearchRow>();
+    const matches: SearchMatch[] = [], seen = new Set<SearchRow>();
     const take = (rows: SearchRow[], accept: (row: SearchRow) => boolean) => {
         for (const row of rows) {
             if (matches.length >= limit) break;
             if (seen.has(row) || !eligible(row.entry) || !accept(row)) continue;
-            matches.push(row);
+            matches.push(row.entry);
             seen.add(row);
         }
     };
@@ -225,15 +223,22 @@ function rankIndexedSearch(index: SearchIndex, query: string, limit = 8,
         const shortest = postings.reduce((a, b) => a.length <= b.length ? a : b);
         take(shortest, row => terms.every(term => row.words.some(word => word.startsWith(term))));
     }
-    // Then the people who made it: titles always rank first.
-    if (matches.length < limit && terms.every(term => term.length > 2)) {
-        const postings = terms.map(term => index.peoplePrefixes.get(term.slice(0, 2)) ?? []);
-        const shortest = postings.reduce((a, b) => a.length <= b.length ? a : b);
-        take(shortest, row => terms.every(term => row.people.some(word => word.startsWith(term))));
+    if (matches.length >= limit) return matches;
+    const prefixes = terms.map(creditPrefix).filter((prefix): prefix is string => !!prefix);
+    if (!prefixes.length) return matches;
+    const shortest = prefixes.map(prefix => index.peoplePrefixes.get(prefix) ?? []).reduce((a, b) => a.length <= b.length ? a : b);
+    const wholeWord = terms.length === 1 && terms[0] === prefixes[0];
+    // Postings are unique per row. Verify every term against the same displayed name.
+    for (const row of shortest) {
+        if (seen.has(row) || !eligible(row.entry)) continue;
+        const hit = row.credits.find(({words}) => terms.every(term => words.some(word => wholeWord ? word === term : word.startsWith(term))));
+        if (!hit) continue;
+        matches.push({...row.entry, credit: {...hit.credit}});
+        if (matches.length >= limit) break;
     }
-    return matches.map(row => row.entry);
+    return matches;
 }
-function linkSuggestions(matches: IndexedSuggestionRow[]): LinkSuggestion[] {
+function linkSuggestions(matches: SearchMatch[]): LinkSuggestion[] {
     const identity = ({row}: IndexedSuggestionRow) => JSON.stringify([fold(row.title), typeof row.year === 'string' || typeof row.year === 'number' ? String(row.year).trim() : '']);
     const counts = new Map<string, number>();
     for (const entry of matches) counts.set(identity(entry), (counts.get(identity(entry)) ?? 0) + 1);
@@ -277,6 +282,7 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
     private catalogRows = new WeakSet<MediaRow>();
     private folderPaths: Array<string | null | undefined> = [];
     private scopeRevision: number | undefined;
+    private creditsRevision: number | undefined;
     private facets = new Map<Medium, Record<string, FacetValue[]>>();
     private readonly off: () => void;
     private disposed = false;
@@ -339,7 +345,7 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
     private cachedRows(): IndexedSuggestionRow[] {
         const paths = this.folderScopePaths(), revision = this.currentScopeRevision();
         const sameScope = revision === this.scopeRevision && paths.every((path, index) => path === this.folderPaths[index]);
-        if (this.rows && sameScope) return this.rows;
+        if (this.rows && sameScope && this.creditsRevision === this.index.searchCreditsRevision) return this.rows;
         if (!sameScope) this.facets.clear();
         if (this.index.isReady === false) return [];
         const rows = MEDIA.flatMap((medium, i) => paths[i] === null ? [] : this.index.rows(medium).filter(row =>
@@ -348,6 +354,7 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         ).map(row => ({medium, row})));
         this.folderPaths = paths;
         this.scopeRevision = revision;
+        this.creditsRevision = this.index.searchCreditsRevision;
         this.indexedFiles = new Set(rows.map(entry => entry.row.file));
         for (const {row} of rows) this.catalogRows.add(row);
         const byPath = new Map(rows.map(entry => [entry.row.file.path, entry]));
@@ -372,13 +379,24 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         } catch {return {items: [], recentCount: 0};}
     }
     get movieFolderUnavailable(): boolean {return this.folderPath('movie') === null;}
-    searchPending(query: string): boolean {
+    private creditMedia(query: string, scope?: Medium): Medium[] {
+        const kind = KIND_FILTER.exec(query), kinds = kind?.[1].toLowerCase().split(',');
+        return (['movie', 'tv'] as const).filter(medium => {
+            if ((scope && scope !== medium) || (kinds && !kinds.includes(medium)) || this.folderPath(medium) === null) return false;
+            // Lens text uses substring matching. Only plain search needs a two-character posting.
+            if (kind) return !!parse(query.slice(kind[0].length), SCHEMAS[medium]).text;
+            return /[\p{L}\p{N}]{2}/u.test(fold(query));
+        });
+    }
+    searchPending(query: string, scope?: Medium): boolean {
         const kinds = KIND_FILTER.exec(query)?.[1].toLowerCase().split(',');
         return this.index.isReady === false || MEDIA.some(medium =>
-            (!kinds || kinds.includes(medium)) && this.index.isMediaPending?.(medium));
+            (!scope || scope === medium) && (!kinds || kinds.includes(medium)) && this.index.isMediaPending?.(medium))
+            || this.creditMedia(query, scope).some(medium => this.index.isSearchCreditsPending?.(medium));
     }
-    watchLibraryScope(changed: (movieChanged: boolean) => void): () => void {
+    watchLibraryScope(changed: (movieChanged: boolean) => void, currentQuery?: () => string): () => void {
         let paths = this.folderScopePaths(), revision = this.currentScopeRevision(), movieRevision = this.index.movieScopeRevision;
+        let creditsRevision = this.index.searchCreditsRevision;
         let pending = this.searchPending(''), watching = true;
         // Empty libraries have no changed paths to publish when the file walk finishes.
         if (this.index.isReady === false) void this.index.ready?.then(() => {
@@ -387,7 +405,12 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         const stop = this.index.on('changed', batch => {
             const wasPending = pending;
             pending = this.searchPending('');
-            const refresh = (wasPending || pending) && batch.some(path => this.mediaChanged(path));
+            // A job can both start and finish between events, including after the modal opened.
+            const settled = creditsRevision !== this.index.searchCreditsRevision;
+            creditsRevision = this.index.searchCreditsRevision;
+            const searching = currentQuery && this.creditMedia(currentQuery()).length > 0;
+            const refresh = (settled && (!currentQuery || searching))
+                || ((wasPending || pending || searching) && batch.some(path => this.mediaChanged(path)));
             const nextRevision = this.currentScopeRevision(), nextPaths = this.folderScopePaths();
             if (!refresh && revision === nextRevision && paths.every((path, index) => path === nextPaths[index])) return;
             const movieChanged = movieRevision !== this.index.movieScopeRevision || paths[0] !== nextPaths[0];
@@ -412,6 +435,9 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
      *  each named medium in order, e.g. `kind:tv,movie status:watching`. */
     searchAll(query: string, limit = 20, scope?: Medium): LinkSuggestion[] {
         if (this.disposed) return [];
+        if (limit && this.index.isReady !== false && this.index.ensureSearchCredits) {
+            for (const medium of this.creditMedia(query, scope)) this.index.ensureSearchCredits(medium);
+        }
         const rows = this.cachedRows();
         const kind = KIND_FILTER.exec(query);
         if (kind) {
@@ -504,10 +530,13 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
 
         const meta = body.createDiv({cls: 'library-editor-suggest-meta', text: `${LABELS[medium]} · `});
         meta.createSpan({cls: `library-editor-suggest-status is-${word ? statusTone(word) : 'muted'}`, text: displayStatus(word, medium) || 'No status'});
-        if (art === 'search' && medium === 'movie') {
-            el.addClass('library-search-film');
-            const director = names(row.frontmatter.Director)[0];
-            if (director && director !== '[object Object]') meta.append(' · ' + director);
+        if (art === 'search') {
+            if (medium === 'movie') el.addClass('library-search-film');
+            if (value.credit) meta.append(` · ${CREDIT_LABEL[value.credit.role]} ${value.credit.name}`);
+            else if (medium === 'movie') {
+                const director = names(row.frontmatter.Director)[0];
+                if (director && director !== '[object Object]') meta.append(' · ' + director);
+            }
         }
         if (value.parentFolder) meta.append(' · ' + value.parentFolder);
     }

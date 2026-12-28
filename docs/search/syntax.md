@@ -19,10 +19,12 @@ Without a leading `kind:`, whole-library Search matches the beginnings of title 
 
 | Collection | Plain words search | Example |
 | --- | --- | --- |
-| Movies | Title, director, cast | `gerwig year:2019` |
-| TV | Title, creator, network | `hbo status:Watching` |
+| Movies | Title, directors, writers and cast | `gerwig year:2019` |
+| TV | Title, creators, directors, writers, cast and network | `hbo status:Watching` |
 | Books | Title and author from `Author`, falling back to `Authors` | `didion` |
 | Games | Title, franchise, developer | `nintendo status:backlog` |
+
+For movies and TV, plain words can also find [names in saved Credits sections](search.md#find-titles-by-name). Field filters such as `cast:` for movies and `creator:` for TV only check properties.
 
 For books, Search and `@` suggestions use `Author` first. If that property is absent, they use `Authors`. The **Author** sort and **Group by author** use the first credit from the same property.
 

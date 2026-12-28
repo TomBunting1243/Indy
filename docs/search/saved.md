@@ -73,12 +73,12 @@ The exported Library block embeds the query in `lens`, so it works on another de
 
 A Base keeps the folder path at export time. Movies and Games search the folder directly. Books and TV include subfolders. Choose a valid media folder before exporting a Base.
 
-Each word must occur in the stored title or one of the following fields. Different words can match different fields.
+Each word must occur in the stored title or one of the following fields. Different words can match different fields. A Base can miss names saved only in a movie or TV show’s **Credits** section. Choose **Library · Posters** or **Library · List** to include those matches.
 
 | Medium | Other text fields | Filter keys the Base can translate |
 | --- | --- | --- |
-| Movies | `Director`, `Starring` | `status`, `genre`, `director`, `cast`, `decade`, `year`, `grade`, `playlist`, `download`, `favorite`, `watched` |
-| TV | `Created By`, `Network` | `status`, `genre`, `network`, `creator`, `airing`, `seasons`, `grade`, `favorite` |
+| Movies | `Director`, `Writer`, `Starring` | `status`, `genre`, `director`, `cast`, `decade`, `year`, `grade`, `playlist`, `download`, `favorite`, `watched` |
+| TV | `Created By`, `Network`, `Director`, `Writer`, `Starring` | `status`, `genre`, `network`, `creator`, `airing`, `seasons`, `grade`, `favorite` |
 | Books | `Author` | `status`, `author`, `genre`, `decade`, `year`, `pages`, `playlist`, `favorite`, `reviewed`, `highlights` |
 | Games | `Franchise`, `Developer` | `status`, `platform`, `genre`, `mode`, `franchise`, `developer`, `decade`, `year`, `rating`, `length`, `metacritic`, `favorite` |
 
