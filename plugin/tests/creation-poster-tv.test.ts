@@ -180,10 +180,11 @@ it.each(['isolated','Canvas','changed JPEG'] as const)('keeps the exact image re
     }
     expect(f.files.has(season)).toBe(mode==='changed JPEG');
 });
-it.each(['native','legacy','dirty','replaced','changed JPEG','late edit','shared'] as const)
-('offers TV Retry Undo only for a verified remaining season and poster (%s)',async mode=>{
+it.each(['native','legacy','no poster','dirty','replaced','changed JPEG','late edit','shared'] as const)
+('offers TV Retry Undo only for a verified remaining season and any owned poster (%s)',async mode=>{
     installObsidianDom();
     const f=fixture(), season=f.directory+'/Season 1.md';
+    if(mode==='no poster')f.settings.downloadNewPosters=false;
     const title=await f.add(), file=await f.port.writer.create(season,'Season.');
     await f.port.writer.verifyCommit();
     const [image]=f.binary.keys(), original=vi.mocked(f.app.fileManager.trashFile).getMockImplementation()!;
@@ -216,7 +217,7 @@ it.each(['native','legacy','dirty','replaced','changed JPEG','late edit','shared
         await vi.waitFor(()=>expect(action('Undo')).toBeDefined());
         action('Undo')!.click();
         await vi.waitFor(()=>expect(host.textContent).toContain("Couldn't undo"));
-        expect(f.files.has(season)).toBe(true);expect(f.binary.has(image)).toBe(true);
+        expect(f.files.has(season)).toBe(true);expect(f.binary.has(image)).toBe(mode!=='no poster');
         const retry=action('Retry Undo');
         if(mode==='dirty'||mode==='replaced'||mode==='changed JPEG') {
             expect(retry).toBeUndefined();return;

@@ -382,8 +382,8 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                 failed.push(change.path);
             }
         }
-        // A later retry must still own every JPEG until *all* note reversals finish.
-        if (failed.length && posters.size) {
+        // Keep all remaining notes and any artwork together until every reversal finishes.
+        if (failed.length) {
             const error = incomplete(retainedPaths());
             // Only rejected trash calls with acknowledged, still-owned notes qualify.
             // The queue retries this journal, which preflights the remainder again.
