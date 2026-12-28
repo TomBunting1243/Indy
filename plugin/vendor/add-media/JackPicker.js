@@ -840,7 +840,7 @@ function JackPicker(options = undefined) {
         };
 
         const renderState = () => {
-            const context = { lens: liveLens(), busy: state.busy, error: state.error, total: state.rows.length, clear: () => setLens({ tokens: [], text: Lens.parse(input.value, schema).text }), retry: () => { state.remoteKey = null; update(); } };
+            const context = { lens: liveLens(), busy: state.busy, error: state.error, total: state.rows.length, clear: () => setLens({ tokens: [], text: Lens.parse(input.value, schema).text }), retry: () => update({ reload: true }) };
             const spec = config.empty?.(context) || { icon: "search", title: "No matches" };
             const box = results.createDiv({ cls: "jp-state" });
             icon(box.createDiv({ cls: "jp-state-icon" }), spec.icon || "search");
@@ -952,7 +952,7 @@ function JackPicker(options = undefined) {
             previewTokens.delete(box);
             box?.classList.remove("has-key-facts");
         };
-        let closePeek;
+        let closePeek, peekRow;
         // Values may be text, { text, link } (a vault note: opens in a new tab, native page preview on hover),
         // { text, url } (an external page) or an array of either.
         let lastControls = null;
@@ -1187,15 +1187,23 @@ function JackPicker(options = undefined) {
                 if (closePeek !== close) return;
                 retirePreview(card);
                 closePeek = null;
+                peekRow = null;
                 layer.remove();
                 if (!destroyed && origin?.isConnected && root.contains(origin)) origin.focus({preventScroll: true});
             };
             closePeek = close;
+            peekRow = row;
             const selected = Boolean(config.isSelected?.(row));
             renderPreviewInto(card, row, {
                 actions: [
                     { text: "Close", run: close },
-                    { text: selected ? "Deselect" : "Select", cta: !selected, run: () => { close(); pick(row); } }
+                    { text: selected ? "Deselect" : "Select", cta: !selected, run: () => {
+                        if (closePeek !== close || !layer.isConnected || !root.contains(layer) || root.closest("[hidden], [inert]")) return;
+                        if (selected !== Boolean(config.isSelected?.(row))) return;
+                        if (!state.result?.items.includes(row) && !(selected && config.checkedPreview?.() === row)) return;
+                        close();
+                        pick(row);
+                    } }
                 ]
             });
 
@@ -1355,16 +1363,26 @@ function JackPicker(options = undefined) {
 
         /* ---------------------------------------------- update loop */
         let remoteTimer = null;
-        const runRemote = (lens) => {
+        const runRemote = (lens, reload) => {
             const remote = config.remote;
             if (!remote) return;
             const key = remote.key(lens);
-            if (key === state.remoteKey) return;
+            if (key === state.remoteKey) {
+                if (!reload || key == null) return;
+            } else {
+                // The previous page answers a different query. Retire it before
+                // compute renders the busy state, without touching checked picks.
+                state.rows = [];
+                state.prepared = null;
+            }
             if (state.requestId || key == null) retireRecommendation();
             const requestId = ++state.requestId;
             state.remoteKey = key;
+            state.page = 1;
+            state.hasMore = false;
+            state.loadingMore = false;
             win.clearTimeout(remoteTimer);
-            if (key == null) { state.rows = []; state.prepared = null; state.busy = false; state.error = null; state.hasMore = false; compute(); return; }
+            if (key == null) { state.busy = false; state.error = null; return; }
             state.busy = true;
             state.error = null;
             renderBusy();
@@ -1412,9 +1430,9 @@ function JackPicker(options = undefined) {
                     compute({ keepScroll: true });
                 }
             } catch (error) {
-                state.hasMore = false;
+                if (requestId === state.requestId) state.hasMore = false;
             } finally {
-                state.loadingMore = false;
+                if (requestId === state.requestId) state.loadingMore = false;
             }
         };
 
@@ -1472,6 +1490,7 @@ function JackPicker(options = undefined) {
                     }
                 }
             }
+            if (peekRow && !state.result.items.includes(peekRow) && config.checkedPreview?.() !== peekRow) closePeek();
             state.allFacets = state.result.facets;
             root.toggleClass("has-results", state.rows.length > 0 || awaiting());
             sourceHint = config.placeholder?.(lens) || "Search";
@@ -1485,10 +1504,10 @@ function JackPicker(options = undefined) {
             config.onLensChange?.(lens);
         };
 
-        const update = () => {
+        const update = ({ reload = false } = {}) => {
             state.active = -1;
             if ((hint || recommended) && !initialSearch(liveLens())) retireRecommendation();
-            if (config.remote) runRemote(liveLens());
+            if (config.remote) runRemote(liveLens(), reload);
             compute();
         };
 
@@ -1560,9 +1579,9 @@ function JackPicker(options = undefined) {
                 event.preventDefault();
                 commitTyped();
                 if (config.compact) input.blur();
-                if (config.remote) { state.remoteKey = null; update(); }
-                else update();
-                if (state.result?.items.length === 1) pick(state.result.items[0]);
+                const pending = state.busy;
+                update({ reload: true });
+                if (!pending && state.result?.items.length === 1) pick(state.result.items[0]);
             }
         });
         // Dragging the results puts the keyboard away, including after narrowing.
@@ -1683,6 +1702,7 @@ function JackPicker(options = undefined) {
                 state.rows = rows || [];
                 state.prepared = null;
                 state.hasMore = false;
+                state.loadingMore = false;
                 state.busy = false;
                 state.remoteKey = config.remote ? config.remote.key(liveLens()) : null;
                 state.requestId += 1;
@@ -1697,7 +1717,7 @@ function JackPicker(options = undefined) {
             askName,
             dismissPreview() { if (!closePeek) return false; closePeek(); return true; },
             get rows() { return state.rows; },
-            reload() { state.remoteKey = null; update(); },
+            reload() { update({ reload: true }); },
             setLens,
             focus() { input.focus(); },
             destroy() {
