@@ -59,6 +59,96 @@ function mount(commit = vi.fn<Commit>().mockRejectedValue(Error('Changed')), tex
     return {modal, area, key, commit, button, status};
 }
 
+it.each([
+    ['The King of Comedy (1982)', 'The King of Comedy\u00a0(1982)'],
+    ['The Good Place (Season 1)', 'The Good Place\u00a0(Season\u00a01)'],
+    ['Stories about maps and mysterious buildings', 'Stories about maps and mysterious buildings'],
+])('keeps the full Quick note title for %s and groups only the mobile suffix', (title, displayed) => {
+    for (const mobile of [true, false]) {
+        const modal = new QuickNoteModal(createMockApp().app, title, draft, vi.fn());
+        modal.modalEl.classList.toggle('library-mobile-sheet', mobile);
+        modal.open();
+        expect(modal.titleEl.querySelector('.library-modal-context')?.textContent).toBe(mobile ? displayed : title);
+        expect(modal.titleEl.getAttribute('aria-label')).toBe(mobile ? 'Quick note, ' + title : null);
+        expect(modal.contentEl.querySelector('textarea')?.value).toBe(draft);
+        modal.close();
+    }
+});
+
+it('reveals the mobile warning after a resize while preserving the selected draft', async () => {
+    const disconnect = vi.fn();
+    let resized!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resized = callback; }
+        observe() {}
+        disconnect = disconnect;
+    });
+    const modal = new QuickNoteModal(createMockApp().app, 'Signal', draft, vi.fn().mockRejectedValue(Error('Changed')));
+    try {
+        modal.modalEl.classList.add('library-mobile-sheet');
+        modal.open();
+        modal.modalEl.querySelector<HTMLButtonElement>('button.mod-cta')!.click();
+        const body = modal.contentEl;
+        await vi.waitFor(() => expect(body.querySelector('[role=status]')).toBeTruthy());
+        const area = body.querySelector('textarea')!;
+        area.select();
+        const warning = body.querySelector<HTMLElement>('[role=status]')!;
+        Object.defineProperty(body, 'clientHeight', {value: 60});
+        area.style.lineHeight = '24px';
+        area.getBoundingClientRect = () => new DOMRect(0, 4 - body.scrollTop, 360, 44);
+        warning.getBoundingClientRect = () => new DOMRect(0, 52 - body.scrollTop, 360, 32);
+        resized();
+        await vi.waitFor(() => expect(body.scrollTop).toBe(24));
+        expect(document.activeElement).toBe(area);
+        expect([area.selectionStart, area.selectionEnd]).toEqual([0, draft.length]);
+        expect(area.readOnly).toBe(true);
+        expect(writeText).not.toHaveBeenCalled();
+    } finally {
+        modal.dispose();
+        vi.unstubAllGlobals();
+    }
+    expect(disconnect).toHaveBeenCalledOnce();
+});
+
+it('keeps the mobile recovery pair visible through selection changes and focuses Close on retry', async () => {
+    const mobile = document.body.classList.contains('is-mobile');
+    document.body.classList.add('is-mobile');
+    writeText.mockRejectedValueOnce(Error('Permission denied'));
+    const h = mount();
+    const frame = () => new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+    try {
+        await vi.waitFor(() => expect(h.button('Copy draft')).toBeDefined());
+        const body = h.modal.contentEl, field = h.area;
+        body.style.overflowY = 'auto';
+        Object.defineProperty(body, 'clientHeight', {value: 76});
+        body.getBoundingClientRect = () => new DOMRect(59, 71, 734, 76);
+        field.getBoundingClientRect = () => new DOMRect(75, 75 - body.scrollTop, 702, 44);
+        h.status()!.getBoundingClientRect = () => new DOMRect(75, 123 - body.scrollTop, 702, 20);
+        h.button('Copy draft')!.click();
+        await vi.waitFor(() => expect(h.status()?.textContent).toContain('Copy it manually'));
+        await frame();
+        expect(body.scrollTop).toBe(0);
+        for (const offset of [0, 12]) {
+            body.scrollTop = offset;
+            field.dispatchEvent(new Event('select', {bubbles: true}));
+            document.dispatchEvent(new Event('selectionchange'));
+            await frame();
+            expect(body.scrollTop).toBe(offset);
+            expect(field.style.getPropertyValue('--library-sheet-field-max-height')).toBe('');
+            expect(document.activeElement).toBe(field);
+            expect([field.selectionStart, field.selectionEnd]).toEqual([0, draft.length]);
+        }
+        h.button('Copy draft')!.click();
+        await vi.waitFor(() => expect(h.status()?.textContent).toContain('Draft copied'));
+        expect(document.activeElement).toBe(h.button('Close'));
+        expect(writeText.mock.calls).toEqual([[draft], [draft]]);
+        expect(h.commit).toHaveBeenCalledOnce();
+    } finally {
+        h.modal.dispose();
+        document.body.classList.toggle('is-mobile', mobile);
+    }
+});
+
 it('names the field and offers keyboard-reachable recovery without retrying the stale save', async () => {
     const h = mount();
     await vi.waitFor(() => expect(h.button('Copy draft')).toBeDefined());

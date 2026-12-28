@@ -99,6 +99,137 @@ it('shows an unconfirmed save without repeating the raw error or dropping the dr
     expect(actions.previewBatch).not.toHaveBeenCalled();
 });
 
+it('reveals the landscape writing alert with the focused draft and retains its selection', () => {
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+    document.body.classList.add('is-mobile');
+    try {
+        const {root} = setup();
+        control(root, 'add-writing').click();
+        const area = root.querySelector('textarea')!;
+        const row = area.closest('.library-document-writing-row')!;
+        const port = root.querySelector('.modal-content')!;
+        vi.spyOn(port, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 852, 74));
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(75, 96, 702, 56));
+        frame.mock.calls.at(-1)![0](0);
+        frame.mockClear();
+        port.scrollTop = 0;
+        area.value = '## Review\n\nKeep this draft.';
+        area.dispatchEvent(new Event('input'));
+        area.setSelectionRange(3, 9);
+        control(root, 'writing-done').click();
+        frame.mock.calls.at(-1)![0](0);
+        expect(port.scrollTop).toBe(26);
+        expect(row.querySelector('[role="alert"]')?.textContent).toContain('Choose a different heading');
+        expect(document.activeElement).toBe(area);
+        expect(area.value.slice(area.selectionStart, area.selectionEnd)).toBe('Review');
+        expect(area.value).toContain('Keep this draft.');
+        control(root, 'writing-cancel').click();
+    } finally {
+        document.body.classList.remove('is-mobile');
+        frame.mockRestore();
+    }
+});
+
+it('reveals the field and correction when the portrait writing wrapper has no box', () => {
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+    document.body.classList.add('is-mobile');
+    try {
+        const {root} = setup();
+        control(root, 'add-writing').click();
+        const area = root.querySelector('textarea')!;
+        const row = area.closest('.library-document-writing-row')!;
+        const error = row.querySelector('[role="alert"]')!;
+        const port = root.querySelector('.modal-content')!;
+        vi.spyOn(port, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 393, 300));
+        vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 180, 361, 226));
+        vi.spyOn(error, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 418, 361, 40));
+        area.value = '## Review\n\nMy draft.';
+        area.dispatchEvent(new Event('input'));
+        control(root, 'writing-done').click();
+        frame.mock.calls.at(-1)![0](0);
+        expect(port.scrollTop).toBe(46);
+        expect(area.getAttribute('aria-describedby')).toBe(error.id);
+        expect(error.textContent).toContain('Choose a different heading');
+        area.value = '## Weekend\n\nMy draft.';
+        area.dispatchEvent(new Event('input'));
+        expect(area.hasAttribute('aria-invalid')).toBe(false);
+        expect(error.textContent).toBe('');
+        expect(area.getAttribute('aria-describedby')).toContain(row.querySelector('.library-document-hint')!.id);
+        control(root, 'writing-cancel').click();
+    } finally {
+        document.body.classList.remove('is-mobile');
+        frame.mockRestore();
+    }
+});
+
+it('keeps the last writing line visible after keyboard resize without moving a reader or selection', () => {
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+    let resize!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resize = callback; }
+        observe() {}
+        disconnect() {}
+    });
+    document.body.classList.add('is-mobile');
+    try {
+        const {root} = setup();
+        control(root, 'add-writing').click();
+        const area = root.querySelector('textarea')!;
+        let height = 170;
+        Object.defineProperties(area, {
+            clientHeight: {get: () => height},
+            scrollHeight: {get: () => Math.max(height, 112)},
+        });
+        area.value = 'One\nTwo\nThree\nFour\nFive';
+        area.dispatchEvent(new Event('input'));
+        const settle = () => { resize(); frame.mock.calls.at(-1)![0](0); };
+        settle();
+        height = 54;
+        settle();
+        expect(area.scrollTop).toBe(58);
+        expect(area.selectionStart).toBe(area.value.length);
+        // Momentum at the bottom produces a wheel tick without a subsequent scroll.
+        area.dispatchEvent(new WheelEvent('wheel', {deltaY: 1}));
+        height = 48;
+        settle();
+        expect(area.scrollTop).toBe(64);
+        height = 54;
+        area.scrollTop = 58;
+        settle();
+        area.scrollTop = 12;
+        area.dispatchEvent(new Event('scroll'));
+        height = 48;
+        settle();
+        expect(area.scrollTop).toBe(12);
+        area.scrollTop = 64;
+        area.dispatchEvent(new Event('scroll'));
+        area.setSelectionRange(4, 7, 'backward');
+        height = 44;
+        settle();
+        expect(area.scrollTop).toBe(64);
+        expect(area.selectionDirection).toBe('backward');
+        expect(area.value.slice(area.selectionStart, area.selectionEnd)).toBe('Two');
+        area.blur();
+        height = 170;
+        area.scrollTop = 0;
+        area.setSelectionRange(area.value.length, area.value.length);
+        area.focus();
+        height = 54;
+        settle();
+        expect(area.scrollTop).toBe(58);
+        area.dispatchEvent(new Event('compositionstart'));
+        height = 48;
+        settle();
+        expect(area.scrollTop).toBe(58);
+        area.dispatchEvent(new Event('compositionend'));
+        control(root, 'writing-cancel').click();
+    } finally {
+        document.body.classList.remove('is-mobile');
+        frame.mockRestore();
+        vi.unstubAllGlobals();
+    }
+});
+
 it('keeps unsupported writing through close confirmation and returns to the opener on discard', () => {
     const {root, editor, opener} = setup();
     expect(tab(root, 'markdown')).toBeNull();
@@ -112,7 +243,11 @@ it('keeps unsupported writing through close confirmation and returns to the open
     expect(area.getAttribute('aria-invalid')).toBe('true');
     editor.close();
     expect(root.isConnected).toBe(true);
+    expect(root.querySelector('.library-document-confirm')?.textContent).toContain('Discard unsaved changes');
+    expect(document.activeElement).toBe(control(root, 'keep-editing'));
+    expect(control(root, 'discard').classList.contains('mod-warning')).toBe(true);
     control(root, 'keep-editing').click();
+    expect(root.querySelector('.library-document-confirm')).toBeNull();
     expect(root.querySelector('textarea')?.value).toBe('<script>alert(1)</script>');
     editor.close();
     control(root, 'discard').click();
@@ -140,11 +275,16 @@ it('adds adjacent writing, edits in place, confirms removal and keeps the draft 
     write('## Revised');
     control(root, 'writing-' + (index + 1)).click();
     control(root, 'remove-writing').click();
+    expect(root.querySelector('.library-document-confirm')?.textContent).toContain('Remove this writing');
+    expect(document.activeElement).toBe(control(root, 'cancel-remove'));
+    expect(control(root, 'confirm-remove').classList.contains('mod-warning')).toBe(true);
     control(root, 'cancel-remove').click();
     expect(root.querySelector('textarea')?.value).toBe('Second');
     control(root, 'remove-writing').click();
     control(root, 'confirm-remove').click();
     choose(select(root, 'kind'), 'book');
+    expect(document.activeElement).toBe(control(root, 'keep-editing'));
+    expect(control(root, 'discard').classList.contains('mod-warning')).toBe(true);
     control(root, 'keep-editing').click();
     expect(select(root, 'kind').value).toBe('movie');
     expect(control(root, 'writing-' + index).textContent).toContain('## Revised');
@@ -343,6 +483,9 @@ it('places writing after Summary, protects it on reset and allows Beginning on i
     expect(document.activeElement).toBe(control(root, 'writing-2'));
     expect(control(root, 'writing-2').textContent).toContain('My account');
     control(root, 'restore').click();
+    expect(root.querySelector('.library-document-confirm')?.textContent).toContain('load the default layout');
+    expect(document.activeElement).toBe(control(root, 'keep-editing'));
+    expect(control(root, 'discard').classList.contains('mod-warning')).toBe(false);
     control(root, 'keep-editing').click();
     expect(control(root, 'writing-2').textContent).toContain('My account');
     control(root, 'restore').click();
@@ -357,6 +500,32 @@ it('places writing after Summary, protects it on reset and allows Beginning on i
     indexArea.dispatchEvent(new Event('input'));
     control(root, 'writing-done').click();
     expect(document.activeElement).toBe(control(root, 'writing-0'));
+});
+
+it('summarizes compact filter results without adding interactive choices or losing the selected subset', () => {
+    const {root} = setup();
+    actions.eligibleNotes.mockReturnValue([{path: 'Movies/Evening.md'}, {path: 'Movies/Matinee.md'}]);
+    control(root, 'choose-note').click();
+    const filter = input(root, 'filter-notes');
+    const status = root.querySelector('.library-document-filter-row [role="status"]')!;
+    const search = (text: string) => {
+        filter.value = text;
+        filter.dispatchEvent(new Event('input'));
+    };
+    expect(status.textContent).toBe('2 matches');
+    search('Even');
+    expect(status.firstChild?.textContent).toBe('1 match');
+    expect(status.querySelector('div')?.textContent).toBe('Evening');
+    expect(choices(root)).toHaveLength(1);
+    choices(root)[0].click();
+    search('Missing');
+    expect(status.textContent).toBe('No matches');
+    expect(choices(root)).toHaveLength(0);
+    control(root, 'selected-only').click();
+    expect(status.firstChild?.textContent).toBe('1 selected');
+    expect(status.querySelector('div')?.textContent).toBe('Evening');
+    expect(status.querySelector('button, input, a, [tabindex]')).toBeNull();
+    expect(choices(root)[0].checked).toBe(true);
 });
 
 it('bounds a 10,000-note picker, keeps original paths, cancels preview and stops Apply with global results', async () => {
@@ -434,6 +603,7 @@ it('refreshes incomplete media lists explicitly, preserving filters, page and in
     index.isMediaPending.mockReturnValue(true);
     control(root, 'refresh-picker').click();
     expect(index.isMediaPending).toHaveBeenCalledWith('tv');
+    expect(root.querySelector('.library-document-filter-result')?.textContent).toBe('Finding notes…');
     expect(document.activeElement).toBe(control(root, 'refresh-picker'));
     const filter = input(root, 'filter-notes');
     filter.value = 'Title';

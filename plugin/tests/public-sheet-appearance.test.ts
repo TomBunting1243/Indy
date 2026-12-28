@@ -6,6 +6,8 @@ import {MobileModal, MobileSuggestModal, registerSheetAppearance} from '../src/m
 import {ConfirmActionModal} from '../src/confirm-action';
 import {ConfirmDeleteModal} from '../src/confirm-delete';
 import {ListAddSheet} from '../src/list-add-sheet';
+import {PlaylistAddPicker, TvPlaylistAddPicker} from '../src/playlist-add-picker';
+import {pickPlaylist} from '../src/production-playlists';
 import {ListProviders} from '../src/list-add-providers';
 import {GameProductionBridge} from '../src/production-bridge-game';
 import {BookProductionBridge} from '../src/production-bridge-book';
@@ -64,6 +66,9 @@ vi.mock('obsidian', async original => {
         }
         setName(text: string) {this.settingEl.createDiv({cls: 'setting-item-name', text}); return this;}
         setClass(cls: string) {this.settingEl.addClass(cls); return this;}
+        addText(build: (value: InstanceType<typeof host.TextComponent>) => void) {
+            build(new host.TextComponent(this.controlEl)); return this;
+        }
         addTextArea(build: (value: InstanceType<typeof host.TextAreaComponent>) => void) {
             build(new host.TextAreaComponent(this.controlEl)); return this;
         }
@@ -146,7 +151,7 @@ const sheets = ['library-ui library-hub-action', 'library-ui library-waiting-she
     'library-ui library-checkup', 'library-ui library-art-modal is-cover', 'library-ui library-lens-sheet',
     'library-ui library-marginalia-sheet', 'library-ui library-slotbox-sheet', 'library-ui library-theater-add',
     'library-ui library-card-sheet', 'library-confirm-sheet', 'library-shots-modal'];
-const prompts = ['library-ui library-match-picker', 'library-ui library-person-picker', 'library-ui library-search', 'library-ui library-playlist-add', 'library-ui library-playlist-suggest',
+const prompts = ['library-ui library-month-jump', 'library-ui library-match-picker', 'library-ui library-person-picker', 'library-ui library-search', 'library-ui library-playlist-add', 'library-ui library-playlist-suggest',
     'library-note-picker', 'library-list-candidate', 'library-game-platform-picker', 'library-book-update-picker',
     'library-tv-episode-picker', 'library-wrap-line-picker', 'library-connections-hide', 'library-theater-film-picker'];
 
@@ -244,6 +249,74 @@ it.each(['complete', 'partial', 'unconfirmed'] as const)('pasted-list save pulse
     }
 });
 
+it.each([true, false])('keeps list counts and checkbox state when no titles are selected · mobile %s', async mobile => {
+    document.body.classList.toggle('is-mobile', mobile);
+    const h = fixture();
+    vi.spyOn(ListProviders.prototype, 'lookup').mockResolvedValue([{title: 'North', year: '2004', id: '10', fact: 'Film', cover: ''}]);
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie'});
+    list.open();
+    const root = list.modalEl, count = () => root.querySelector('.library-list-count')?.textContent;
+    expect(button(root, mobile ? 'Find titles' : 'Find 0 titles').disabled).toBe(true);
+    expect(count()).toBe('0 titles');
+    const input = root.querySelector('textarea')!;
+    input.value = 'North';
+    input.dispatchEvent(new Event('input'));
+    button(root, 'Find 1 title').click();
+    await vi.waitFor(() => expect(button(root, 'Add 1').disabled).toBe(false));
+    const row = root.querySelector<HTMLButtonElement>('.library-list-row[role=checkbox]')!;
+    const state = () => row.querySelector('.library-list-state')?.textContent;
+    expect(state()).toBe('Film · Add');
+    row.click();
+    expect(row.getAttribute('aria-checked')).toBe('false');
+    expect(state()).toBe(mobile ? 'Film · Not selected' : 'Film · Add');
+    expect(count()).toBe('0 to add · 0 in library · 0 to choose');
+    expect(button(root, mobile ? 'Add titles' : 'Add 0').disabled).toBe(true);
+    row.click();
+    expect(row.getAttribute('aria-checked')).toBe('true');
+    expect(state()).toBe('Film · Add');
+    expect(button(root, 'Add 1').disabled).toBe(false);
+    list.dispose();
+});
+
+it.each([true, false])('keeps a full list destination with a bounded mobile action · mobile %s', async mobile => {
+    document.body.classList.toggle('is-mobile', mobile);
+    const h = fixture();
+    vi.spyOn(ListProviders.prototype, 'lookup').mockImplementation(async entry =>
+        [{title: entry.title, id: entry.title, year: '', fact: '', cover: ''}]);
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()},
+    {medium: 'movie', text: 'North'});
+    list.open();
+    const root = list.modalEl;
+    button(root, 'Find 1 title').click();
+    await vi.waitFor(() => expect(button(root, 'Add 1').disabled).toBe(false));
+    const target = root.querySelector<HTMLSelectElement>('select[aria-label="Playlist"]')!;
+    target.value = 'new';
+    target.dispatchEvent(new Event('change'));
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Playlist name"]')!;
+    const name = 'Walking stories for a winter evening with friends';
+    field.value = name;
+    field.dispatchEvent(new Event('input'));
+    const action = button(root, mobile ? 'Add 1 to playlist' : 'Add 1 to ' + name);
+    expect(action.disabled).toBe(false);
+    if (mobile) {
+        const id = field.getAttribute('aria-describedby')!;
+        expect(action.getAttribute('aria-describedby')).toBe(id);
+        expect(document.getElementById(id)?.textContent).toContain('Library/Movies/Playlists/' + name + '.md');
+        root.querySelector<HTMLButtonElement>('.library-list-row')!.click();
+        expect(button(root, 'Add to playlist').disabled).toBe(true);
+    }
+    target.value = '';
+    target.dispatchEvent(new Event('change'));
+    expect(action.hasAttribute('aria-describedby')).toBe(false);
+    expect(root.querySelector('.library-playlist-destination')).toBeNull();
+    target.value = 'new';
+    target.dispatchEvent(new Event('change'));
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Playlist name"]')!.value).toBe(name);
+    list.dispose();
+});
+
 it('keeps a phone list bound through redraw, candidate cancellation and Back without a second lookup', async () => {
     document.body.classList.add('is-mobile');
     const h = fixture();
@@ -253,8 +326,20 @@ it('keeps a phone list bound through redraw, candidate cancellation and Back wit
         batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie', text: 'North'});
     list.open();
     const root = list.modalEl;
+    const editor = root.querySelector('textarea')!;
+    const main = editor.closest('.library-list-main')!;
+    expect(main.querySelector('.library-list-count')).not.toBeNull();
+    expect(main.querySelector('select[aria-label="Collection"]')).not.toBeNull();
+    expect(main.contains(button(root, 'Find 1 title'))).toBe(false);
+    editor.setSelectionRange(2, 2);
+    editor.dispatchEvent(new Event('input'));
+    expect(root.querySelector('textarea')).toBe(editor);
+    expect(editor.selectionStart).toBe(2);
     button(root, 'Find 1 title').click();
     await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('.library-list-row')?.disabled).toBe(false));
+    const review = root.querySelector('.library-list-main')!;
+    expect(review.querySelector('.library-list-row')).not.toBeNull();
+    expect(review.contains(button(root, 'Back'))).toBe(false);
     root.querySelector<HTMLButtonElement>('.library-list-row')!.click();
     const child = prompt('library-list-candidate', 'Which North?');
     expect(root.getAttribute(attr)).toBe('apple');
@@ -460,5 +545,51 @@ it('keeps all conflicting Google list candidates visible with official attributi
     const links=[...child.querySelectorAll<HTMLAnchorElement>('a')];
     expect(links.map(a=>a.href)).toEqual(['https://books.google.com/books?id=first','https://books.google.com/books?id=second']);
     expect(child.querySelectorAll('img[alt="Powered by Google"]')).toHaveLength(2);
-    expect(button(list.modalEl,'Add 0').disabled).toBe(true);
+    expect(button(list.modalEl,'Add titles').disabled).toBe(true);
+});
+
+it.each(['movie', 'book', 'game', 'tv'] as const)('keeps the full %s playlist destination outside the phone search field', medium => {
+    const h = fixture(), name = 'Quiet weekends and rainy afternoons';
+    const cue = medium === 'tv' ? 'Search your TV library' : 'Search ' + medium + 's';
+    for (const mobile of [false, true]) {
+        document.body.classList.toggle('is-mobile', mobile);
+        const picker = medium === 'tv'
+            ? new TvPlaylistAddPicker(h.app, [], name, vi.fn(), vi.fn())
+            : new PlaylistAddPicker(h.app, [], medium, {} as never, name, vi.fn(), vi.fn());
+        picker.open();
+        expect(picker.inputEl.placeholder).toBe(mobile ? cue : 'Add to ' + name + '…');
+        const line = picker.modalEl.querySelector('.library-playlist-context');
+        if (mobile) {
+            expect(line?.textContent).toBe('Add to ' + name);
+            expect(picker.inputEl.getAttribute('aria-label')).toContain(name);
+            if (medium === 'tv') expect(line?.parentElement?.querySelector('button')?.textContent).toBe('Close');
+        } else expect(line).toBeNull();
+        picker.close();
+    }
+});
+
+it('separates the full title from the playlist search cue on mobile', () => {
+    document.body.classList.add('is-mobile');
+    const h = fixture(), title = 'A Field Guide to the Islands of San Francisco Bay';
+    pickPlaylist(h.app, h.note('Library/Movies/' + title + '.md'), 'movie', vi.fn());
+    const root = prompt('library-playlist-suggest', 'Find a playlist');
+    expect(root.querySelector('.library-playlist-context')?.textContent).toBe('Add ' + title + ' to…');
+    expect(root.querySelector('input')?.getAttribute('aria-label')).toBe('Add ' + title + ' to playlist');
+});
+
+it('marks a repeated list entry as disabled information without a checkbox', async () => {
+    document.body.classList.add('is-mobile');
+    const h = fixture();
+    vi.spyOn(ListProviders.prototype, 'lookup').mockResolvedValue([{title: 'North', year: '2004', id: '10', fact: '', cover: ''}]);
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie', text: 'North\nNorth'});
+    list.open();
+    button(list.modalEl, 'Find 2 titles').click();
+    await vi.waitFor(() => expect(list.modalEl.querySelector('.library-list-row[aria-checked]')).not.toBeNull());
+    const repeat = list.modalEl.querySelector<HTMLButtonElement>('.library-list-row.is-repeat')!;
+    expect(repeat.disabled).toBe(true);
+    expect(repeat.hasAttribute('aria-checked')).toBe(false);
+    expect(repeat.querySelector('.library-list-state')?.textContent).toBe('Already in this list');
+    expect(repeat.querySelector('.library-list-check')?.childElementCount).toBe(0);
+    list.dispose();
 });

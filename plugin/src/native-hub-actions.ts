@@ -99,12 +99,23 @@ function askName(app: App, title: string, label: string, confirm: string, submit
         const form = modal.contentEl.createEl('form', {cls: 'library-hub-name'});
         const feedback = form.createDiv({attr: {role: 'status'}});
         const input = field(form, {placeholder: label, name: label, signal, onInput: () => {feedback.empty(); save.disabled = !input.value.trim() || input.readOnly;}});
-        if (hint) describePlaylistDestination(form, input, hint);
+        const destination = hint && describePlaylistDestination(form, input, hint);
+        const mobilePlaylist = destination && modal.modalEl.classList.contains('library-mobile-sheet');
+        if (mobilePlaylist) {
+            form.id = destination.id + '-form';
+            input.id = destination.id + '-name';
+            const name = form.createEl('label', {text: 'Playlist name', attr: {for: input.id}});
+            form.insertBefore(name, input.parentElement);
+        }
         modal.protectName(input);
-        const footer = actions(form);
+        // Keep the actions outside the mobile scroller. The original form
+        // still owns submission, including Return and validation retries.
+        const footer = actions(mobilePlaylist ? modal.modalEl : form);
+        if (mobilePlaylist) footer.addClass('library-kit', 'library-mobile-sheet-footer', 'library-playlist-actions');
         const cancel = button(footer, {label: 'Cancel', kind: 'secondary', signal, onClick: () => modal.close()});
         const save = button(footer, {label: confirm, kind: 'primary', disabled: true, signal, onClick: () => undefined});
         save.type = 'submit';
+        if (mobilePlaylist) save.setAttribute('form', form.id);
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!input.value.trim() || !modal.begin()) return;

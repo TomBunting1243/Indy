@@ -213,14 +213,15 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
             this.modalEl.addClass('library-finish-modal', 'library-lens-builder-modal', 'library-ui');
             this.setTitle('Save or export search');
             const state = {name: '', layout: 'posters', limit: 12};
-            const nameGroup = new SettingGroup(this.contentEl.createDiv({cls: 'library-finish-group'}));
+            const nameSection = mobile ? this.contentEl.createDiv('library-lens-name') : this.contentEl;
+            const nameGroup = new SettingGroup(nameSection.createDiv({cls: 'library-finish-group'}));
             let nameInput: HTMLInputElement | null = null;
             nameGroup.addSetting(setting => { setting.setName('Name').addText(t => {
                 nameInput = t.inputEl;
                 nameInput?.setAttribute('aria-label', 'Name');
                 t.onChange(v => { state.name = v; });
             }); });
-            const saveRow = this.contentEl.createDiv({cls: 'library-lens-save'});
+            const saveRow = nameSection.createDiv({cls: 'library-lens-save'});
             saveRow.createSpan({text: 'Saves your search terms and filters. Sort and grouping stay in this view.'});
             const save = saveRow.createEl('button', {cls: 'mod-cta', text: 'Save search', attr: {type: 'button'}});
             const playlist = deps.read && this.contentEl.createDiv('library-lens-save').createEl('button', {text: 'Create playlist…', attr: {type: 'button'}});

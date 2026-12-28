@@ -50,6 +50,43 @@ describe('book update response ownership', () => {
         expect(h.writes).toHaveLength(0);
         open.mockRestore();
     });
+    it('prompts for input on a blank search and ignores a pending match after clearing', async () => {
+        installObsidianDom();
+        const h = createMockApp(), file = h.addFile('Library/Books/Story.md', '---\nTitle: Story\n---\n') as unknown as TFile;
+        const hit = {docs: [{key: '/works/OL1W', title: 'Story'}], numFound: 1, start: 0};
+        const search = vi.fn(async () => hit);
+        const bridge = new BookProductionBridge({app: h.app, edits: new ProductionEdits(h.app), kindOf: () => 'book',
+            openLibrary: {details: vi.fn(), search, isbn: vi.fn(), document: vi.fn()}, progressSheet: vi.fn(), finishSheet: vi.fn()});
+        const open = vi.spyOn(MobileSuggestModal.prototype, 'open').mockImplementation(() => {});
+        const pending = bridge.actions({} as never).updateInfo!(file);
+        await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+        const picker = open.mock.instances[0] as unknown as MobileSuggestModal<BookRecord>;
+        open.mockRestore();
+        const instruction = 'Enter a title, author or ISBN.';
+        expect.soft(picker.emptyStateText).toBe(instruction);
+        expect(await picker.getSuggestions('')).toEqual([]);
+        expect(search).not.toHaveBeenCalled();
+        search.mockResolvedValueOnce({docs: [], numFound: 0, start: 0});
+        expect(await picker.getSuggestions('Missing')).toEqual([]);
+        expect(picker.emptyStateText).toBe('No matches. Try a title, author or ISBN.');
+        search.mockRejectedValueOnce(new Error('offline'));
+        expect(await picker.getSuggestions('Offline')).toEqual([]);
+        expect(picker.emptyStateText).toBe('Couldn’t reach Open Library. Try again.');
+        const [previous] = await picker.getSuggestions('Story');
+        let finish!: (value: typeof hit) => void;
+        search.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+        const late = picker.getSuggestions('Story again');
+        expect(await picker.getSuggestions('  \t ')).toEqual([]);
+        expect(search).toHaveBeenCalledTimes(4);
+        finish(hit);
+        expect(await late).toEqual([]);
+        expect(picker.emptyStateText).toBe(instruction);
+        picker.onChooseSuggestion(previous, new KeyboardEvent('keydown', {key: 'Enter'}));
+        picker.onClose();
+        await pending;
+        expect(sheets.updates).toHaveLength(0);
+        expect(h.writes).toHaveLength(0);
+    });
     it('clears the reviewed plan on outage and refuses Mark checked until retry succeeds', async () => {
         const h = createMockApp(), text = '---\nTitle: Story\nOpen Library Key: /works/OL1W\n---\nMy prose\n';
         const file = h.addFile('Library/Books/Story.md', text) as unknown as TFile;

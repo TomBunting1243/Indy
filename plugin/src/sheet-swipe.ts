@@ -20,11 +20,12 @@ export function sheetScrollAtTop(target:Element,sheet:HTMLElement):boolean {
     }
     return false;
 }
-interface SwipeOptions {el:HTMLElement;close:()=>void;active?:()=>boolean;begin?:()=>void;background?:HTMLElement|null;}
+interface SwipeOptions {el:HTMLElement;close:()=>void|'veto';active?:()=>boolean;begin?:()=>void;background?:HTMLElement|null;}
 /** Touch owns vertical scroll arbitration; pointers only provide the existing pen/grabber fallback. */
 export function attachSheetSwipe({el,close,active=()=>true,begin,background}:SwipeOptions):()=>void {
     const doc=el.ownerDocument,win=doc.defaultView!;
-    let state:{kind:'touch'|'pointer';id:number;x:number;y:number;lastY:number;lastT:number;speed:number;distance:number;height:number;rest:number;target:Element;dragging:boolean}|null=null;
+    const sheet=el.classList.contains('library-mobile-sheet');
+    let state:{kind:'touch'|'pointer';id:number;x:number;y:number;lastY:number;lastT:number;speed:number;distance:number;height:number;rest:number;offset:number;opacity:number;target:Element;dragging:boolean}|null=null;
     let animations:Animation[]=[],ignoreClickUntil=0,stopped=false;
     const cancelAnimations=()=>{for(const a of animations)a.cancel();animations=[];};
     const watch=(animation:Animation)=>{void animation.finished.catch(()=>undefined); // expected: cancelling a spring-back rejects its completion promise
@@ -36,7 +37,9 @@ export function attachSheetSwipe({el,close,active=()=>true,begin,background}:Swi
         const last=state;state=null;if(!last?.dragging)return;
         ignoreClickUntil=win.performance.now()+SHEET_SWIPE_CLICK_MS;
         const speed=time-last.lastT<=SHEET_SWIPE_FLICK_WINDOW?last.speed:0;
-        if(commit&&active()&&sheetSwipeCloses(last.distance,last.height,speed)){close();return;}
+        if(commit&&active()&&sheetSwipeCloses(last.distance,last.height,speed)&&close()!=='veto')return;
+        // A stacked guard owns the screen now. Reset its suspended parent quietly.
+        if(sheet&&(stopped||!active()||!el.isConnected||el.hidden||el.inert)){clear();return;}
         const from=win.getComputedStyle(el).transform,opacity=win.getComputedStyle(background??el).opacity;
         clear();cancelAnimations();if(libraryMotionReduced(el)||typeof el.animate!=='function')return;
         const options={duration:SHEET_SWIPE_SETTLE_MS,easing:'cubic-bezier(.2,.8,.2,1)'};
@@ -47,7 +50,8 @@ export function attachSheetSwipe({el,close,active=()=>true,begin,background}:Swi
         if(stopped||state||!active())return;
         const element=target as Element|null;
         if(!element?.closest||!el.contains(element)||excluded(element)||selection()||!sheetScrollAtTop(element,el))return;
-        cancelAnimations();clear();state={kind,id,x,y,lastY:y,lastT:time,speed:0,distance:0,height:1,rest:1,target:element,dragging:false};
+        if(!sheet){cancelAnimations();clear();}
+        state={kind,id,x,y,lastY:y,lastT:time,speed:0,distance:0,height:1,rest:1,offset:0,opacity:1,target:element,dragging:false};
     };
     const move=(kind:'touch'|'pointer',id:number,x:number,y:number,time:number,event:Event)=>{
         const s=state;if(!s||s.kind!==kind||s.id!==id)return;
@@ -56,13 +60,27 @@ export function attachSheetSwipe({el,close,active=()=>true,begin,background}:Swi
         if(!s.dragging){
             if(Math.hypot(dx,dy)<SHEET_SWIPE_SLOP)return;
             if(dy<=0||Math.abs(dx)>=dy||!sheetScrollAtTop(s.target,el)){state=null;return;}
-            s.dragging=true;if(kind==='pointer')try{el.setPointerCapture?.(id);}catch{/* expected: a cancelled pointer ends through the cancel handler */}begin?.();s.height=el.getBoundingClientRect().height||1;s.rest=parseFloat(win.getComputedStyle(background??el).opacity)||0;
+            if(sheet&&!event.cancelable){state=null;return;}
+            // A tap or horizontal gesture leaves a running return alone. Only a
+            // confirmed drag inherits its rendered offset, never its momentum.
+            const returning=sheet&&animations.length>0;
+            const top=returning?el.getBoundingClientRect().top:undefined;
+            const opacity=returning&&background?parseFloat(win.getComputedStyle(background).opacity):undefined;
+            cancelAnimations();
+            s.dragging=true;if(kind==='pointer')try{el.setPointerCapture?.(id);}catch{/* expected: a cancelled pointer ends through the cancel handler */}
+            begin?.();
+            const rect=el.getBoundingClientRect();
+            s.height=rect.height||1;
+            s.rest=parseFloat(win.getComputedStyle(background??el).opacity)||0;
+            s.offset=top===undefined?0:Math.max(0,top-rect.top);
+            s.opacity=opacity??s.rest;
         }
         if(!event.cancelable){finish(false,time);return;}
         event.preventDefault();event.stopPropagation();
         const dt=time-s.lastT;if(y!==s.lastY&&dt>0){s.speed=(y-s.lastY)/dt;s.lastY=y;s.lastT=time;}
-        s.distance=Math.max(0,dy);el.style.setProperty('transform',`translateY(${Math.round(s.distance)}px)`);
-        background?.style.setProperty('opacity',String(s.rest*Math.max(0,1-s.distance/s.height)));
+        s.distance=Math.max(0,dy);
+        el.style.setProperty('transform',`translateY(${Math.round(Math.max(0,s.offset+dy))}px)`);
+        background?.style.setProperty('opacity',String(Math.max(0,Math.min(s.rest,s.opacity-s.rest*dy/s.height))));
     };
     const touchStart=(e:TouchEvent)=>{if(e.touches.length!==1){finish(false,e.timeStamp);return;}const t=e.touches[0];start('touch',t.identifier,t.clientX,t.clientY,e.timeStamp,e.target);};
     const touchMove=(e:TouchEvent)=>{if(e.touches.length!==1){finish(false,e.timeStamp);return;}const t=e.touches[0];move('touch',t.identifier,t.clientX,t.clientY,e.timeStamp,e);};
@@ -89,6 +107,6 @@ export function attachMenuSwipe(menu:Menu,doc:Document):void {
     const native=menu as Menu&{dom?:HTMLElement;items?:Array<{titleEl?:HTMLElement}>};
     const el=native.dom??native.items?.find(i=>i.titleEl?.isConnected)?.titleEl?.closest<HTMLElement>('.menu');
     if(!el?.isConnected||el.ownerDocument!==doc||el.dataset.sheetSwipe)return;
-    let live=true;const stop=attachSheetSwipe({el,active:()=>live&&el.isConnected,close:()=>menu.hide()});
+    let live=true;const stop=attachSheetSwipe({el,active:()=>live&&el.isConnected,close:()=>{menu.hide();}});
     menu.onHide(()=>{live=false;stop();});
 }

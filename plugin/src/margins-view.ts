@@ -1,4 +1,5 @@
 import {DropdownComponent, SearchComponent, ToggleComponent, type App, type Component, type TFile} from 'obsidian';
+import {bindHighlightsQuestions} from './highlights-questions';
 import {beginFolio} from './dashboard-hub';
 import {hiddenLabel, hiddenText, glyph} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
@@ -44,8 +45,9 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
     const topic = new DropdownComponent(dropdowns).onChange(value => {filter.topic = value;change();});
     for (const [control, label] of [[year, 'Year'], [outlet, 'Outlet'], [topic, 'Topic']] as const) hiddenLabel(dropdowns, control.selectEl, label);
     const toggleRow = controls.createDiv({cls: 'lrv-toggle'}), toggleText = toggleRow.createSpan({text: 'Questions'});
-    const toggle = new ToggleComponent(toggleRow).setValue(false).onChange(value => {filter.questions = value;change();});
-    toggleText.id = `${search.inputEl.getAttribute('aria-labelledby')}-questions`;toggle.toggleEl.setAttribute('aria-labelledby', toggleText.id);
+    const toggle = new ToggleComponent(toggleRow).setValue(false);
+    toggleText.id = `${search.inputEl.getAttribute('aria-labelledby')}-questions`;
+    const clearQuestions = bindHighlightsQuestions(toggle, toggleText.id, filter, change, scope, active);
     const results = box.createDiv({cls: 'lmg-results'});
     for (let i = 0; i < 4; i++) results.createDiv({cls: 'fp-card lrv-placeholder'});
     interface Row {el: HTMLElement; entry: MarginEntry; action: HTMLElement; source: HTMLElement; label: string; version: number; ready?: Promise<void>;}
@@ -58,7 +60,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         if (JSON.stringify([...control.selectEl.options].map(option => [option.value, option.text])) !== JSON.stringify(desired)) {control.selectEl.replaceChildren();for (const [value, text] of desired) control.selectEl.createEl('option', {text, attr: {value}});}
         control.setValue(value);
     };
-    const clear = () => {Object.assign(filter, {query: '', year: '', outlet: '', topic: '', questions: false});search.setValue('');toggle.setValue(false);change();};
+    const clear = () => {Object.assign(filter, {query: '', year: '', outlet: '', topic: '', questions: false});search.setValue('');clearQuestions();change();};
     function slotboxState(row: Row): Promise<void> {
         const file = app.vault.getFileByPath(row.entry.path), entry = row.entry, mine = ++row.version;
         if (!file || !entry.highlight || !canOpen(file, entry.path)) {row.action.empty();return Promise.resolve();}

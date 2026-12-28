@@ -141,7 +141,9 @@ function bindContents(doc: Document, key: WindowKey, host: ToastHost, roots: HTM
 }
 
 export interface RecentChange {readonly id: number; readonly label: string; readonly action: string; readonly at: number; stale: boolean; busy: boolean;}
-type RecordedChange = RecentChange & {host: ToastHost; run: () => Promise<void>; press?: () => Promise<void>; options: ToastOptions};
+// A single invocation can own its feedback. Never retain a sheet in session history.
+export type RecentFeedback = (change: RecentChange, failure?: string) => boolean;
+type RecordedChange = RecentChange & {host: ToastHost; run: () => Promise<void>; press?: (report?: RecentFeedback) => Promise<void>; options: ToastOptions};
 let changes: RecordedChange[] = [], nextId = 0;
 const listeners = new Set<() => void>();
 const changed = () => {for (const fn of listeners) fn();};
@@ -155,18 +157,20 @@ function retryableUndo(error: unknown): boolean {
     );
 }
 
-export async function undoRecent(id: number): Promise<void> {
+export async function undoRecent(id: number, report?: RecentFeedback): Promise<void> {
     const entry = changes.find(change => change.id === id);
     if (!entry || entry.stale || entry.busy || entry.options.active?.() === false) return;
-    if (entry.press) {await entry.press(); return;}
+    if (entry.press) {await entry.press(report); return;}
     try {
         await entry.run();
         if (entry.options.active?.() === false) return;
+        if (report?.(entry)) return;
         open(`Undid ${entry.label}`, [], {...entry.options, host: undefined, duration: DONE}, 'check', false, origins.get(entry));
     } catch (error) {
         if (entry.options.active?.() === false) return;
         const reportError = retryableUndo(error) || error instanceof Error && ('uncertainPaths' in error || 'hasPartialWrites' in error);
         const message = undoFailure(error, entry.label);
+        if (report?.(entry, message)) return;
         open(message, [], {...entry.options, host: undefined, duration: FAILED}, 'alert-circle', reportError, origins.get(entry));
     }
 }
@@ -253,7 +257,7 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
     settleNotice(box);
     const failure = (message: string, alongside = false) =>
         open(message, [], {doc, create: options.create, duration: FAILED, active: options.active}, 'alert-circle', alongside, key);
-    const press = (action: ToastAction): Promise<void> => {
+    const press = (action: ToastAction, report?: RecentFeedback): Promise<void> => {
         if (hidden || settled || !active()) return Promise.resolve();
         const undoing = action.text === 'Undo' || action.text === 'Retry Undo';
         const feedback = (error: unknown) => undoing ? undoFailure(error) : toastMessage(error,
@@ -266,10 +270,14 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
         if (busy) return Promise.resolve();
         busy = true; win.clearTimeout(timer);
         for (const button of Array.from(host.messageEl?.querySelectorAll<HTMLButtonElement>('.library-toast-action') ?? [])) button.disabled = true;
-        const finish = () => {busy = false; if (!active()) {toast.hide(); return;} if (action.done) toast.done(action.done); else toast.hide();};
+        const finish = () => {
+            busy = false;
+            if (!active() || entry && report?.(entry)) {toast.hide(); return;}
+            if (action.done) toast.done(action.done); else toast.hide();
+        };
         const failed = (error: unknown) => {
             busy = false;
-            if (!active()) {toast.hide(); return;}
+            if (!active() || entry && report?.(entry, feedback(error))) {toast.hide(); return;}
             if (retryableUndo(error) && !hidden && paintable) {
                 fill(paint(feedback(error), 'alert-circle', actions));
                 box?.addClass?.('is-failed');
@@ -350,7 +358,7 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
         current = toast;
     }
     if (duration > 0) timer = win.setTimeout(() => toast.hide(), duration);
-    if (entry) {entry.press = () => press(actions.find(action => action.run === entry.run)!); changed();}
+    if (entry) {entry.press = report => press(actions.find(action => action.run === entry.run)!, report); changed();}
     return toast;
 }
 

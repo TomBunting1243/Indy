@@ -311,17 +311,35 @@ function showBookSource(rows: HTMLElement, {key, facts}: NonNullable<UpdateSheet
  record.createDiv({cls:'setting-item-description', text:facts});
  return record;
 }
+const releaseLabels = new Map([
+ ['release_date_precision', 'Release date precision'],
+ ['release_date_type', 'Release type'],
+ ['release_date_source', 'Release date source'],
+ ['release_date_region', 'Release region'],
+]);
+
+/** Format only the preview. Sync checks and the writer use the original property keys. */
+export function propertyChangeText(change: TvWritePlan['changes'][number], book: boolean) {
+ const label = releaseLabels.get(change.label) ?? change.label;
+ const display = (value = '') => {
+  if (change.label === 'release_date_precision' && /^(year|month|day)$/u.test(value)) return value[0].toUpperCase() + value.slice(1);
+  if (book && change.label === 'Progress' && /^\d+(?:\.\d+)?$/u.test(value)) return value + '%';
+  return value;
+ };
+ const description = change.before ? display(change.before) + ' → ' + display(change.after) : display(change.after);
+ return {label, description};
+}
+
 function showPropertyChanges(rows: HTMLElement, changes: TvWritePlan['changes'], details: NonNullable<UpdateSheetPlan['details']>, book: boolean): void {
  for (const both of [true, false]) {
   const group = changes.filter(change => details.synced.includes(change.label) === both);
   if (!group.length) continue;
   new Setting(rows).setName(both ? 'Properties and Details' : 'Properties only').setHeading();
   for (const change of group) {
-   const display = (value = '') => book && change.label === 'Progress' && /^\d+(?:\.\d+)?$/u.test(value) ? value + '%' : value;
-   const description = change.before ? display(change.before) + ' → ' + display(change.after) : display(change.after);
-   new Setting(rows).setName(change.label).setDesc(description);
+   const {label, description} = propertyChangeText(change, book);
+   new Setting(rows).setName(label).setDesc(description);
    if (details.skipped.includes(change.label)) {
-    rows.createDiv({cls:'setting-item-description', text:`Details left unchanged. Check the ${change.label} row after saving.`});
+    rows.createDiv({cls:'setting-item-description', text:`Details left unchanged. Check the ${label} row after saving.`});
    }
   }
  }

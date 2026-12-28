@@ -16,19 +16,27 @@ import {attachFileMenu, showFileMenu} from './file-menu';
 import {wirePeople, PEOPLE, personFileName} from './person-links';
 import {ProductionEdits, undoNotice} from './production-edits';
 import {displayStatus, displayGrade} from './display-format';
-import {LibrarySearchModal} from './library-search';
+import {LibrarySearchModal, searchEmptyText} from './library-search';
 import {MobileSuggestModal} from './mobile-sheet';
 import type {LibraryEditorSuggest} from './editor-suggest';
 import type {MediaRow} from './lens-index';
 
+const PIN_GUIDANCE = 'Type a title to search your library.';
 class PinModal extends LibrarySearchModal {
     private paths = new WeakMap<TFile, string>();
     constructor(deps: ConnectionsDeps, search: LibraryEditorSuggest, private allowed: (file: TFile) => boolean, private choose: (file: TFile, path: string) => void) {
         super(deps.app, search);
-        this.setPlaceholder('Pin a title, or try kind:movie director:"martin scorsese"');
+        this.emptyStateText = PIN_GUIDANCE;
+        this.setInstructions([{command: '↑↓', purpose: 'move'}, {command: '↵', purpose: 'pin'}, {command: 'esc', purpose: 'close'}]);
+        this.setPlaceholder(deps.isMobile() ? 'Pin a title' : 'Pin a title, or try kind:movie director:"martin scorsese"');
     }
     async getSuggestions(query: string): Promise<Awaited<ReturnType<LibrarySearchModal['getSuggestions']>>> {
+        if (!query.trim()) {
+            this.emptyStateText = PIN_GUIDANCE;
+            return [];
+        }
         this.search.prime();
+        this.emptyStateText = searchEmptyText(query, this.search);
         return this.search.searchAll(query, 500).filter(row => {
             if (row.kind !== 'link' || !this.allowed(row.row.file)) return false;
             this.paths.set(row.row.file, row.row.file.path);

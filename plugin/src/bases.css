@@ -259,7 +259,7 @@
 .library-timeline-jump-chevron svg{width:14px;height:14px}
 @container(max-width:479px){.library-timeline.is-month-jump :is(.library-timeline-month-heading,.library-timeline-year-heading){height:44px}.library-timeline button.library-timeline-jump{height:44px}}
 @media(prefers-reduced-motion:reduce){.library-timeline button.library-timeline-jump{transition:none}.library-timeline button.library-timeline-jump:active{transform:none}}
-.library-month-jump .library-month-jump-item{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.library-month-jump .library-month-jump-item{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:12px}
 .library-month-jump .library-month-jump-count{color:var(--text-muted);font-size:var(--folio-type-13);font-variant-numeric:tabular-nums}
 
 

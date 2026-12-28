@@ -1,7 +1,7 @@
 import {pickerImageUrl} from './catalog-image';
 import {appendCopyMenu, type CopySource} from './copy-list';
 import {paintPosterSignals, paintRowGlyphs} from './poster-signals';
-import {Menu, Notice, setIcon, type App} from 'obsidian';
+import {Menu, Notice, Scope, setIcon, type App} from 'obsidian';
 import {describeToken, fold, parse, prepare, queryFragment, queryIssue, removeToken, run, serialize, suggest, toggleFlag, toggleValue, type FacetValue, type Lens, type LensDirection, type LensResult, type LensToken, type PreparedRow, type Schema} from './lens';
 import type {FactValue, PickerItem} from './dashboard-media';
 import type {SavedLenses} from './saved-lenses';
@@ -410,6 +410,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     };
 
     /* ---------------------------------------------- sort menu */
+    const inlineLensNaming = () => config.inline && !config.separateSaveAction && !!root.closest('.library-lens-sheet');
     sortButton.addEventListener('click', () => {
         const menu = new Menu();
         // Keep an imported order intelligible until the user chooses a new one.
@@ -452,8 +453,10 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
                 void saved.remove(existing.name).then(update, () => { new Notice('Couldn’t remove the search'); });
             }));
             if (!matches.length && currentText && !config.separateSaveAction) menu.addItem(item => item.setTitle('Save search…').setIcon('bookmark-plus').onClick(() => askName('Save search', suggestName(), name => {
-                void saved.save(name, currentText).then(update, () => { new Notice('Couldn’t save the search'); });
-            })));
+                // The menu reads saved.list() afresh. Rebuilding compact facets here would detach
+                // the focused Sort tool after dismissal, possibly during the next prompt.
+                void saved.save(name, currentText).then(inlineLensNaming() ? undefined : update, () => { new Notice('Couldn’t save the search'); });
+            }, sortButton)));
         }
         const copy = config.copy, shown = state.result?.items ?? [];
         if (copy && shown.length) {
@@ -468,24 +471,83 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     };
     // A small in-sheet prompt (no window.prompt, which mobile Obsidian lacks).
     let promptSeq = 0;
-    const askName = (title: string, initial: string, onDone: (name: string) => void) => {
+    let dismissNaming: (() => void) | undefined;
+    const askName = (title: string, initial: string, onDone: (name: string) => void, priorFocus = doc.activeElement) => {
+        const inLens = inlineLensNaming();
+        if (destroyed) return;
+        dismissNaming?.();
         root.querySelector(':scope > .jp-peek')?.remove();
-        const layer = root.createDiv({cls: 'jp-peek'});
+        // Keep the native Close outside the inert picker and preserve any pre-existing inert state.
+        const suspended = inLens ? Array.from(root.querySelectorAll(':scope > :not([inert])')) : [];
+        for (const child of suspended) child.setAttribute('inert', '');
+        const layer = root.createDiv({cls: inLens ? 'jp-peek library-lens-naming' : 'jp-peek'});
         const card = layer.createDiv({cls: 'jp-peek-card is-prompt'});
         const titleId = `${config.id.replace(/[^\w-]/gu, '-')}-prompt-${++promptSeq}`;
         card.createDiv({cls: 'jp-peek-title', text: title, attr: {id: titleId}});
-        const nameField = card.createEl('input', {cls: 'jp-prompt-input', attr: {type: 'text', 'aria-labelledby': titleId}});
+        if (inLens) {
+            card.setAttribute('role', 'group');
+            card.setAttribute('aria-labelledby', titleId);
+        }
+        const nameField = card.createEl('input', {cls: 'jp-prompt-input', attr: {type: 'text'}});
+        if (inLens) nameField.setAttribute('aria-label', 'Search name');
+        else nameField.setAttribute('aria-labelledby', titleId);
         nameField.value = initial;
         const row = card.createDiv({cls: 'jp-peek-actions'});
         const cancel = row.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
         const save = row.createEl('button', {cls: 'mod-cta', text: 'Save', attr: {type: 'button'}});
-        const close = () => { layer.remove(); input.focus(); };
-        const done = () => { const name = nameField.value.trim(); if (!name) return; layer.remove(); onDone(name); };
+        // Obsidian processes modal Escape before keydown reaches the field.
+        const keymap = inLens ? app.keymap : undefined;
+        const keys = keymap && new Scope();
+        const dismiss = () => {
+            if (keys) keymap?.popScope(keys);
+            layer.remove();
+            for (const child of suspended) child.removeAttribute('inert');
+            dismissNaming = undefined;
+        };
+        if (inLens) dismissNaming = dismiss;
+        const finish = () => {
+            dismiss();
+            if (!inLens) return;
+            const targets = priorFocus === input ? [input, sortButton] : [sortButton, input];
+            for (const target of targets) {
+                if (destroyed || dismissNaming || doc.activeElement?.closest('.library-lens-naming')) return;
+                if (!target.isConnected || !root.contains(target) || target.disabled ||
+                    target.closest('[inert], [hidden], [aria-hidden="true"], .library-sheet-suspended') ||
+                    target.checkVisibility?.({visibilityProperty: true, opacityProperty: true}) === false) continue;
+                target.focus({preventScroll: true});
+                if (doc.activeElement === target) return;
+            }
+        };
+        const close = () => {
+            if (inLens && !root.contains(layer)) return;
+            finish();
+            if (!inLens) input.focus();
+        };
+        const done = () => {
+            const name = nameField.value.trim();
+            if (!name || (inLens && !root.contains(layer))) return;
+            finish();
+            onDone(name);
+        };
         cancel.addEventListener('click', close);
         save.addEventListener('click', done);
-        nameField.addEventListener('keydown', event => {
-            if (event.key === 'Enter') { event.preventDefault(); done(); }
-            else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+        const escape = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.isComposing || event.repeat || !layer.isConnected ||
+                layer.closest('[inert], [hidden], .library-sheet-suspended')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            return false;
+        };
+        if (keys) {
+            keys.register([], 'Escape', escape);
+            keymap?.pushScope(keys);
+        }
+        const keyTarget: HTMLElement = inLens ? layer : nameField;
+        keyTarget.addEventListener('keydown', event => {
+            if (event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            if (event.key === 'Enter' && event.target === nameField) { event.preventDefault(); done(); }
+            else if (event.key === 'Escape') escape(event);
         });
         nameField.focus({preventScroll: true});
         nameField.select();
@@ -848,6 +910,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) input.focus();
     });
     root.addEventListener('keydown', event => {
+        if (dismissNaming) return;
         if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
             event.preventDefault();
             if (primary && !primary.disabled) config.footer?.onPrimary?.();
@@ -932,6 +995,6 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         refreshFooter: renderFooter,
         askName, setLens,
         focus() { input.focus(); },
-        destroy() { destroyed = true; cancelReturnFocus?.(); observer?.disconnect(); win.clearTimeout(previewTimer); root.remove(); },
+        destroy() { destroyed = true; dismissNaming?.(); cancelReturnFocus?.(); observer?.disconnect(); win.clearTimeout(previewTimer); root.remove(); },
     };
 }

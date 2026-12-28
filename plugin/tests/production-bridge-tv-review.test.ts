@@ -9,6 +9,8 @@ vi.mock('../src/tv-season-sheets', () => ({
     TvDatesSheet: class {constructor(_app: unknown, options: Record<string, unknown>) {sheets.dates.push(options);} open() {} onClose() {}},
     EpisodePicker: class {constructor(_app: unknown, items: unknown[], _aired: unknown, choose: (e: unknown) => void) {sheets.picker.push({items, choose});} open() {}},
 }));
+import * as edits from '../src/production-edits';
+import {pageGroups} from '../src/note-page-actions';
 import {TvProductionBridge, tvDateImage} from '../src/production-bridge-tv';
 
 const file = (path: string) => ({path, basename: path.split('/').pop()!.replace(/\.md$/u, ''), extension: 'md'}) as never;
@@ -18,10 +20,10 @@ const setup = (episodes: unknown[], fm: Record<string, unknown> = {}) => {
     const season = file('Library/TV/S/S (Season 2)/S (Season 2).md'), show = file('Library/TV/S/S.md');
     const texts = new Map<string, string>([[ (season as {path: string}).path, SEASON], ['Library/TV/S/S (Season 2)/S - S02E01 - One.md', EP]]);
     const replace = vi.fn(async () => async () => {}), edit = vi.fn(async () => async () => {});
-    const app = {metadataCache: {getFileCache: () => ({frontmatter: fm})}, vault: {readBinary: async (f: {path: string}) => new TextEncoder().encode(texts.get(f.path) ?? '').buffer}, workspace: {getLeaf: () => ({openFile: async () => {}})}} as never;
+    const app = {metadataCache: {getFileCache: () => ({frontmatter: fm})}, vault: {readBinary: async (f: {path: string}) => new TextEncoder().encode(texts.get(f.path) ?? '').buffer}, workspace: {getActiveFile: () => season, getLeaf: () => ({openFile: async () => {}})}} as never;
     const bridge = new TvProductionBridge({app, edits: {edit, replace} as never, showProgress: async () => ({next: {n: 1, season}}), showOf: () => show, seasonOfEpisode: () => season, seasonsOf: () => [season], seasonNumber: () => 2,
         episodesOf: async () => episodes as never, guidePlan: async () => ({documents: [], changes: [], label: ''}), isAired: (e: {aired?: string}) => Boolean(e.aired && e.aired <= '2026-10-19'), kindOf: (f: {path: string}) => f.path.includes(' - S0') ? 'tv-episode' : f.path.includes('(Season') ? 'tv-season' : 'tv-show'});
-    return {actions: bridge.actions({} as never), replace, edit, season, show, texts};
+    return {bridge, actions: bridge.actions({} as never), replace, edit, season, show, texts};
 };
 beforeEach(() => {sheets.review.length = 0; sheets.dates.length = 0; sheets.picker.length = 0;});
 
@@ -85,6 +87,39 @@ describe('TV reviews on real notes (DP6 §7)', () => {
         expect(docs[0].after).toContain('Rating: A');
         expect(docs[0].after).toContain('## Review\nOld words');
         expect(docs[1].after).not.toContain('#### Review');
+    });
+    it.each(['command', 'Page actions'])('Review episode… reports an empty season once through %s', async route => {
+        const s = setup([]);
+        using notice = vi.spyOn(edits, 'undoNotice').mockImplementation(() => {});
+        vi.spyOn(s.bridge, 'scopedTvTarget').mockReturnValue({kind: 'tv-season', root: 'Library/TV', check: vi.fn()});
+        const command = (action: string) => s.bridge.command(s.season, action, () => s.actions);
+        const run = route === 'command' ? command('review') : pageGroups({
+            file: s.season, kind: 'tv-season', status: '', fm: {}, actions: s.actions,
+            current: () => true, reread: false, tv: command
+        }).flat().find(item => item.id === 'review-pick')?.run;
+        expect(run).toBeTypeOf('function');
+        await expect(run!()).resolves.toBeUndefined();
+        expect(notice).toHaveBeenCalledExactlyOnceWith('No episodes in this season');
+        expect(sheets.picker).toHaveLength(0);
+        expect(sheets.review).toHaveLength(0);
+        expect(s.replace).not.toHaveBeenCalled();
+        expect(s.edit).not.toHaveBeenCalled();
+    });
+    it('Review episode… stays quiet when the empty season is no longer current', async () => {
+        const s = setup([]);
+        using notice = vi.spyOn(edits, 'undoNotice').mockImplementation(() => {});
+        await expect(s.actions.tv('review-pick', s.season, () => false)).resolves.toBeUndefined();
+        expect(notice).not.toHaveBeenCalled();
+        expect(sheets.picker).toHaveLength(0);
+    });
+    it('Review episode… keeps unaired episodes available with their air-date warning', async () => {
+        const s = setup([{n: 1, title: 'One', aired: '2027-01-01', note: null}]);
+        await s.actions.tv('review-pick', s.season);
+        expect(sheets.picker[0].items).toEqual([expect.objectContaining({n: 1, title: 'One', aired: '2027-01-01'})]);
+        using notice = vi.spyOn(edits, 'undoNotice').mockImplementation(() => {});
+        sheets.picker[0].choose({n: 1});
+        expect(notice).toHaveBeenCalledExactlyOnceWith('This episode hasn’t aired yet');
+        expect(sheets.review).toHaveLength(0);
     });
     it('Review episode… lists the season’s episodes and reviews the one picked', async () => {
         const s = setup([{n: 1, title: 'One', code: 'S02E01', aired: '2026-01-01', note: null}, {n: 2, title: 'Two', code: 'S02E02', aired: '2026-01-08', note: null}]);

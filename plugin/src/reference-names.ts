@@ -1,6 +1,7 @@
 
 
-import {Keymap, Menu, Notice, SuggestModal, type App, type TFile} from 'obsidian';
+import {Keymap, Menu, Notice, type App, type TFile} from 'obsidian';
+import {NativePrompt} from './native-prompt';
 import {addReferenceAlias, createReferencePage, kindOfSource, type NameSource, type ReferenceKind} from './reference-page';
 import {aliasIndex, resolveName} from './reference-resolve';
 import {isReferenceFile} from './reference-eligibility';
@@ -17,16 +18,24 @@ export type NameState = 'page' | 'missing' | 'junk';
 export interface ReferenceNames {forHeader(sourcePath?: string): ReferenceNames; stater(): (name: string) => NameState; resolver(): (name: string) => SubjectResolution; tap(name: string, source: NameSource, anchor: HTMLElement, event?: MouseEvent): void;}
 
 /** Native picker of existing reference pages, for "Same as another page…". */
-class PagePicker extends SuggestModal<TFile> {
-    constructor(app: App, private name: string, private chosen: (page: TFile) => void) {super(app); this.setPlaceholder(`Which page is ${name}?`);}
+class PagePicker extends NativePrompt<TFile> {
+    constructor(app: App, private name: string, private chosen: (page: TFile) => void) {
+        super(app);
+        this.modalEl.classList.add('library-reference-picker');
+        this.setPlaceholder(`Which page is ${name}?`);
+    }
     getSuggestions(query: string): TFile[] {const q = query.trim().toLowerCase(); return this.app.vault.getMarkdownFiles().filter(f => isReferenceFile(this.app, f) && f.basename.toLowerCase().includes(q)).slice(0, 40);}
     renderSuggestion(file: TFile, el: HTMLElement): void {el.createDiv({text: file.basename}); el.createDiv({cls: 'library-reference-pick-path', text: file.parent?.path ?? ''});}
     onChooseSuggestion(file: TFile): void {this.chosen(file);}
 }
 const NONE: WikiChoice = {title: '', description: ''};
 /** Native picker of Wikipedia articles, for a name with several. */
-export class ArticlePicker extends SuggestModal<WikiChoice> {
-    constructor(app: App, private name: string, private choices: WikiChoice[], private chosen: (choice: WikiChoice) => void) {super(app); this.setPlaceholder(`Which ${name}?`);}
+export class ArticlePicker extends NativePrompt<WikiChoice> {
+    constructor(app: App, private name: string, private choices: WikiChoice[], private chosen: (choice: WikiChoice) => void) {
+        super(app);
+        this.modalEl.classList.add('library-reference-picker');
+        this.setPlaceholder(`Which ${name}?`);
+    }
     getSuggestions(query: string): WikiChoice[] {const q = query.trim().toLowerCase(); return [...this.choices.filter(c => `${c.title} ${c.description}`.toLowerCase().includes(q)), NONE];}
     renderSuggestion(choice: WikiChoice, el: HTMLElement): void {el.createDiv({text: choice.title || 'No Wikipedia article'}); if (choice.description) el.createDiv({cls: 'library-reference-pick-path', text: choice.description});}
     onChooseSuggestion(choice: WikiChoice): void {this.chosen(choice);}

@@ -1,4 +1,4 @@
-import {prepareFuzzySearch, setIcon, type App, type TFile} from 'obsidian';
+import {Platform, prepareFuzzySearch, setIcon, type App, type TFile} from 'obsidian';
 import {MobileSuggestModal} from './mobile-sheet';
 import {CREATION_ROOTS, providerIdentities, type CreationMedium} from './media-creation';
 import {hasGoogleBooksLinkEvidence, parseMediaLink} from './media-lens-schemas';
@@ -15,6 +15,7 @@ const malformedGoogleInput = (query: string) => hasGoogleBooksLinkEvidence(query
 const SOURCES = {movie: 'TMDB', game: 'IGDB', book: 'Open Library'};
 /** A synchronous library list, with one serialized, debounced catalogue request. */
 export class PlaylistAddPicker extends MobileSuggestModal<PlaylistAddItem> {
+    private readonly mobilePicker = Platform.isMobile || this.modalEl.ownerDocument.body.classList.contains('is-mobile');
     private readonly prepared: {file: TFile; text: string}[];
     private readonly identities: Set<string>;
     private readonly books: ReadonlyMap<string, TFile | null>;
@@ -52,12 +53,19 @@ export class PlaylistAddPicker extends MobileSuggestModal<PlaylistAddItem> {
         }
         if (medium === 'book') this.identities = new Set([...this.identities].map(comparableBookId));
         this.limit = Math.max(files.length, 32);
-        this.setPlaceholder(`Add to ${title}…`);
+        const cue = {movie: 'Search movies', book: 'Search books', game: 'Search games'}[medium];
+        this.setPlaceholder(this.mobilePicker ? cue : `Add to ${title}…`);
+        if (this.mobilePicker) {
+            const context = `Add to ${title}`;
+            this.modalEl.createDiv({cls: 'library-playlist-context', text: context, prepend: true});
+            this.inputEl.setAttribute('aria-label', `${cue} · ${context}`);
+        }
         this.emptyStateText = "Every title's already here";
         this.modalEl.addClass('library-ui', 'library-playlist-add');
     }
     getSuggestions(raw: string): PlaylistAddItem[] {
         const query = raw.trim();
+        if (this.mobilePicker) this.emptyStateText = query ? 'No matching titles' : 'No more titles to add from your library';
         const link = this.medium === 'book' ? bookLink(query) : null;
         const pinned = link?.source === 'googlebooks';
         const owned = pinned && this.books.has('google:' + link.id);
@@ -229,10 +237,15 @@ export class TvPlaylistAddPicker extends MobileSuggestModal<TFile> {
         super(app);
         this.limit = Math.max(shows.length, 32);
         this.modalEl.addClass('library-ui', 'library-playlist-add');
-        this.setPlaceholder(`Add to ${title}…`);
+        const mobile = Platform.isMobile || this.modalEl.ownerDocument.body.classList.contains('is-mobile');
+        const cue = 'Search your TV library';
+        this.setPlaceholder(mobile ? cue : `Add to ${title}…`);
         this.emptyStateText = shows.length ? 'No matching shows' : 'No more shows to add';
         const header = this.modalEl.createDiv({cls: 'library-playlist-add-header'});
-        header.createSpan({text: 'Add shows from your TV library.'});
+        if (mobile) {
+            header.createSpan({cls: 'library-playlist-context', text: `Add to ${title}`});
+            this.inputEl.setAttribute('aria-label', `${cue} · Add to ${title}`);
+        } else header.createSpan({text: 'Add shows from your TV library.'});
         header.createEl('button', {text: created ? 'Skip' : 'Close', attr: {type: 'button'}}).addEventListener('click', () => {this.picked = true; this.close();});
         this.modalEl.prepend(header);
     }

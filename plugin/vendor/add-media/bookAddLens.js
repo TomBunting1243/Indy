@@ -676,6 +676,7 @@ async function bookAddLens(tp, options = {}, openScope) {
             destinations,
             destination: playlist ? "Backlog" : target || "Queue",
             lockDestination: Boolean(target),
+            compactDestinationActions: !playlist && !target && (!options.label || options.label === "Add book"),
             secondary: !playlist ? current => current.source === "search" ? {
                 text: directOffer && !current.picker?.rows.length ? "Edit title first" : "Add without lookup",
                 run: () => openManual(current)
@@ -761,7 +762,10 @@ async function bookAddLens(tp, options = {}, openScope) {
                     lens: { text: options.initialSearch || "", tokens: target ? [{ key: "status", negate: true, op: "is", values: [target] }] : [] },
                     facets: ["status", "author", "genre", "decade", "playlist"],
                     flags: ["favorite", "started", "reviewed", "highlights"],
-                    placeholder: () => `Search ${(counts.book ??= bookNotes().length)} books`,
+                    placeholder: () => {
+                        const count = counts.book ??= bookNotes().length;
+                        return `Search ${count.toLocaleString()} ${count === 1 ? "book" : "books"}`;
+                    },
                     rows: bookNotes,
                     preview,
                     item: (row) => {

@@ -1,7 +1,7 @@
 import {RECENT_KEY, recentPaths} from './recent-titles';
 import {MobileSuggestModal} from './mobile-sheet';
 // Library Search shares editor link rows for movies, TV, books and games.
-import {Keymap, Notice, type App} from 'obsidian';
+import {Keymap, Notice, Platform, type App} from 'obsidian';
 import type {LibraryEditorSuggest, LibraryEditorSuggestion} from './editor-suggest';
 
 // The expansion count is bounded by the search limit and may still be growing.
@@ -9,6 +9,11 @@ type SearchItem = LibraryEditorSuggestion | {kind: 'all'; total: number};
 const SHOWN = 20, CEILING = 500;
 const MOVIE_FOLDER_UNAVAILABLE = 'The Movies folder is unavailable. Check Media folders in Settings → Library.';
 const movieQuery = (query: string): boolean => /^\s*kind:movie(?:\s|$)/iu.test(query);
+
+export function searchEmptyText(query: string, search: Pick<LibraryEditorSuggest, 'movieFolderUnavailable' | 'searchPending'>): string {
+    return movieQuery(query) && search.movieFolderUnavailable ? MOVIE_FOLDER_UNAVAILABLE
+        : search.searchPending?.(query) ? 'Indexing your library…' : query.trim() ? 'No matching titles.' : '';
+}
 
 export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     protected expanded = '';
@@ -18,7 +23,8 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     constructor(app: App, protected readonly search: LibraryEditorSuggest, private readonly initial = '') {
         super(app);
         this.limit = CEILING + 1;
-        this.setPlaceholder('Search your library, or try kind:movie director:"martin scorsese"');
+        const handheld = Platform.isMobile || this.modalEl.ownerDocument.body.classList.contains('is-mobile');
+        this.setPlaceholder(handheld ? 'Search your library' : 'Search your library, or try kind:movie director:"martin scorsese"');
         this.setInstructions([{command: '↑↓', purpose: 'move'}, {command: '↵', purpose: 'open'}, {command: '⌘↵', purpose: 'open in new tab'}, {command: 'esc', purpose: 'close'}]);
         this.modalEl.addClass('library-search', 'library-ui');
         this.emptyStateText = 'No matching titles.';
@@ -43,8 +49,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     getSuggestions(query: string): SearchItem[] | Promise<SearchItem[]> {
         const request = ++this.request;
         this.idleLast = undefined;
-        this.emptyStateText = movieQuery(query) && this.search.movieFolderUnavailable ? MOVIE_FOLDER_UNAVAILABLE
-            : this.search.searchPending?.(query) ? 'Indexing your library…' : query.trim() ? 'No matching titles.' : '';
+        this.emptyStateText = searchEmptyText(query, this.search);
         if (!query.trim()) {
             const pending = this.search.idle(recentPaths(this.app.loadLocalStorage(RECENT_KEY)), this.app.workspace.getActiveFile()?.path ?? null).then(({items, recentCount}) => {
                 if (request !== this.request || this.inputEl.value.trim()) return [];

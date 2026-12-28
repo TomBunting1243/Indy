@@ -135,9 +135,83 @@ it('keeps the image for inspection when a prepared note save is unconfirmed', as
     expect(toast.undo).toBeUndefined();
 });
 
+it.each(['valid', 'conflict', 'unresolved', 'unsupported'] as const)('uses Poster only as a validated final fallback: %s', async scenario => {
+    installObsidianDom();
+    const f = fixture(), other = option.full.replace('fixture', 'other');
+    const poster = scenario === 'unsupported' ? option.full.replace('.jpg', '.png') : option.full.replace('w342', 'original');
+    const higher = scenario === 'conflict' ? 'poster_url: ' + other : scenario === 'unresolved' ? 'Cover: missing.jpg' : '';
+    const before = `---\nTitle: Sample\nPoster: ${poster}\n${higher}\n---\nNotes.\n`;
+    f.texts.set(f.file.path, before);
+    const modal = document.body.createDiv();
+    modal.addClasses = names => modal.classList.add(...names);
+    const open = vi.spyOn(MobileModal.prototype, 'open').mockImplementation(function (this: MobileModal) {
+        Object.assign(this, {modalEl: modal, contentEl: modal.createDiv(), setTitle: () => {}, close: () => this.onClose()});
+        this.onOpen();
+    });
+    try {
+        const load = async () => [option, {...option, id: 'other', full: other, thumb: other}];
+        const choice = chooseArt(f.app, f.file, 'movie', 'poster', {...sources, load}, f.edits);
+        await vi.waitFor(() => expect(modal.querySelector('button[data-id]')).toBeTruthy());
+        const preview = modal.querySelector<HTMLImageElement>('.library-art-current img');
+        expect(preview?.src).toBe(scenario === 'valid' ? option.thumb : scenario === 'conflict' ? other : undefined);
+        expect(modal.querySelector('.library-art-heading[role=status]')?.textContent)
+            .toBe(scenario === 'unresolved' ? 'Current poster preview unavailable.' : undefined);
+        expect([...modal.querySelectorAll<HTMLButtonElement>('button[data-id]')].map(tile => tile.dataset.id))
+            .toEqual(scenario === 'valid' ? ['other'] : scenario === 'conflict' ? ['one'] : ['one', 'other']);
+        expect(modal.querySelector<HTMLButtonElement>('.library-art-download')!.hidden).toBe(scenario !== 'valid');
+        modal.querySelector<HTMLButtonElement>('.modal-button-container button:not(.mod-cta)')!.click();
+        await expect(choice).resolves.toBe(false);
+        expect(f.texts.get(f.file.path)).toBe(before);
+        expect(f.createBinary).not.toHaveBeenCalled();
+    } finally {open.mockRestore(); modal.remove();}
+});
+
+it.each(['poster', 'banner', 'missing', 'absent'] as const)('isolates an unavailable current preview: %s', async scenario => {
+    installObsidianDom();
+    const f = fixture(), role = scenario === 'banner' ? 'banner' : 'poster';
+    const saved = scenario === 'absent' ? '' : scenario === 'missing' ? 'Cover: missing.jpg'
+        : (role === 'poster' ? 'Cover: ' : 'Banner: ') + option.full.replace('fixture', 'current');
+    f.texts.set(f.file.path, `---\nTitle: Sample\n${saved}\n---\nNotes.\n`);
+    const modal = document.body.createDiv();
+    modal.addClasses = names => modal.classList.add(...names);
+    const open = vi.spyOn(MobileModal.prototype, 'open').mockImplementation(function (this: MobileModal) {
+        Object.assign(this, {modalEl: modal, contentEl: modal.createDiv(), setTitle: () => {}, close: () => this.onClose()});
+        this.onOpen();
+    });
+    try {
+        const choice = chooseArt(f.app, f.file, 'movie', role, {...sources, load: async () => role === 'banner' ? [] : [option]}, f.edits);
+        await vi.waitFor(() => expect(modal.querySelector('button[data-id], .library-shots-empty')).toBeTruthy());
+        const pick = modal.querySelector<HTMLButtonElement>('button[data-id]');
+        if (pick) {
+            pick.querySelector('img')!.dispatchEvent(new Event('load'));
+            pick.click();
+        }
+        const current = modal.querySelector('.library-art-current img');
+        if (scenario === 'poster' || scenario === 'banner') current!.dispatchEvent(new Event('error'));
+        else expect(current).toBeNull();
+        const statuses = modal.querySelectorAll('.library-art-heading[role=status][aria-live=polite]');
+        expect(statuses).toHaveLength(scenario === 'absent' ? 0 : 1);
+        if (scenario !== 'absent') expect(statuses[0].textContent).toBe(`Current ${role} preview unavailable.`);
+        expect(modal.querySelector('.library-art-current')).toBeNull();
+        expect(modal.querySelectorAll('.library-art-grid')).toHaveLength(pick ? 1 : 0);
+        expect(modal.querySelector('.library-art-error')?.textContent).toBe('');
+        expect(modal.querySelector<HTMLButtonElement>('.library-art-download')!.hidden).toBe(scenario !== 'poster');
+        if (pick) {
+            expect(pick.getAttribute('aria-pressed')).toBe('true');
+            expect(modal.querySelector<HTMLButtonElement>('.mod-cta')!.disabled).toBe(false);
+        } else expect(modal.querySelector('.library-shots-empty')?.textContent).toBe('No other banners found');
+        const dismiss = modal.querySelector<HTMLButtonElement>('.modal-button-container button:not(.mod-cta)')!;
+        expect(dismiss.textContent).toBe(pick ? 'Cancel' : 'Close');
+        dismiss.click();
+        await expect(choice).resolves.toBe(false);
+        expect(f.createBinary).not.toHaveBeenCalled();
+    } finally {open.mockRestore(); modal.remove();}
+});
+
 it('keeps recovery instructions visible when an uncertain art choice is followed by a tile click', async () => {
     installObsidianDom();
-    const f = fixture();
+    const f = fixture(), before = f.before.replace('old.jpg', option.full.replace('fixture', 'current'));
+    f.texts.set(f.file.path, before);
     const modal = document.body.createDiv();
     modal.addClasses = names => modal.classList.add(...names);
     const open = vi.spyOn(MobileModal.prototype, 'open').mockImplementation(function (this: MobileModal) {
@@ -148,18 +222,31 @@ it('keeps recovery instructions visible when an uncertain art choice is followed
         const choice = chooseArt(f.app, f.file, 'movie', 'poster', {
             ...sources, load: async () => [option, {...option, id: 'two'}],
         }, f.edits, {returnUndo: true, prepared: {
-            before: f.before,
+            before,
             check: () => {},
             replace: async () => {throw Object.assign(Error('Unknown publication'), {hasPartialWrites: true});},
         }});
         await vi.waitFor(() => expect(modal.querySelectorAll('[data-id]')).toHaveLength(2));
         const buttons = [...modal.querySelectorAll<HTMLButtonElement>('button[data-id]')];
+        buttons[0].querySelector('img')!.dispatchEvent(new Event('load'));
         buttons[0].click();
         const save = modal.querySelector<HTMLButtonElement>('button.mod-cta')!;
+        const error = modal.querySelector<HTMLElement>('.library-art-error')!;
+        const reveal = vi.fn();
+        error.scrollIntoView = reveal;
+        expect(error.getAttribute('role')).toBe('alert');
         save.click();
-        const error = modal.querySelector('.library-art-error')!;
         await vi.waitFor(() => expect(error.textContent).toContain(f.file.path));
+        expect(reveal).toHaveBeenCalledOnce();
+        const current = modal.querySelector('.library-art-current img')!;
+        current.dispatchEvent(new Event('error'));
+        expect(modal.querySelector('.library-art-current img')).toBe(current);
+        expect(modal.querySelector('.library-art-heading')?.textContent).toBe('Current');
+        expect(modal.querySelector<HTMLElement>('.library-art-body')!.hidden).toBe(true);
+        expect(modal.querySelector('.library-art-close')?.textContent).toBe('Close');
+        buttons[1].querySelector('img')!.dispatchEvent(new Event('load'));
         expect(buttons[1].disabled).toBe(true);
+        expect(save.hidden).toBe(true);
         buttons[1].dispatchEvent(new MouseEvent('click', {bubbles: true}));
         expect(error.textContent).toContain(f.made[0].path);
         expect(save.disabled).toBe(true);
@@ -169,6 +256,56 @@ it('keeps recovery instructions visible when an uncertain art choice is followed
 });
 
 const tinyJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AIAAh//Z';
+it('keeps the partial-save warning and Close alone when current poster alternatives arrive late', async () => {
+    installObsidianDom();
+    const f = fixture(), before = '---\nTitle: Sample\ntmdb_id: 123\nCover: ' + option.full + '\n---\nNotes.\n';
+    f.texts.set(f.file.path, before);
+    Object.assign(f.app.metadataCache, {getFileCache: () => ({frontmatter: {tmdb_id: 123}})});
+    const replace = vi.spyOn(f.edits, 'replace').mockRejectedValueOnce(Object.assign(Error('Unconfirmed write'), {hasPartialWrites: true}));
+    const modal = document.body.createDiv();
+    modal.addClasses = names => modal.classList.add(...names);
+    const open = vi.spyOn(MobileModal.prototype, 'open').mockImplementation(function (this: MobileModal) {
+        Object.assign(this, {modalEl: modal, contentEl: modal.createDiv(), setTitle: () => {}, close: () => this.onClose()});
+        this.onOpen();
+    });
+    let settle!: (items: ArtOption[]) => void;
+    const load = vi.fn(() => new Promise<ArtOption[]>(resolve => {settle = resolve;}));
+    const get = vi.fn(async () => new Response(Uint8Array.from(atob(tinyJpeg), c => c.charCodeAt(0))));
+    const previous = Object.getOwnPropertyDescriptor(window, 'fetch');
+    Object.defineProperty(window, 'fetch', {value: get, configurable: true});
+    try {
+        const choice = chooseArt(f.app, f.file, 'movie', 'poster', {...sources, load}, f.edits, {returnUndo: true});
+        await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+        expect(modal.querySelectorAll('.is-placeholder')).toHaveLength(8);
+        const download = modal.querySelector<HTMLButtonElement>('.library-art-download')!;
+        expect(download.hidden || download.disabled).toBe(false);
+        download.click();
+        const alert = modal.querySelector<HTMLElement>('[role=alert]')!;
+        await vi.waitFor(() => expect(alert.textContent).toContain(f.file.path));
+        expect(replace).toHaveBeenCalledOnce();
+        expect(alert.textContent).toContain(f.made[0].path);
+        const warning = alert.textContent;
+        const checkRecovery = () => {
+            expect(modal.querySelector('[role=alert]')?.textContent).toBe(warning);
+            expect(modal.querySelector('.library-art-body')?.childElementCount).toBe(0);
+            expect(modal.querySelector('.library-document-path:not([hidden])')).toBeNull();
+            expect([...modal.querySelectorAll('button:not([hidden])')].map(b => b.textContent)).toEqual(['Close']);
+        };
+        checkRecovery();
+        settle([{...option, id: 'late', full: option.full.replace('fixture', 'late'), thumb: option.thumb.replace('fixture', 'late')}]);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        checkRecovery();
+        modal.querySelector<HTMLButtonElement>('.library-art-close')!.click();
+        await expect(choice).resolves.toBeNull();
+        expect(get).toHaveBeenCalledOnce();
+        expect(f.trashFile).not.toHaveBeenCalled();
+        expect(f.texts.get(f.file.path)).toBe(before);
+    } finally {
+        if (previous) Object.defineProperty(window, 'fetch', previous); else Reflect.deleteProperty(window, 'fetch');
+        open.mockRestore(); modal.remove();
+    }
+});
+
 it.each(['success', 'offline', 'stale', 'local'] as const)('uses the current poster action with unavailable alternatives: %s', async outcome => {
     installObsidianDom();
     const f = fixture(), before = '---\nTitle: "Sample" # keep\ntmdb_id: 123\nCover: '+ (outcome === 'local' ? 'Artwork/custom.jpg' : option.full) +'\n---\nAuthored prose.\n';
@@ -206,6 +343,9 @@ it.each(['success', 'offline', 'stale', 'local'] as const)('uses the current pos
             if (outcome !== 'local') await vi.waitFor(() => expect(modal.querySelector('.library-art-error')?.textContent).toBeTruthy());
             expect(f.createBinary).not.toHaveBeenCalled(); expect(f.texts.get(f.file.path)).toBe(outcome === 'stale' ? before+'Changed.' : before);
             if (outcome === 'local') expect(get).not.toHaveBeenCalled();
+            expect(modal.querySelector<HTMLElement>('.library-art-body')!.hidden).toBe(outcome === 'stale');
+            expect(modal.querySelector('.modal-button-container button:not(.mod-cta)')!.textContent).toBe(outcome === 'stale' ? 'Close' : 'Cancel');
+            if (outcome === 'offline') expect(button.disabled || button.hidden).toBe(false);
             modal.querySelector<HTMLButtonElement>('.modal-button-container button:not(.mod-cta)')!.click();
             await expect(choice).resolves.toBeNull();
         }

@@ -8,7 +8,10 @@ interface Sheet {
  * the step's own click so we only return to a button the picker has restored. */
 function bindManualReturn(modal: HTMLElement, root: HTMLElement, signal: AbortSignal) {
     let trigger: HTMLButtonElement | undefined;
-    const manual = (button: HTMLButtonElement) => button.hasClass('jp-secondary') && button.textContent === 'Add without lookup';
+    // The same button can move to the footer as Details. Identify its current
+    // role structurally, even when the compact toolbar shows only the pen.
+    const manual = (button: HTMLButtonElement) => root.hasClass('is-compact') &&
+        root.querySelector(':scope > .jp-head > .jp-manual-actions > button.jp-secondary') === button;
     modal.addEventListener('click', event => {
         const button = (event.target as Element).closest?.('button');
         if (!button) return;
@@ -23,8 +26,11 @@ function bindManualReturn(modal: HTMLElement, root: HTMLElement, signal: AbortSi
         // Keyboard and assistive activation have no click count or pointer type.
         const doc = root.ownerDocument;
         if (event.detail || event.pointerType || event.defaultPrevented || doc.activeElement !== doc.body) return;
-        if (target.isConnected && modal.contains(root) && root.contains(target) && manual(target) && !target.disabled
-            && !target.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')) target.focus({preventScroll: true});
+        if (!target.isConnected || !modal.contains(root) || !manual(target) || target.matches(':disabled') ||
+            target.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')) return;
+        if (target.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? target.getClientRects().length > 0) {
+            target.focus({preventScroll: true});
+        }
     }, {signal});
 }
 
@@ -39,7 +45,7 @@ function bindSearch(sheet: Sheet) {
     if (!win || !list || !root.contains(input)) return;
     const events = new win.AbortController();
     const {signal} = events;
-    if (root.hasClass('is-compact')) bindManualReturn(sheet.modalEl, root, signal);
+    bindManualReturn(sheet.modalEl, root, signal);
     // The search label already has a unique id per mounted source.
     const searchName = input.getAttribute('aria-labelledby')!;
     list.id = searchName + '-suggestions';

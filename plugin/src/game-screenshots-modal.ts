@@ -1,3 +1,4 @@
+import {closeOnlyShots, shotPreviews} from './shot-previews';
 import {MobileModal} from './mobile-sheet';
 // Picks append to the note's Screenshots section in selection order.
 // Preserve existing art and allocate fresh filenames for exact Undo.
@@ -71,13 +72,20 @@ export function chooseScreenshots(app: App, title: string, load: Promise<string[
             onOpen(): void {
                 this.modalEl.addClass('library-shots-modal');
                 this.setTitle(title);
-                this.contentEl.createEl('p', {cls: 'library-document-path', text: 'Save in ' + stillsFolder(file)});
+                const destination = this.contentEl.createEl('p', {cls: 'library-document-path', text: 'Save in ' + stillsFolder(file)});
                 const grid = this.contentEl.createDiv({cls: 'library-shots-grid'});
                 // Fixed-ratio placeholders while IGDB answers, so nothing moves when the images arrive.
                 for (let i = 0; i < 6; i++) grid.createDiv({cls: 'library-shot-tile is-placeholder'});
                 const actions = this.contentEl.createDiv({cls: 'modal-button-container'});
-                actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}}).addEventListener('click', () => this.close());
+                const cancel = actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
+                cancel.addEventListener('click', () => this.close());
                 const primary = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
+                const controls = {cancel, primary, destination};
+                const empty = (text: string) => {
+                    if (!this.contentEl.contains(grid)) return;
+                    grid.empty(); grid.addClass('is-empty');
+                    closeOnlyShots(controls, grid.createDiv({cls: 'library-shots-empty', text, attr: {role: 'status'}}));
+                };
                 const sync = () => {
                     primary.disabled = !this.picked.length;
                     primary.setText(this.picked.length ? `Use ${this.picked.length} screenshot${this.picked.length === 1 ? '' : 's'}` : 'Use screenshots');
@@ -90,21 +98,26 @@ export function chooseScreenshots(app: App, title: string, load: Promise<string[
                 primary.addEventListener('click', () => {this.result = [...this.picked]; this.close();});
                 sync();
                 void load.then(ids => {
+                    if (!this.contentEl.contains(grid)) return;
+                    if (!ids.length) return empty('IGDB has no screenshots for this game.');
                     grid.empty();
-                    if (!ids.length) {grid.addClass('is-empty'); grid.createDiv({cls: 'library-shots-empty', text: 'IGDB has no screenshots for this game.'}); return;}
+                    const preview = shotPreviews(grid, 'screenshots', ids.length, controls);
                     ids.forEach((id, i) => {
                         const tile = grid.createEl('button', {cls: 'library-shot-tile', attr: {type: 'button', 'data-id': id}});
-                        const img = tile.createEl('img', {attr: {src: IMAGE(id, 't_screenshot_med'), alt: '', loading: 'lazy', decoding: 'async'}});
-                        img.addEventListener('load', () => tile.addClass('is-loaded'), {once: true});
+                        preview(tile, IMAGE(id, 't_screenshot_med'));
                         setIcon(tile.createSpan({cls: 'library-shot-check'}), 'check');
                         tile.createSpan({cls: 'library-shot-order'});
                         tile.createSpan({cls: 'library-visually-hidden', text: `Screenshot ${i + 1}`});
-                        tile.addEventListener('click', () => {const at = this.picked.indexOf(id); if (at >= 0) this.picked.splice(at, 1); else this.picked.push(id); sync();});
+                        tile.addEventListener('click', () => {
+                            if (tile.disabled) return;
+                            const at = this.picked.indexOf(id);
+                            if (at >= 0) this.picked.splice(at, 1); else this.picked.push(id);
+                            sync();
+                        });
                     });
                     sync();
                 }, (error: unknown) => {
-                    grid.empty(); grid.addClass('is-empty');
-                    grid.createDiv({cls: 'library-shots-empty', text: `Couldn’t load screenshots · ${error instanceof Error ? error.message : 'try again'}`});
+                    empty(`Couldn’t load screenshots · ${error instanceof Error ? error.message : 'try again'}`);
                 });
             }
             onClose(): void {this.contentEl.empty(); resolve(this.result);}

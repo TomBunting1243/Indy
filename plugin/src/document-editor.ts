@@ -96,7 +96,7 @@ export class DocumentEditor extends MobileTaskModal {
 
     onOpen() {
         this.editorOpen = true;
-        this.modalEl.classList.add('library-document-editor', 'library-kit');
+        this.modalEl.classList.add('library-document-editor', 'library-kit', 'library-ui');
         this.appearance = bindOwnedRoot(this.app, this.modalEl);
         this.setTitle('Note templates');
         this.moveAnnouncement = this.contentEl.createDiv({cls: 'folio-sr', attr: {'aria-live': 'polite'}});
@@ -175,7 +175,7 @@ export class DocumentEditor extends MobileTaskModal {
 
     private paint(focus?: string) {
         if (!this.alive) return;
-        const page = this.confirmation ? 'confirm' : this.screen === 'editor' ? this.view : this.screen;
+        const page = this.confirmation ? 'confirm' : this.writing?.removing ? 'remove' : this.screen === 'editor' ? this.view : this.screen;
         const current = this.contentEl.querySelector('.library-document-body');
         const desktop = !this.contentEl.ownerDocument.body.classList.contains('is-mobile') && !Platform.isMobile;
         const scroller = desktop ? current : this.contentEl;
@@ -187,6 +187,7 @@ export class DocumentEditor extends MobileTaskModal {
         this.saveButton = this.chooseButton = this.resetButton = undefined;
         this.footer!.empty();
         const body = this.contentEl.createDiv({cls: 'library-document-body'});
+        if (page === 'confirm' || page === 'remove') body.addClass('library-document-confirm');
         for (const child of Array.from(this.contentEl.children)) if (child !== body && child !== this.footer && child !== this.moveAnnouncement) child.remove();
         if (this.footer!.parentElement === this.contentEl) this.contentEl.append(this.footer!);
         if (this.confirmation) this.paintConfirmation(body);
@@ -217,7 +218,7 @@ export class DocumentEditor extends MobileTaskModal {
                 picker: 'picker-title', review: 'review-title', done: 'results-title'};
             this.paint(request === 'close' ? focus[this.screen] : request === 'restore' ? 'restore' : 'kind');
         });
-        this.button(this.footer!, 'primary', request === 'restore' ? 'Restore default' : 'Discard changes', 'discard', () => {
+        const action = this.button(this.footer!, 'primary', request === 'restore' ? 'Restore default' : 'Discard changes', 'discard', () => {
             this.confirmation = undefined;
             if (request === 'close') this.finish();
             else if (request === 'restore') this.restoreDefault();
@@ -226,6 +227,7 @@ export class DocumentEditor extends MobileTaskModal {
                 this.paint('kind');
             }
         });
+        if (request !== 'restore') action.addClass('mod-warning');
     }
 
     private readDraft(): {spans?: Span[]; error?: string} {
@@ -449,6 +451,87 @@ export class DocumentEditor extends MobileTaskModal {
         this.paint('writing');
     }
 
+    /** Follow a collapsed end caret across keyboard resizes only while the reader is at the end. */
+    private writingCaret(area: HTMLTextAreaElement, signal: AbortSignal) {
+        let height = 0, width = 0, composing = false;
+        let tail: string | undefined;
+        const release = () => { tail = undefined; };
+        const atEnd = () => !composing && area.ownerDocument.activeElement === area
+            && area.selectionStart === area.value.length && area.selectionEnd === area.value.length;
+        const atBottom = () => area.scrollHeight - height - area.scrollTop <= 1;
+        const remember = () => {
+            // Native scroll events can arrive before the resized box has settled.
+            if (area.clientHeight !== height || area.clientWidth !== width) return;
+            tail = atEnd() && atBottom() ? area.value : undefined;
+        };
+        // The keyboard can resize the field before the first animation frame after focus.
+        area.addEventListener('focus', () => {
+            height = area.clientHeight;
+            width = area.clientWidth;
+            remember();
+        }, {signal});
+        for (const event of ['input', 'select', 'scroll']) area.addEventListener(event, remember, {signal});
+        area.addEventListener('wheel', event => {
+            // Downward momentum at the limit cannot produce a scroll to restore tracking.
+            if (event.deltaY > 0 && atEnd() && height === area.clientHeight && area.scrollHeight > height && atBottom()) return;
+            release();
+        }, {signal, passive: true});
+        for (const event of ['blur', 'pointerdown', 'touchstart']) {
+            area.addEventListener(event, release, {signal, passive: true});
+        }
+        area.addEventListener('compositionstart', () => { composing = true; release(); }, {signal});
+        area.addEventListener('compositionend', () => { composing = false; remember(); }, {signal});
+        return () => {
+            const next = area.clientHeight;
+            if (next > 0 && (next < height || area.clientWidth !== width) && tail === area.value && atEnd()) {
+                const bottom = area.scrollHeight - next;
+                if (bottom - area.scrollTop > 1) area.scrollTop = bottom;
+            }
+            height = next;
+            width = area.clientWidth;
+            remember();
+        };
+    }
+
+    /** Keep a focused control and its correction together above the mobile footer. */
+    private revealFieldRow(row: HTMLElement, field: HTMLElement) {
+        const port = this.contentEl, doc = port.ownerDocument, win = doc.defaultView;
+        if (!win || !doc.body.classList.contains('is-mobile')) return;
+        const {signal} = this.handlers!;
+        const caret = field instanceof win.HTMLTextAreaElement ? this.writingCaret(field, signal) : undefined;
+        let frame = 0;
+        const reveal = () => {
+            frame = 0;
+            if (signal.aborted || doc.activeElement !== field) return;
+            caret?.();
+            const bounds = port.getBoundingClientRect();
+            let {top, bottom} = row.getBoundingClientRect();
+            // A portrait writing row uses display: contents. Measure its visible children.
+            if (top === bottom && field.getAttribute('aria-invalid') === 'true') {
+                const alert = row.querySelector('.library-document-error')?.getBoundingClientRect();
+                if (!alert?.height) return;
+                top = field.getBoundingClientRect().top;
+                bottom = alert.bottom;
+            }
+            const height = bottom - top;
+            if (height <= 0 || height > bounds.height) return;
+            const gap = Math.min(8, (bounds.height - height) / 2);
+            if (bottom > bounds.bottom - gap) port.scrollTop += bottom - bounds.bottom + gap;
+            else if (top < bounds.top + gap) port.scrollTop += top - bounds.top - gap;
+        };
+        const queue = () => { if (!frame && !signal.aborted) frame = win.requestAnimationFrame(reveal); };
+        field.addEventListener('focus', queue, {signal});
+        const observer = win.ResizeObserver && new win.ResizeObserver(queue);
+        observer?.observe(port);
+        observer?.observe(row);
+        if (caret) observer?.observe(field);
+        signal.addEventListener('abort', () => {
+            observer?.disconnect();
+            if (frame) win.cancelAnimationFrame(frame);
+        }, {once: true});
+        return queue;
+    }
+
     private paintWriting(body: HTMLElement) {
         const entry = this.writing!;
         const {span} = entry;
@@ -469,7 +552,7 @@ export class DocumentEditor extends MobileTaskModal {
             this.button(this.footer!, 'primary', 'Remove writing', 'confirm-remove', () => {
                 this.changeDraft(this.draft.slice(0, span.start) + this.draft.slice(span.end));
                 finish('add-writing');
-            });
+            }).addClass('mod-warning');
             return;
         }
         this.heading(body, span ? 'Edit writing' : 'Add writing', 'writing-title');
@@ -492,16 +575,18 @@ export class DocumentEditor extends MobileTaskModal {
                 entry.index = select.value === 'end' ? rows.length : Number(select.value);
             }, {signal: this.handlers!.signal});
         }
-        this.label(body, 'Writing', 'writing');
-        const area = this.el('textarea', body, 'writing');
+        const writing = body.createDiv({cls: 'library-document-writing-row'});
+        this.label(writing, 'Writing', 'writing');
+        const area = this.el('textarea', writing, 'writing');
+        const reveal = this.revealFieldRow(writing, area);
         area.dataset.fdControl = 'writing';
         area.wrap = 'soft';
         area.value = entry.text;
-        const hint = body.createEl('p', {cls: 'library-document-hint', text: 'You can use Markdown headings, lists and links.'});
+        const hint = writing.createEl('p', {cls: 'library-document-hint', text: 'You can use Markdown headings, lists and links.'});
         hint.id = this.prefix + '-writing-hint';
-        const issue = body.createEl('p', {cls: 'library-document-error', attr: {role: 'alert'}});
+        const issue = writing.createEl('p', {cls: 'library-document-error', attr: {role: 'alert'}});
         issue.id = this.prefix + '-writing-error';
-        area.setAttribute('aria-describedby', hint.id + ' ' + issue.id);
+        area.setAttribute('aria-describedby', hint.id);
         if (span) this.button(body, 'quiet', 'Remove writing', 'remove-writing', () => {
             entry.removing = true;
             this.paint('cancel-remove');
@@ -521,7 +606,9 @@ export class DocumentEditor extends MobileTaskModal {
                 } catch (error) {
                     issue.textContent = errorText(error, 'Check the Markdown in your writing.');
                     area.setAttribute('aria-invalid', 'true');
+                    area.setAttribute('aria-describedby', issue.id);
                     area.focus();
+                    reveal?.();
                     return;
                 }
             }
@@ -532,6 +619,7 @@ export class DocumentEditor extends MobileTaskModal {
             done.disabled = !entry.text.trim();
             issue.textContent = '';
             area.removeAttribute('aria-invalid');
+            area.setAttribute('aria-describedby', hint.id);
         }, {signal: this.handlers!.signal});
     }
 
@@ -672,9 +760,12 @@ export class DocumentEditor extends MobileTaskModal {
         for (const [file, path] of this.selectedFiles) paths.set(file, path);
         const entries = Array.from(paths, ([file, path]) => ({file, path, lower: path.toLowerCase()}));
         let matches = entries;
-        const filter = entries.length > 1 || this.query ? body.createEl('input', {cls: 'library-document-filter', attr: {
+        const filterRow = entries.length > 1 || this.query ? body.createDiv({cls: 'library-document-filter-row'}) : undefined;
+        const filter = filterRow?.createEl('input', {cls: 'library-document-filter', attr: {
             type: 'search', 'data-fd-control': 'filter-notes', 'aria-label': 'Search by file name or path', placeholder: 'Search by file name or path',
-        }}) : undefined;
+        }});
+        const result = filterRow?.createDiv({cls: 'library-document-filter-result', attr: {role: 'status'}});
+        if (filterRow && filter) this.revealFieldRow(filterRow, filter);
         const toolbar = body.createDiv({cls: 'library-document-state library-document-selection'});
         const selected = this.button(toolbar, 'quiet', '0 selected', 'selected-only', () => {
             this.selectedOnly = !this.selectedOnly;
@@ -709,6 +800,14 @@ export class DocumentEditor extends MobileTaskModal {
             const visible = this.selectedOnly ? entries.filter(({file}) => this.selectedFiles.has(file)) : matches;
             this.pickerPage = page(requested, visible.length);
             const start = this.pickerPage * pageSize;
+            if (result) {
+                result.textContent = this.issue ? 'Check the message above' : pending ? 'Finding notes…'
+                    : this.selectedOnly ? numberText(visible.length) + ' selected'
+                    : !visible.length ? 'No matches' : visible.length === 1 ? '1 match' : numberText(visible.length) + ' matches';
+                if (!this.issue && !pending && visible.length === 1) {
+                    result.createDiv({text: visible[0].path.split('/').pop()?.replace(/\.md$/iu, '')});
+                }
+            }
             list.empty();
             for (const {file, path} of visible.slice(start, start + pageSize)) {
                 const row = list.createEl('label', {cls: 'library-document-choice'});

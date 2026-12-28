@@ -5,7 +5,7 @@ import {mobileSheet, MobileFuzzySuggestModal} from './mobile-sheet';
 
 
 
-import {Notice,type App,type FuzzyMatch,type TFile} from 'obsidian';
+import {Notice,Platform,type App,type FuzzyMatch,type TFile} from 'obsidian';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import type {ProductionEdits} from './production-edits';
 import {matchesRetainedWriteKind} from './tracking-write-retired';
@@ -108,12 +108,19 @@ function startPlaylistCreation(create: CreatePlaylist, name?: string): void {
 }
 class PlaylistPicker extends MobileFuzzySuggestModal<PickerItem> {
     private createOnClose?: () => void;
-    constructor(app: App, private readonly choices: TFile[], itemTitle: string, private readonly pick: (file: TFile) => void,
-        private readonly create?: CreatePlaylist) {
+    constructor(app: App, private readonly choices: TFile[], itemTitle: string, candidateCount: number, titleCount: number,
+        private readonly pick: (file: TFile) => void, private readonly create?: CreatePlaylist) {
         super(app);
-        this.setPlaceholder(`Add ${itemTitle} to…`);
+        const mobile = Platform.isMobile || this.modalEl.ownerDocument.body.classList.contains('is-mobile');
+        const context = `Add ${itemTitle} to…`;
+        this.setPlaceholder(mobile ? 'Find a playlist' : context);
+        if (mobile) this.modalEl.createDiv({cls: 'library-playlist-context', text: context, prepend: true});
         this.inputEl?.setAttribute('aria-label', `Add ${itemTitle} to playlist`);
-        this.emptyStateText = 'No playlists for this medium yet';
+        // With eligible choices an empty result can only be a search miss.
+        this.emptyStateText = choices.length ? 'No matching playlists.'
+            : !candidateCount ? 'No playlists available for this collection.'
+            : titleCount === 1 ? 'Every available playlist already includes this title.'
+            : 'Every available playlist already includes these titles.';
         this.modalEl.addClass('library-playlist-suggest', 'library-ui');
     }
     getItems(): TFile[] {return this.choices;}
@@ -169,13 +176,14 @@ function pinChoices(app: App, choices: TFile[], medium: string, root?: string) {
 export function pickPlaylist(app: App, file: TFile, medium: string, write: (playlist: TFile) => Promise<unknown>,
     fm?: FM, root = PLAYLIST_ROOTS[medium], create?: CreatePlaylist): void {
     const already = new Set(memberships(app, file, fm));
-    const choices = playlistCandidates(app, medium, root).filter(choice => !already.has(choice));
+    const candidates = playlistCandidates(app, medium, root);
+    const choices = candidates.filter(choice => !already.has(choice));
     if (create && !choices.length) {
         startPlaylistCreation(create);
         return;
     }
     const current = pinChoices(app, choices, medium, root);
-    new PlaylistPicker(app, choices, title(app, file).replace(/\s*\(\d{4}\)$/u, ''), playlist => {
+    new PlaylistPicker(app, choices, title(app, file).replace(/\s*\(\d{4}\)$/u, ''), candidates.length, 1, playlist => {
         void Promise.resolve().then(() => {
             if (!current(playlist)) throw Error('That playlist changed. Open the picker again.');
             return write(playlist);
@@ -208,8 +216,9 @@ export function addProductionPlaylist(app: App, file: TFile, medium: 'movie' | '
 
 export function pickPlaylists(app:App,files:readonly TFile[],medium:string,what:string,pick:(playlist:TFile)=>void,root=PLAYLIST_ROOTS[medium]):void {
  const inAll=(p:TFile)=>files.every(file=>memberships(app,file).includes(p));
- const options=playlistCandidates(app,medium,root).filter(p=>!inAll(p)),current=pinChoices(app,options,medium,root);
- new PlaylistPicker(app,options,what,file=>{
+ const candidates=playlistCandidates(app,medium,root);
+ const options=candidates.filter(p=>!inAll(p)),current=pinChoices(app,options,medium,root);
+ new PlaylistPicker(app,options,what,candidates.length,files.length,file=>{
     if(!current(file)){new Notice('That playlist changed. Open the picker again.');return;}
     pick(file);
  }).open();

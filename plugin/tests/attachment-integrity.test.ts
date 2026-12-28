@@ -400,13 +400,54 @@ async function pickScreenshot({app, file}: ReturnType<typeof fixture>) {
     const use = modal.querySelector<HTMLButtonElement>('button.mod-cta')!;
     expect(use.disabled).toBe(true);
     await vi.waitFor(() => expect(modal.querySelector('[data-id="second"]')).toBeTruthy());
-    modal.querySelector<HTMLButtonElement>('[data-id="second"]')!.click();
+    const second = modal.querySelector<HTMLButtonElement>('[data-id="second"]')!;
+    second.click();
+    expect(use.disabled).toBe(true);
+    second.querySelector('img')!.dispatchEvent(new Event('load'));
+    second.click();
+    modal.querySelector('[data-id="first"] img')!.dispatchEvent(new Event('error'));
+    expect(modal.querySelector('[data-id="first"]')).toBeNull();
+    expect(modal.querySelector('.library-shots-status')?.textContent).toBe('1 screenshot unavailable');
+    expect(second.getAttribute('aria-pressed')).toBe('true');
     expect(use.textContent).toBe('Use 1 screenshot');
     use.click();
     const ids = await choice;
     expect(ids).toEqual(['second']);
     return ids!;
 }
+
+it.each(['empty', 'error', 'previews'])('offers only Close for terminal screenshot results (%s)', async outcome => {
+    const f = fixture('game'), modal = mountPicker();
+    const load = outcome === 'error' ? Promise.reject(Error('Offline'))
+        : Promise.resolve(outcome === 'empty' ? [] : ['first','second']);
+    const choice = chooseScreenshots(f.app, 'Screenshots', load, f.file);
+    const use = () => modal.querySelector<HTMLButtonElement>('button.mod-cta');
+    const cancel = modal.querySelector<HTMLButtonElement>('.modal-button-container button:not(.mod-cta)')!;
+    expect(use()?.disabled).toBe(true);
+    expect(cancel.textContent).toBe('Cancel');
+    if (outcome === 'previews') {
+        await vi.waitFor(() => expect(modal.querySelectorAll('.library-shot-tile img')).toHaveLength(2));
+        const [first, last] = modal.querySelectorAll('.library-shot-tile img');
+        first.dispatchEvent(new Event('error'));
+        expect(use()?.disabled).toBe(true);
+        expect(cancel.textContent).toBe('Cancel');
+        expect(modal.querySelector('.library-document-path')).not.toBeNull();
+        last.dispatchEvent(new Event('error'));
+        expect(modal.querySelector('.library-shots-status')?.textContent).toBe('Couldn’t load screenshots. Check your connection and try again.');
+    } else {
+        await vi.waitFor(() => expect(modal.querySelector('.library-shots-empty')?.textContent).toBe(
+            outcome === 'empty' ? 'IGDB has no screenshots for this game.' : 'Couldn’t load screenshots · Offline'));
+    }
+    expect(modal.querySelector('.library-shot-tile')).toBeNull();
+    expect(modal.querySelector('.library-document-path')).toBeNull();
+    expect(use()).toBeNull();
+    expect(cancel.textContent).toBe('Close');
+    expect(cancel.disabled).toBe(false);
+    cancel.click();
+    expect(await choice).toBeNull();
+    expect(f.writes).toEqual([]);
+    expect(f.createBinary).not.toHaveBeenCalled();
+});
 
 it.each(['banner:credit: Mine', 'banner: old.jpg # my credit', '"banner": old.jpg # quoted'])
 ('the rendered still choice preserves cover and %s and appends only the selected embed', async field => {
@@ -473,6 +514,7 @@ it('keeps a newer header choice made while the chooser is open and blocks blind 
     await vi.waitFor(() => expect(tile()).toBeTruthy());
     const newer = f.before.replace('tmdb_id: 5', 'tmdb_id: 9\ndisplay_cover: Newer.jpg');
     f.texts.set(f.path, newer);
+    tile().querySelector('img')!.dispatchEvent(new Event('load'));
     tile().click();
     const save = modal.querySelector<HTMLButtonElement>('button.mod-cta')!;
     save.click();

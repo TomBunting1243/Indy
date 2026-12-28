@@ -9,6 +9,7 @@ import type {BookLookupInfo} from './list-add-books';
 import {ListProviders} from './list-add-providers';
 import {memberships, playlistCandidates} from './production-playlists';
 import {playlistState} from './playlist-model';
+import {playlistDirectory} from './playlist-source';
 import {paintRowGlyphs, posterSignals} from './poster-signals';
 import {writeList, type ListWriteResult, type ListBatchWriter} from './list-add-writer';
 import {writeTvList} from './list-add-tv';
@@ -149,9 +150,11 @@ export class ListAddSheet extends MobileModal {
     private draw(): void {
         this.unwatch?.();
         this.contentEl.empty();
-        const heading = this.contentEl.createDiv({cls: 'library-list-heading'});
+        const main = this.modalEl.classList.contains('library-mobile-sheet')
+            ? this.contentEl.createDiv({cls: 'library-list-main'}) : this.contentEl;
+        const heading = main.createDiv({cls: 'library-list-heading'});
         heading.createEl('h2', {text: 'Add from a list'}); this.count = heading.createSpan({cls: 'library-list-count'});
-        this.body = this.contentEl.createDiv({cls: 'library-mobile-sheet-body library-list-body'});
+        this.body = main.createDiv({cls: 'library-mobile-sheet-body library-list-body'});
         this.errorEl = this.body.createDiv({cls: 'library-list-error', attr: {role: 'status', 'aria-live': 'polite'}});
         const footer = this.contentEl.createDiv({cls: 'library-mobile-sheet-footer library-list-footer'});
         if (this.step === 'paste') this.drawPaste(footer); else this.drawReview(footer);
@@ -203,24 +206,33 @@ export class ListAddSheet extends MobileModal {
             this.choices = this.playlists?.files ?? playlistCandidates(this.app, this.medium);
             let name: Setting | undefined, hint: HTMLElement | undefined, select: HTMLSelectElement;
 
+            const mobile = this.modalEl.classList.contains('library-mobile-sheet');
             const showName = () => {
+                name?.settingEl.remove(); name = undefined;
+                hint?.remove(); hint = undefined;
+                select.removeAttribute('aria-describedby');
                 if (this.playlist !== 'new' || this.playlists?.ordered === false) {
-                    name?.settingEl.remove(); name = undefined;
-                    hint?.remove(); hint = undefined;
-                    select.removeAttribute('aria-describedby');
+                    const copy = [];
+                    if (mobile && this.playlist) copy.push('Playlist: ' + this.playlist);
                     if (this.playlist && this.playlists?.ordered === false)
-                        hint = describePlaylistDestination(group, select, 'Adds links only. The playlist keeps its current order.');
+                        copy.push('Adds links only. The playlist keeps its current order.');
+                    if (copy.length) hint = describePlaylistDestination(group, select, copy.join(' '));
                     return;
                 }
-                if (name) return;
                 const root = this.movieReview?.scope.path ?? this.bookReview?.scope.path ?? LEGACY_MEDIA_FOLDERS[this.medium];
-                name = new Setting(group).setName('Playlist name').addText(text => {
+                const destination = () => playlistDestinationHint(this.medium, root, mobile && this.playlistName
+                    ? playlistDirectory(this.medium, root) + '/' + this.playlistName + '.md' : undefined);
+                name = new Setting(group).setClass('library-list-playlist').setName('Playlist name').addText(text => {
                     text.inputEl.setAttribute('aria-label', 'Playlist name');
-                    hint = describePlaylistDestination(group, text.inputEl, playlistDestinationHint(this.medium, root));
-                    text.setValue(this.playlistName).onChange(value => {this.playlistName = value; this.sync();});
+                    hint = describePlaylistDestination(group, text.inputEl, destination());
+                    text.setValue(this.playlistName).onChange(value => {
+                        this.playlistName = value;
+                        if (mobile) hint?.setText(destination());
+                        this.sync();
+                    });
                 });
             };
-            new Setting(group).setName('Playlist').addDropdown(drop => {
+            new Setting(group).setClass('library-list-playlist').setName('Playlist').addDropdown(drop => {
                 select = drop.selectEl;
                 select.setAttribute('aria-label', 'Playlist');
                 drop.addOption('', 'None');
@@ -319,6 +331,7 @@ export class ListAddSheet extends MobileModal {
         if (toggle) {row.setAttribute('role', 'checkbox'); row.setAttribute('aria-checked', String(line.ticked));}
         else {row.removeAttribute('role'); row.removeAttribute('aria-checked');}
         row.toggleClass('is-ambiguous', Boolean(choose));
+        row.toggleClass('is-repeat', line.state === 'repeat' && !line.error && !choose);
         const check = row.createSpan({cls: 'library-list-check'});
         if (toggle) setIcon(check, line.ticked ? 'square-check' : 'square');
         const wrapper = row.parentElement!;
@@ -350,22 +363,30 @@ export class ListAddSheet extends MobileModal {
         const copy = row.createSpan({cls: 'library-list-copy'}), name = copy.createSpan({cls: 'library-list-title', text: candidate?.title || local?.title || line.entry.title || line.entry.line});
         const year = candidate?.year || (local ? stringValue(local.year ?? '') : line.entry.year ? String(line.entry.year) : '');
         if (year) name.createSpan({cls: 'library-list-year', text: ` ${year}`});
-        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, 'Add'].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${stringValue(local?.status ?? local?.frontmatter.Status ?? 'Index')}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
+        const matchAction = !line.ticked && this.modalEl.classList.contains('library-mobile-sheet') ? 'Not selected' : 'Add';
+        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, matchAction].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${stringValue(local?.status ?? local?.frontmatter.Status ?? 'Index')}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
         const stateEl = copy.createSpan({cls: 'library-list-state', text: state});
         if (local && line.state === 'library') paintRowGlyphs(stateEl, posterSignals(local.frontmatter, this.medium));
     }
     private sync(): void {
         if (!this.alive) return;
+        const mobile = this.modalEl.classList.contains('library-mobile-sheet');
         if (this.step === 'paste') {
             const count = parseBulkLines(this.text).length;
             const label = `${count} ${count === 1 ? 'title' : 'titles'}`;
             this.count.setText(label);
-            this.primary.setButtonText(count > 50 ? `Find first 50 of ${count}` : `Find ${label}`).setDisabled(!count || this.lookupBusy);
+            this.primary.setButtonText(mobile && !count ? 'Find titles' : count > 50 ? `Find first 50 of ${count}` : `Find ${label}`).setDisabled(!count || this.lookupBusy);
         } else {
             if (this.back) this.back.disabled = this.saving;
             this.count.setText(reviewCount(this.lines.map(line => line.state), this.lines.map(line => line.ticked), Boolean(this.tvReview || this.playlist)));
             const count = this.lines.filter(line => line.ticked).length, playlist = this.playlistLabel();
-            this.primary.setButtonText(this.saving ? `Adding ${count}…` : playlist ? `Add ${count} to ${playlist}` : `Add ${count}`).setDisabled(this.saving || this.lookupBusy || !count || this.playlist === 'new' && !this.playlistName.trim());
+            const mobilePlaylist = this.playlist && mobile;
+            const action = mobilePlaylist ? (count ? `Add ${count} to playlist` : 'Add to playlist')
+                : mobile && !count ? 'Add titles' : playlist ? `Add ${count} to ${playlist}` : `Add ${count}`;
+            const destination = mobilePlaylist && this.body.querySelector('.library-playlist-destination');
+            if (destination) this.primary.buttonEl.setAttribute('aria-describedby', destination.id);
+            else this.primary.buttonEl.removeAttribute('aria-describedby');
+            this.primary.setButtonText(this.saving ? `Adding ${count}…` : action).setDisabled(this.saving || this.lookupBusy || !count || this.playlist === 'new' && !this.playlistName.trim());
             for (let i = 0; i < this.lines.length; i++) this.paintRow(i);
         }
         for (const field of Array.from(this.body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select'))) field.disabled = this.saving;

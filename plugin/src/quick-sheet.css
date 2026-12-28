@@ -9,9 +9,32 @@
 .library-qs-art>img{width:100%;height:100%;object-fit:cover;display:block}.library-qs-art>svg{width:20px;height:20px}
 .library-qs-title{font-size:var(--folio-type-18);font-weight:600;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .library-qs-year{font-weight:400;color:var(--text-muted)}
+/* Only the name can truncate. Preserve the year’s leading word space in the
+   flex row so the visible gap and the complete spoken title use the same text. */
+body.is-mobile .library-qs-title:has(> .library-qs-name) {
+    display: flex;
+    align-items: flex-end;
+    align-items: last baseline;
+    -webkit-line-clamp: unset;
+}
+body.is-mobile .library-qs-title > .library-qs-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+body.is-mobile .library-qs-title > .library-qs-name + .library-qs-year {
+    flex: none;
+    white-space: pre;
+}
 .library-qs-meta{margin-top:4px;font-size:var(--folio-type-13);color:var(--text-muted);overflow-wrap:anywhere}
 
-.library-qs-summary{margin:0;font-size:var(--folio-type-13);line-height:1.5;overflow-wrap:anywhere}
+.library-qs-title:has(>.library-qs-season){display:block;overflow-wrap:anywhere}
+.library-qs-title>.library-qs-season{display:inline-block;max-width:100%}
+.library-qs-summary{margin:0;font-size:var(--folio-type-15);line-height:1.4;white-space:normal;overflow-wrap:anywhere}
 
 /* Segmented status: one tap, every state visible; the chosen segment takes its status tone. */
 .library-segmented{display:flex;flex-wrap:wrap;gap:2px;padding:2px;border-radius:var(--folio-radius-m);background:var(--background-modifier-hover)}
@@ -85,7 +108,41 @@
 body .modal.library-quick-sheet .library-qs-note .library-quick-note-input:is(:hover,:focus,:focus-visible){box-shadow:none;background:transparent}
 .modal.library-quick-sheet .library-qs-group .setting-item.library-qs-note .library-quick-note-input:focus-visible{outline:2px solid var(--personal-ring,var(--text-normal));outline-offset:-2px}
 .is-mobile .library-qs-note .library-quick-note-input{padding:10px 0;line-height:24px}
+/* A landscape keyboard can leave only one setting row above the actions. */
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-short.library-sheet-compact .setting-item.library-qs-note {
+    display: grid;
+    grid-template-columns: fit-content(35%) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding-block: 8px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-short.library-sheet-compact .library-qs-note > .setting-item-info {
+    margin: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-short.library-sheet-compact .library-qs-note > textarea.library-quick-note-input {
+    min-width: 0;
+    min-height: 44px;
+    height: 56px;
+    max-height: var(--library-sheet-field-max-height, 56px);
+    padding: 4px 12px;
+    /* A 44px cap centers one line. At 56px two lines fit with 4px insets. */
+    padding-block: max(4px, 32px - var(--library-sheet-field-max-height, 56px) / 2);
+    line-height: 24px;
+    font-size: 16px;
+    border-radius: var(--fd-radius-m, 8px);
+    box-shadow: none;
+}
+body.is-mobile .modal.library-mobile-sheet.library-quick-sheet.library-sheet-short.library-sheet-compact .library-qs-note > textarea.library-quick-note-input:focus {
+    outline: 2px solid var(--personal-ring, var(--interactive-accent));
+    outline-offset: -2px;
+}
 .library-qs-add-playlist .setting-item-name{color:var(--text-accent)}
+body.is-mobile.is-phone .modal.library-mobile-sheet:is(.library-quick-sheet,.library-seen) .library-qs-add-playlist .setting-item-name {
+  color: var(--text-normal);
+  color: color-mix(in srgb, var(--text-accent) 52%, var(--text-normal));
+}
 .library-qs-group :is(.library-qs-add-playlist,.library-qs-delete){cursor:pointer;transition:background-color var(--folio-motion-fade) var(--folio-ease),opacity var(--folio-motion-press) var(--folio-ease)}
 .library-qs-group :is(.library-qs-add-playlist,.library-qs-delete):active{opacity:.6}
 @media(hover:hover){body:not(.is-mobile) .library-qs-group :is(.library-qs-add-playlist,.library-qs-delete):hover{background-color:var(--background-modifier-hover)}}
@@ -137,6 +194,13 @@ body .modal.library-quick-sheet .library-qs-note .library-quick-note-input:is(:h
 .is-mobile .modal .library-qs-group .dropdown{width:auto;min-height:44px}
 .is-mobile .modal.library-quick-sheet{display:flex;flex-direction:column;overflow:hidden;max-height:calc(var(--library-qs-viewport,100%) - env(safe-area-inset-top,0px));margin-bottom:var(--library-qs-lift,0px)}
 .is-mobile .modal.library-quick-sheet .modal-content{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:76px}
+.is-mobile .modal.library-quick-sheet.library-mobile-sheet:has(>.library-mobile-sheet-footer)>.modal-content{margin-bottom:12px}
+/* The raised Close button ends 16px below the native header. Reserve that
+   space outside the scrollport so rows cannot slide under the button. */
+body.is-mobile.is-phone .modal.library-quick-sheet.library-mobile-sheet:has(> .modal-header-button.mod-raised) > .modal-content {
+  margin-top: 16px;
+  padding-top: 0;
+}
 .is-mobile .library-qs-identity{position:relative;padding-right:52px}
 .is-mobile .library-qs-identity>.modal-header-button{position:absolute;top:0;right:0;margin:0}
 .is-mobile .modal.library-quick-sheet .library-finish-actions{position:sticky;bottom:0;z-index:2;margin-top:auto;padding-top:12px;background:var(--modal-background,var(--background-primary))}
@@ -189,6 +253,70 @@ body .modal.library-quick-sheet .library-qs-note .library-quick-note-input:is(:h
 .is-mobile .modal.library-seen .library-qs-group .library-seen-source-detail .setting-item-control{flex:1 1 100%}
 .is-mobile .modal.library-seen .library-seen-source select{min-height:44px;font-size:16px}
 .is-mobile .modal.library-seen .library-seen-source-detail :is(input,select){box-sizing:border-box;width:100%;min-width:0;min-height:44px;font-size:16px}
+/* Seen shares one short scrollport with the expanded More section.
+   Leave descriptions in the label column so warnings can grow with the row. */
+body.is-mobile .modal.library-mobile-sheet.library-seen.library-sheet-short.library-sheet-compact
+    .setting-item:is(.library-qs-note,.library-qs-review):not([hidden]) {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding-block: 4px;
+    & > .setting-item-info {
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    & > .setting-item-info > .setting-item-description { white-space: normal; }
+    &.library-qs-review > .setting-item-control {
+        min-width: 0;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+    }
+}
+body.is-mobile .modal.library-mobile-sheet.library-seen.library-sheet-short.library-sheet-compact
+    :is(.library-qs-note > textarea.library-quick-note-input,.library-qs-review > .setting-item-control > textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    height: 56px;
+    max-height: var(--library-sheet-field-max-height, 56px);
+    margin: 0;
+    padding: 4px 12px;
+    padding-block: max(4px, 32px - var(--library-sheet-field-max-height, 56px) / 2);
+    border: 0;
+    border-radius: var(--fd-radius-m, 8px);
+    font-size: 16px;
+    line-height: 24px;
+    overflow-y: auto;
+    resize: none;
+    box-shadow: none;
+    &:focus {
+        outline: 2px solid var(--personal-ring, var(--interactive-accent));
+        outline-offset: -2px;
+        box-shadow: none;
+    }
+}
+/* Keep Name in view with its field above a landscape keyboard. Theater stays stacked. */
+body.is-mobile .modal.library-mobile-sheet.library-seen.library-sheet-short.library-sheet-compact
+    .setting-item.library-seen-source-detail:not([hidden]):has(input) {
+    display: grid;
+    grid-template-columns: fit-content(35%) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding-block: 8px;
+    & > .setting-item-info { padding: 0; overflow-wrap: anywhere; }
+    & > .setting-item-control { min-width: 0; }
+    & input:focus {
+        outline: 2px solid var(--personal-ring, var(--interactive-accent));
+        outline-offset: -2px;
+        box-shadow: none;
+    }
+}
 
 /* Keep the entire corner tappable without covering it with the button fill. */
 body .library-ui :is(.library-poster, .fp-flow-item) button.library-card-more:is(:hover,:active,:focus-visible,:enabled),

@@ -69,6 +69,7 @@ body.library-keyboard .library-ui :is(.library-ep-row,.library-sheet-ep-name,but
 .library-saved-receipt-mark:not(:has(svg))::before{content:'';box-sizing:border-box;width:5px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
 @media (prefers-reduced-motion:no-preference){
   :root:not([data-library-reduced-motion]) [data-library-saved-receipt]:not(.library-saved-receipt-still){animation:library-saved-check 400ms var(--folio-ease) both}
+  :root:not([data-library-reduced-motion]) .library-recent-sheet.library-mobile-sheet .library-recent-status > .is-success > .library-recent-settling svg{animation:library-saved-check 400ms var(--folio-ease) both}
 }
 
 @keyframes library-saved-check{0%{transform:scale(.7)}62%{transform:scale(1.12)}100%{transform:scale(1)}}
@@ -89,6 +90,13 @@ body.library-keyboard .library-ui :is(.library-ep-row,.library-sheet-ep-name,but
 .notice.library-toast:is(.is-done,.is-failed)>.notice-message{animation:folio-arrive var(--folio-motion-fade) var(--folio-ease)}
 .is-mobile .notice.library-toast button.library-toast-action{height:44px}
 .is-phone .notice.library-toast{max-width:none;min-height:54px;padding-right:2px}
+body.is-mobile.is-phone .notice.library-toast:not(.library-one-receipt) {
+  --library-toast-cap: min(100%, 100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 24px);
+  box-sizing: border-box;
+  margin-inline: auto;
+  max-width: var(--library-toast-cap);
+  min-width: min(var(--library-toast-settled-width, 0px), var(--library-toast-cap));
+}
 .is-phone .notice.library-toast :is(.library-toast-label,.library-toast-action){font-size:15px}
 @media (prefers-reduced-motion:reduce){.notice.library-toast{animation:none}.notice.library-toast button.library-toast-action{transition:none}.notice.library-toast button.library-toast-action:not(:disabled):active{transform:none}.notice.library-toast:is(.is-done,.is-failed)>.notice-message{animation:none}}
 
@@ -111,22 +119,85 @@ body.library-keyboard .library-ui :is(.library-ep-row,.library-sheet-ep-name,but
 }
 
 
-body.is-mobile .modal.library-mobile-sheet{position:fixed;left:var(--library-sheet-left,0px);right:auto;bottom:auto;top:calc(var(--library-sheet-top,0px) + env(safe-area-inset-top,0px));width:var(--library-sheet-width,100%);max-width:none;min-height:0;height:calc(var(--library-sheet-height,100dvh) - env(safe-area-inset-top,0px));max-height:calc(var(--library-sheet-height,100dvh) - env(safe-area-inset-top,0px));margin:0!important;border-radius:var(--folio-radius-l,12px) var(--folio-radius-l,12px) 0 0;display:flex;flex-direction:column;overflow:hidden;animation:none!important;transition:none!important;box-sizing:border-box}
-.is-mobile .modal.library-mobile-sheet[data-sheet-size="task"]{height:calc(var(--library-sheet-height,100dvh) - env(safe-area-inset-top,0px))}
+/* Native SuggestModal can have .prompt alone or both .prompt and .modal.
+   Transparent borders inset the containing block for absolute header controls
+   and normal flow together. The sheet background still reaches both edges. */
+body.is-mobile :is(.modal,.prompt).library-mobile-sheet[data-sheet-size="task"] {
+  position: fixed;
+  left: var(--library-sheet-left,0px);
+  right: auto;
+  top: calc(var(--library-sheet-top,0px) + env(safe-area-inset-top,0px));
+  bottom: auto;
+  width: var(--library-sheet-width,100%);
+  max-width: none;
+  min-height: 0;
+  height: calc(var(--library-sheet-height,100dvh) - env(safe-area-inset-top,0px));
+  max-height: calc(var(--library-sheet-height,100dvh) - env(safe-area-inset-top,0px));
+  margin: 0 !important;
+  border-left: env(safe-area-inset-left,0px) solid transparent;
+  border-right: env(safe-area-inset-right,0px) solid transparent;
+  background-clip: border-box;
+  border-radius: var(--folio-radius-l,12px) var(--folio-radius-l,12px) 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: none !important;
+  transition: none !important;
+  box-sizing: border-box;
+}
 .is-mobile .modal.library-mobile-sheet>.modal-content{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:12px;max-height:none}
 .is-mobile .modal.library-mobile-sheet>.modal-title,.is-mobile .modal.library-mobile-sheet>.modal-header,.is-mobile .modal.library-mobile-sheet>.library-qs-identity{flex:none}
 .is-mobile .modal.library-mobile-sheet>.library-mobile-sheet-footer{position:static;flex:none;align-self:stretch;box-sizing:border-box;width:auto;max-width:none;margin:0;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--background-modifier-border);background:var(--modal-background,var(--background-primary));z-index:2}
 .is-mobile .modal.library-mobile-sheet>.library-mobile-sheet-footer::before{display:none}
 .is-mobile .modal.library-mobile-sheet :is(button,.dropdown,.modal-header-button){min-height:44px}
-.is-mobile .modal.library-mobile-sheet :is(input,textarea){font-size:16px}
+/* The host dropdown and individual sheet skins can both set smaller type. */
+body.is-mobile :is(.modal,.prompt).library-mobile-sheet :is(input,textarea,select) {
+  font-size: max(16px,var(--fd-type-input,16px),var(--font-ui-medium,16px)) !important;
+}
+/* Month keeps its native trailing picker and locale-dependent intrinsic width. */
+body.is-mobile .modal.library-mobile-sheet .library-finish-group input[type="month"] {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--folio-radius-m);
+  background: var(--interactive-normal);
+  box-shadow: var(--input-shadow);
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-variant-numeric: tabular-nums;
+}
+body.is-mobile .modal.library-mobile-sheet .library-finish-group input[type="month"]:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+/* A pinned action row already owns the bottom inset, as do the custom
+   scrollers in Add, Lens, Waiting and the media card. */
+body.is-mobile .modal.library-mobile-sheet:not(.prompt,.jp-modal,.library-lens-sheet,.library-waiting-sheet,.library-card-sheet):not(:has(> .library-mobile-sheet-footer)) > .modal-content {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom,0px));
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short > .library-mobile-sheet-footer {
+  padding-block: 8px calc(8px + env(safe-area-inset-bottom,0px));
+  gap: 8px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short:not(.jp-modal) > .modal-content {
+  padding-top: 8px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-sheet-short:has(> .library-mobile-sheet-footer) > .modal-content {
+  padding-bottom: 8px;
+}
 @media(prefers-reduced-motion:reduce){.modal.library-mobile-sheet,.modal.library-mobile-sheet *{animation:none!important;transition:none!important}}
 .is-mobile .modal.library-mobile-sheet.jp-modal>.modal-content{overflow:hidden;flex:1 1 auto;height:auto!important}
 .is-mobile .modal.library-mobile-sheet .jp{min-height:0;height:100%;max-height:100%;overflow:hidden}
 .is-mobile .modal.library-mobile-sheet .jp-step-body{min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .is-mobile .modal.library-mobile-sheet .jp-foot{background:var(--modal-background,var(--background-primary));border-top:1px solid var(--background-modifier-border);padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px))}
 /* SuggestModal keeps its own native input and result semantics. */
-.is-mobile .modal.library-mobile-sheet :is(.prompt-input-container,.prompt-instructions){flex:none}
-.is-mobile .modal.library-mobile-sheet :is(.prompt-results,.suggestion-container){min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}
+body.is-mobile .prompt.library-mobile-sheet { padding-top: 20px; }
+body.is-mobile .prompt.library-mobile-sheet > .prompt-results { padding-top: 0; padding-inline: 16px; }
+body.is-mobile .prompt.library-mobile-sheet > .prompt-input-container { padding-inline: 16px; }
+.is-mobile .prompt.library-mobile-sheet :is(.prompt-input-container,.prompt-instructions){flex:none}
+.is-mobile .prompt.library-mobile-sheet :is(.prompt-results,.suggestion-container){min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}
 .is-mobile .modal.library-mobile-sheet :is(.modal-close-button,.modal-header-button){min-width:44px}
 .is-mobile .modal.library-mobile-sheet.library-add-sheet.has-step>.modal-header-button{display:flex}
 /* Higher specificity than JackPicker's late injected legacy CSS. */
@@ -137,10 +208,28 @@ body.is-mobile .modal.library-mobile-sheet.library-add-sheet.has-step :is(.modal
 .modal-container.library-sheet-stacked>.modal-bg{opacity:0!important}
 /* The shared phone swipe moves from any eligible surface; the grabber remains a visible affordance. */
 .library-sheet-grabber{display:none}
-body.is-mobile .modal.library-mobile-sheet>.library-sheet-grabber{display:block;flex:none;position:absolute;top:0;left:calc(50% - 48px);width:96px;height:20px;z-index:3;cursor:grab}
-body.is-mobile .modal.library-mobile-sheet>.library-sheet-grabber::after{content:'';display:block;width:36px;height:5px;margin:6px auto 0;border-radius:var(--folio-radius-pill,999px);background:var(--text-faint);opacity:.45}
-body.is-mobile .modal.library-mobile-sheet .library-sheet-grabber{touch-action:none}
+body.is-mobile :is(.modal,.prompt).library-mobile-sheet>.library-sheet-grabber{display:block;flex:none;position:absolute;top:0;left:calc(50% - 48px);width:96px;height:20px;z-index:3;cursor:grab}
+body.is-mobile :is(.modal,.prompt).library-mobile-sheet>.library-sheet-grabber::after{content:'';display:block;width:36px;height:5px;margin:6px auto 0;border-radius:var(--folio-radius-pill,999px);background:var(--text-faint);opacity:.45}
+body.is-mobile :is(.modal,.prompt).library-mobile-sheet .library-sheet-grabber{touch-action:none}
 body.is-mobile .modal.library-mobile-sheet :is(button,.checkbox-container){min-width:44px}
+/* The row reserves the tap area. Keep Obsidian's track and thumb at their native size. */
+body.is-mobile .modal.library-mobile-sheet :is(.library-finish-group,.library-playlist-config) .setting-item-control:has(> label.checkbox-container) {
+  min-height: 44px;
+  align-items: center;
+}
+body.is-mobile .modal.library-mobile-sheet :is(.library-finish-group,.library-playlist-config) .setting-item-control > label.checkbox-container::before {
+  content: "";
+  position: absolute;
+  inset: min(0px, 50% - 22px);
+  pointer-events: auto;
+}
+/* The transparent input can otherwise extend below the label into the next row. */
+body.is-mobile .modal.library-mobile-sheet :is(.library-finish-group,.library-playlist-config) .setting-item-control > label.checkbox-container > input[type="checkbox"] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
 
 
 body.is-mobile .modal.library-mobile-sheet textarea{min-height:min(44px,var(--library-sheet-field-max-height,44px));max-height:var(--library-sheet-field-max-height,100%);resize:none;overflow-y:auto;box-sizing:border-box}
@@ -148,15 +237,150 @@ body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal>.modal-conte
 /* The whole sheet is the page: no grey slab, no ring, only the words and the caret. */
 body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal .library-quick-note-input{flex:1 1 auto;height:0;min-height:min(44px,var(--library-sheet-field-max-height,44px));margin:0;padding:4px 0;border:0;border-radius:0;background:transparent;box-shadow:none;line-height:1.5}
 body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal .library-quick-note-input:is(:focus,:focus-visible){outline:none;box-shadow:none}
+/* Keep the title centered between equal clearances for the raised close button. */
+body.is-mobile .modal.library-mobile-sheet:is(.library-quick-note-modal, .library-speaker-names) > .modal-header {
+  height: auto;
+  padding-inline: calc(var(--page-side-padding, 16px) + 48px);
+}
+body.is-mobile .modal.library-mobile-sheet:is(.library-quick-note-modal, .library-speaker-names) .modal-title {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  text-align: center;
+  font-weight: var(--font-semibold, 600);
+  line-height: 1.25;
+}
+body.is-mobile .modal.library-mobile-sheet:is(.library-quick-note-modal, .library-speaker-names) .modal-title > .library-modal-context {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 4px 0 0;
+  color: var(--personal-muted, color-mix(in srgb, var(--text-muted) 68%, var(--text-normal)));
+  font-size: var(--folio-type-15, 15px);
+  font-weight: var(--font-normal, 400);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.is-mobile .modal.library-mobile-sheet:is(.library-quick-note-modal, .library-speaker-names).library-sheet-short .modal-title > .library-modal-context {
+  display: block;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+/* The native Name input keeps its own editing and focus behavior. */
+body.is-mobile .modal.library-mobile-sheet.library-speaker-names .library-finish-group input {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  &::placeholder {
+    color: var(--personal-muted, color-mix(in srgb, var(--text-muted) 68%, var(--text-normal)));
+    opacity: 1;
+  }
+  &:focus {
+    box-shadow: none;
+    outline: 2px solid var(--personal-ring, color-mix(in srgb, var(--interactive-accent) 48%, var(--text-normal)));
+    outline-offset: -2px;
+  }
+}
+/* Let the status take its measured height first. The selected draft fills
+   the remainder, keeping one readable line if the pair has to scroll. */
+body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal > .modal-content:has(> [role="status"]) {
+  overflow-y: auto;
+  gap: 4px;
+  & > .library-quick-note-input:read-only {
+    flex: 1 0 44px;
+    min-height: 44px;
+    min-height: max(44px, 1lh + 16px);
+    max-height: none;
+  }
+  & > [role="status"] {
+    flex: none;
+    font-size: var(--folio-type-15, 15px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal.library-sheet-short:has(> .modal-content > [role="status"]) {
+  & > .modal-header { padding-block: 20px 4px; }
+  & > .modal-content { padding-block: 4px; }
+}
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-mobile-sheet.library-speaker-names.library-sheet-short > .library-mobile-sheet-footer,
+  body.is-mobile .modal.library-mobile-sheet.library-quick-note-modal.library-sheet-short:has(> .modal-content > [role="status"]) > .library-mobile-sheet-footer {
+    display: flex;
+    flex-flow: row nowrap;
+    gap: 8px;
+    & > button {
+      flex: 1 1 0;
+      min-height: 44px;
+      height: auto;
+      width: auto;
+      margin: 0;
+      padding-block: 8px;
+    }
+  }
+}
+
+/* Reading and Live Preview already inset the page by different amounts.
+   Center Highlights within that space, leaving 4px per side for focus. */
+@media (orientation: landscape) {
+  body.is-mobile.is-phone .library-home:has(> .lmg-results) {
+    box-sizing: border-box;
+    max-width: min(100%, 100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 8px);
+    margin-inline: auto;
+  }
+}
+/* Use the existing .fp container so only narrow Highlights filters need less leading space. */
+@container (max-width: 320px) {
+  body.is-mobile .library-home:has(> .lmg-results) .lrv-dropdowns select {
+    padding-inline-start: 8px;
+  }
+}
+/* Reserve room for the Questions label's hit area around its native switch. */
+body.is-mobile .library-home:has(> .lmg-results) .lrv-toggle { min-height: 44px; }
+body.is-mobile .library-home:has(> .lmg-results) .lrv-toggle > label.checkbox-container::before {
+  content: "";
+  position: absolute;
+  inset: min(0px, 50% - 22px);
+  pointer-events: auto;
+}
+body.is-mobile .library-home .lmg-row:not(.is-kept):has(> .lmg-action > .lmg-add) {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+body.is-mobile .library-home .lmg-row.is-kept { grid-template-columns: minmax(0, 1fr); }
+body.is-mobile .library-home button.lmg-add { width: 44px; height: 44px; min-height: 44px; }
+body.is-mobile .library-home button.lmg-in-slotbox { height: 44px; min-height: 44px; }
+
+body.is-mobile .library-home:has(> .lmg-results) .lrv-filters input[type=search]::placeholder {
+  color: var(--lib-quiet, color-mix(in srgb, var(--text-muted) 65%, var(--text-normal)));
+  opacity: 1;
+}
+body.is-mobile.theme-light .library-home:has(> .lmg-results) button.lhm-clear {
+  color: color-mix(in srgb, var(--text-accent) 58%, var(--text-normal));
+}
+body.is-mobile .library-home:has(> .lmg-results) button.lmg-add:enabled {
+  color: var(--lib-quiet, color-mix(in srgb, var(--text-muted) 65%, var(--text-normal)));
+}
+
+/* Keep the Highlights source text in one line box so it can still ellipsize beside Open note. */
+body.is-mobile .library-home .lmg-source > .lmg-source-link {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 44px;
+  line-height: max(44px, 1.5em);
+}
 
 /* A touch answers with Library's own press states, never the system's grey flash. */
 :is(.library-ui,.fp,.jp,.jui,.media-lens,.library-home,.library-header,.library-auto-header,.library-now,.library-ep-rows,.library-season-grid){-webkit-tap-highlight-color:transparent}
 
 /* A question, not a form: the words sit in the middle of the sheet and the answers under the thumb, the one that acts first. */
-body.is-mobile .modal.library-mobile-sheet.library-confirm-sheet>.modal-content{display:flex;flex-direction:column;justify-content:center;padding-inline:24px;text-align:center}
-body.is-mobile .modal.library-mobile-sheet.library-confirm-sheet>.modal-content p{overflow-wrap:anywhere;margin:0;font-size:var(--folio-type-18);line-height:1.35;color:var(--text-normal)}
-body.is-mobile .modal.library-confirm-sheet>.library-mobile-sheet-footer button.mod-warning{background:var(--color-red);color:var(--text-on-accent)}
-body.is-mobile .modal.library-confirm-sheet>.library-mobile-sheet-footer button:not(.mod-warning,.mod-cta){background:transparent;box-shadow:none}
+body.is-mobile .modal.library-mobile-sheet.library-confirm-sheet>.modal-content{display:flex;flex-direction:column;justify-content:safe center;padding-inline:24px;text-align:center}
+body.is-mobile .modal.library-mobile-sheet.library-confirm-sheet>.modal-content p{white-space:pre-line;overflow-wrap:anywhere;margin:0;font-size:var(--folio-type-18);line-height:1.35;color:var(--text-normal)}
+body.is-mobile .modal.library-confirm-sheet>.library-mobile-sheet-footer button:not(.mod-warning,.mod-destructive,.mod-cta){background:transparent;box-shadow:none}
 
 /* The episode sheet's words read as Folio, not as note headings. */
 .library-episode-detail h3{margin:18px 0 4px;font-family:var(--font-interface);font-size:var(--folio-type-13);font-style:normal;font-weight:var(--font-semibold,600);letter-spacing:0;color:var(--text-muted)}
@@ -209,11 +433,107 @@ body:not(.is-mobile) .modal.library-seen .library-quick-dates{padding-block-end:
 .library-one-done-icon svg{width:28px;height:28px}
 .library-one-done-text{font-size:var(--folio-type-15);font-weight:var(--font-medium,500)}
 .is-mobile .library-one-at-a-time .library-finish-actions button:not(.mod-cta){min-height:44px}
-/* On the phone the toast sits at the top, where a catch-up sheet shows the next title: there it comes down above the buttons, under the thumb. */
-.is-mobile:has(.modal.library-one-at-a-time) .notice-container{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 140px)}
+/* Keep the current queue's receipt in its own layout. Native notices
+   stay in their host stack, including feedback from unrelated work. */
+body.is-mobile .modal.library-one-at-a-time.library-mobile-sheet > .modal-content.library-finish:has(> .library-one-receipt) {
+  container: library-queue / size;
+  overflow-y: auto;
+  & > .library-one-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px;
+  }
+  & > .notice.library-one-receipt {
+    position: static;
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    max-height: 120px;
+    overflow-y: auto;
+    animation: none;
+  }
+  /* Auto margins center a short message and leave the scroll origin
+     at the first line when the message exceeds the receipt height. */
+  & > .notice.library-one-receipt > .notice-message { align-self: flex-start; margin-block: auto; }
+  & .library-one-receipt .library-toast-action { min-height: 44px; align-self: flex-start; }
+  /* The content box already excludes the header, footer and padding.
+     Below 120px receipt + 16px gap + 44px control, use one scroller. */
+  @container library-queue (height < 180px) {
+    & > .library-one-page, & > .notice.library-one-receipt {
+      flex: none;
+      max-height: none;
+      overflow: visible;
+    }
+    & > .notice.library-one-receipt { order: -1; }
+  }
+}
 
-/* Note-command SuggestModal roots are native prompts, rather than .modal elements. */
-.is-mobile :is(.library-note-picker,.library-playlist-suggest) .suggestion-item{min-height:44px}
+/* Some Library pickers retain Obsidian’s native prompt presentation.
+   Only the task adapter already insets its entire root for landscape. */
+body.is-mobile .prompt:is(.library-mobile-sheet, .library-reference-picker, .library-highlight-picker) {
+  & .suggestion-item { min-height: 44px; align-content: center; }
+  & input.prompt-input::placeholder {
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-normal));
+    opacity: 1;
+  }
+  &:not(.library-mobile-sheet[data-sheet-size="task"]) {
+    box-sizing: border-box;
+    border-left: env(safe-area-inset-left, 0px) solid transparent;
+    border-right: env(safe-area-inset-right, 0px) solid transparent;
+  }
+}
+/* A short keyboard viewport can leave less than one row below the native
+   prompt's top margin. Keep the host's bottom input order and side insets. */
+@media (orientation: landscape) and (max-height: 320px) {
+  body.is-mobile .prompt:is(.library-reference-picker, .library-highlight-picker):not(.library-mobile-sheet) {
+    position: absolute;
+    top: env(safe-area-inset-top, 0px);
+    bottom: auto;
+    margin-block: 0 !important;
+    height: calc(min(100%, 100dvh) - env(safe-area-inset-top, 0px));
+    min-height: 0;
+    max-height: none;
+    padding-top: 18px;
+    overflow: hidden;
+    & > .prompt-input-container { flex: none; }
+    & > .prompt-results {
+      flex: 1 1 auto;
+      min-height: 0;
+      max-height: none;
+      padding-top: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+  }
+}
+/* The keyboard can resize only the visual viewport. Intersect it with the
+   native container, including any top inset already consumed by the host. */
+body.is-mobile .prompt.library-prompt-short:is(.library-reference-picker, .library-highlight-picker):not(.library-mobile-sheet) {
+  --library-prompt-start: max(0px, calc(var(--library-prompt-top) + env(safe-area-inset-top, 0px)));
+  position: absolute;
+  top: var(--library-prompt-start);
+  bottom: auto;
+  margin-block: 0 !important;
+  height: calc(min(100%, var(--library-prompt-top) + var(--library-prompt-height)) - var(--library-prompt-start));
+  min-height: 0;
+  max-height: none;
+  padding-top: 18px;
+  overflow: hidden;
+  & > .prompt-input-container { flex: none; }
+  & > .prompt-results {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding-top: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
 .is-mobile :is(.library-note-picker,.library-playlist-suggest) input{font-size:16px}
 
 .library-reader-triage-summary{font-size:var(--folio-type-14);color:var(--text-normal)}
@@ -293,8 +613,16 @@ body:not(.is-mobile) .modal.library-seen .library-quick-dates{padding-block-end:
 
 /* Retain the host hue and focus outline. Leave forced colors to the host. */
 @media (forced-colors: none) {
+  body.is-mobile .modal.library-mobile-sheet:is(.library-confirm-sheet, .library-shots-modal, .library-art-modal, .library-speaker-names) > .library-mobile-sheet-footer button.mod-cta:enabled:not(.mod-warning, .mod-destructive, [aria-disabled="true"]) {
+    --library-confirm-ink: var(--color-base-100);
+    .theme-dark & { --library-confirm-ink: var(--color-base-00); }
+    background: color-mix(in srgb, var(--interactive-accent) 68%, var(--library-confirm-ink));
+    background-color: oklch(from var(--interactive-accent) min(l, .51) c h);
+    color: var(--text-on-accent);
+    &:is(:hover, :active) { background-color: oklch(from var(--interactive-accent-hover) min(l, .47) c h); }
+  }
   .modal:is(.library-ui, .library-confirm-sheet) button:is(.mod-warning, .mod-destructive),
-  body.is-mobile .modal.library-confirm-sheet > .library-mobile-sheet-footer button.mod-warning {
+  body.is-mobile .modal.library-mobile-sheet[data-sheet-size="task"] > .library-mobile-sheet-footer button:is(.mod-warning, .mod-destructive) {
     background: color-mix(in srgb, var(--color-red) 76%, black);
     color: white;
     &:is(:hover, :focus, :active) {

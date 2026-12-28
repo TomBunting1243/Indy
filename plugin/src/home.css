@@ -158,9 +158,9 @@ body.show-inline-title .markdown-source-view.folio-hub .library-wrap .fp-hub-tit
 button.library-stalled-choice{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;height:auto;min-height:44px;padding:8px 12px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--text-normal);font-size:var(--folio-type-14);text-align:left;transition:opacity 80ms}
 button.library-stalled-choice+button.library-stalled-choice{border-top:1px solid var(--background-modifier-border)}
 button.library-stalled-choice:active{opacity:.6}
-button.library-stalled-choice.is-drop{color:var(--color-red)}
+button.library-stalled-choice.is-drop{color:color-mix(in srgb,var(--text-error) 45%,var(--text-normal))}
 .library-stalled-choice-icon{display:inline-flex;flex:none;color:var(--text-muted)}
-.library-stalled-choice.is-drop .library-stalled-choice-icon{color:var(--color-red)}
+.library-stalled-choice.is-drop .library-stalled-choice-icon{color:inherit}
 .library-stalled-choice-icon svg{width:16px;height:16px}
 @media (hover:hover){button.library-stalled-choice:hover{background:var(--background-modifier-hover)}}
 /* Highlighted lately: a list row with its one action beside it, not inside the link. */

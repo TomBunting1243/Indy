@@ -104,6 +104,46 @@ dialog.library-setup .library-page-status.is-result {
     .library-setup-foot:not([hidden]) { padding-block: var(--fd-space-1); gap: var(--fd-space-1); }
     .library-setup .library-setup-foot button.fd-btn { padding-inline: var(--fd-space-2); }
 }
+/* Shared by setup, its native metadata modal and the top-layer folder
+   and playlist dialogs. Apply the top inset to the shell just once. */
+body.is-mobile :is(dialog.library-setup.library-kit[open], dialog.library-media-folder-dialog[open], .modal.library-setup-metadata) {
+    --setup-gap: var(--fd-space-3);
+    --setup-left: calc(var(--fd-space-4) + env(safe-area-inset-left, 0px));
+    --setup-right: calc(var(--fd-space-4) + env(safe-area-inset-right, 0px));
+    --setup-bottom: calc(var(--setup-gap) + env(safe-area-inset-bottom, 0px));
+    @media (max-height: 480px) { --setup-gap: var(--fd-space-2); }
+    position: fixed;
+    inset: calc(var(--library-sheet-top, 0px) + env(safe-area-inset-top, 0px)) auto auto var(--library-sheet-left, 0px);
+    box-sizing: border-box;
+    width: var(--library-sheet-width, 100%);
+    height: calc(var(--library-sheet-height, 100dvh) - env(safe-area-inset-top, 0px));
+    max-width: none;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--folio-radius-l, var(--fd-radius-l)) var(--folio-radius-l, var(--fd-radius-l)) 0 0;
+    overflow: clip;
+    & :is(.library-setup-head, .setup-head) {
+        padding: var(--setup-gap) var(--setup-right) var(--fd-space-2) var(--setup-left);
+        & h2 { text-align: start; overflow-wrap: anywhere; }
+        & button.fd-btn { --fd-icon: var(--fd-type-20); flex: none; width: 44px; height: 44px; padding: 0; }
+    }
+    & :is(.library-setup-choices, .library-guide-content, .setup-scroll, .modal-content) {
+        padding-left: var(--setup-left);
+        padding-right: var(--setup-right);
+    }
+    & :is(.library-setup-foot:not([hidden]), .setup-foot, .metadata-actions) {
+        padding: var(--fd-space-2) var(--setup-right) var(--setup-bottom) var(--setup-left);
+    }
+}
+body.is-mobile dialog.library-setup[open] {
+    & :is(.library-setup-surface, .library-setup-panel, .library-setup-choices),
+    & .library-setup-management:has(> .library-setup-choices:not([hidden])) { flex: 1; }
+    & .library-setup-choices:not(:has(+ .library-setup-foot:not([hidden]))) { padding-bottom: var(--setup-bottom); }
+}
+
 .library-setup .library-collections > p { margin-bottom: 0; }
 .library-setup .library-collections .fd-card.is-untitled { padding-bottom: 0; }
 .library-setup .library-collections .library-page-row { padding-block: var(--fd-space-1); }
@@ -129,3 +169,18 @@ dialog.library-setup .library-page-status.is-result {
     overflow-wrap: anywhere;
 }
 .library-setup .library-setup-panel[hidden] { display: none; }
+
+/* Use the playlist dialog's actual height when a landscape keyboard
+   reduces the visual viewport without changing the layout viewport. */
+body.is-mobile dialog.library-search-playlist[open] > .setup-content {
+    container: playlist-review / size;
+    @container playlist-review (min-width: 600px) and (max-height: 300px) {
+        & > .setup-scroll > form.setup-create {
+            grid-template-columns: auto minmax(0, 1fr);
+            align-items: center;
+            gap: 6px 12px;
+            padding-top: 8px;
+            & > .setup-path { grid-column: 1 / -1; }
+        }
+    }
+}

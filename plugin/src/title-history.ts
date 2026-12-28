@@ -1,3 +1,4 @@
+import {bindHistoryDismiss} from './history-dismiss';
 import {Notice, Platform} from 'obsidian';
 import {displayDate} from './display-format';
 import type {LibraryEditorSuggestion} from './editor-suggest';
@@ -102,7 +103,9 @@ class HistorySheet extends MobileModal {
         const nav = root.createDiv('history-nav');
         button(nav, {kind: 'quiet', label: this.fromTimeline ? 'Back to timeline' : 'Back to titles', icon: 'chevron-left', signal,
             onClick: () => {if (this.visible()) {returning = true; this.close(); this.back();}}});
-        button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()}).addClass('history-done');
+        const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
+        done.addClass('history-done');
+        bindHistoryDismiss(this.modalEl, done, signal);
         const section = root.createDiv('history-content');
         const status = section.createDiv({cls: 'history-status', text: 'Reading history…', attr: {role: 'status'}});
         const invalidate = (text = changed) => {
@@ -177,7 +180,8 @@ class TimelineSheet extends MobileModal {
         const nav = body.createDiv('history-nav');
         button(nav, {kind: 'quiet', label: 'Find a title', icon: 'search', signal,
             onClick: () => {if (this.alive()) {this.close(); this.pick();}}});
-        button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
+        const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
+        bindHistoryDismiss(this.modalEl, done, signal);
         renderPersonalTimeline(this.plugin, body.createDiv('history-content'), this.position, signal, this.alive, title => {
             if (!this.alive() || signal.aborted || !title.offer.active()) return dropTimelineResult(this.position, true);
             this.close();

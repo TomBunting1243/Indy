@@ -190,6 +190,10 @@ describe('art chooser through the lazy Library source', () => {
         const choice = f.open(); await drawn(); f.untouched();
         expect(document.querySelector('.library-art-modal')?.textContent).toContain(message);
         expect(save().disabled).toBe(true); expect(tile()).toBeNull();
+        expect(save().hidden).toBe(true);
+        expect(document.querySelector('.library-art-modal .library-art-close')?.textContent).toBe('Close');
+        expect(document.querySelector('.library-art-modal .library-art-download:not([hidden])')).toBeNull();
+        expect(document.querySelector('.library-art-modal .library-document-path:not([hidden])')).toBeNull();
         cancel(); expect(await choice).toBeNull(); f.untouched();
     });
     it('never falls through to a new Book search after the original author changes during lookup', async () => {
@@ -257,7 +261,9 @@ describe('bounded season art lookup', () => {
 
     it.each(['saved ID', 'cached ID', 'replaced parent', 'round trip'])('refuses a changed %s at Save without downloading', async scenario => {
         const f = fixture('tv-season', true), choice = f.open();
-        await drawn(); tile()!.click();
+        await drawn();
+        tile()!.querySelector('img')!.dispatchEvent(new Event('load'));
+        tile()!.click();
         expect(f.images).toHaveBeenCalledWith('tv', 5, 0);
         if (scenario === 'saved ID') f.texts.set(f.show.path, text({...f.cache.get(f.show), tmdb_id: 9}));
         if (scenario === 'cached ID') f.cache.get(f.show)!.tmdb_id = 9;
@@ -274,7 +280,9 @@ describe('bounded season art lookup', () => {
 
     it.each(['saved identity', 'parent handle'])('retains the image for inspection after a late change to the %s', async scenario => {
         const f = fixture('tv-season', true), before = f.texts.get(f.file.path), choice = f.open();
-        await drawn(); tile()!.click();
+        await drawn();
+        tile()!.querySelector('img')!.dispatchEvent(new Event('load'));
+        tile()!.click();
         if (scenario === 'saved identity') {
             f.fetch.mockImplementationOnce(async () => {
                 f.texts.set(f.show.path, text({...f.cache.get(f.show), tmdb_id: 9}));
@@ -299,7 +307,9 @@ describe('bounded season art lookup', () => {
 
     it.each([false, true])('keeps exact season and Show bytes through Save and Undo with custom root %s', async custom => {
         const f = fixture('tv-season', custom), before = new Map(f.texts), choice = f.open();
-        await drawn(); tile()!.click();
+        await drawn();
+        tile()!.querySelector('img')!.dispatchEvent(new Event('load'));
+        tile()!.click();
         expect(f.images).toHaveBeenCalledWith('tv', 5, 0);
         const initialReads = f.reads.filter(path => path === f.show.path).length;
         expect(initialReads).toBeGreaterThan(0);
