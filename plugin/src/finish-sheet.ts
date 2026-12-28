@@ -1,4 +1,4 @@
-import {ButtonComponent, SettingGroup, type Modal, type Setting, type TextComponent} from 'obsidian';
+import {ButtonComponent, SettingGroup, type Setting, type TextComponent} from 'obsidian';
 import {finishIdentity} from './finish-identity';
 import type {FinishSheet} from './movie-log-sheet';
 
@@ -31,7 +31,7 @@ export interface FinishScreen {
     setError(text?: string | null): void; setPrimary(text: string, enabled?: boolean): void; show(key: string, visible: boolean): void; destroy(): void;
 }
 
-export function finishModal(owner: Modal, api: FinishApi, spec: FinishSpec): FinishScreen {
+export function finishModal(owner: {modalEl: HTMLElement; contentEl: HTMLElement; setTitle(title: string): void}, api: FinishApi, spec: FinishSpec): FinishScreen {
     const root = owner.contentEl;
     root.empty(); root.addClass('library-finish');
     owner.modalEl.addClass('library-tv-native', 'library-finish-modal');

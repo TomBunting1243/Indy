@@ -1,0 +1,87 @@
+.ls-workflow .ls-practice-sheet {
+    width: min(100%, 560px);
+    box-sizing: border-box;
+    padding: var(--size-4-4);
+    min-width: 0;
+    margin-inline: auto;
+    container: practice-sheet / inline-size;
+}
+
+.ls-workflow .ls-practice-sheet > h2 {
+    margin: 0 0 var(--size-4-4);
+    font: var(--font-semibold) var(--font-ui-large)/1.25 var(--font-interface);
+}
+
+/* Keep portrait artwork rectangular even in themes with pill-shaped controls. */
+.ls-workflow[data-view=activity] .ls-practice-sheet .library-finish-item:not(.is-episode) .library-finish-art:has(> img) {
+    border-radius: var(--fd-radius-s);
+}
+
+/* Keep focused multiline notes clear of the 60px sticky actions plus 12px of space. */
+.ls-workflow__body:has(.ls-practice-sheet .library-finish-actions) {
+    scroll-padding-block-end: 72px;
+}
+
+.ls-workflow .ls-practice-sheet .library-finish-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--modal-background, var(--background-primary));
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--size-4-2);
+    padding-block: var(--size-4-2);
+    margin: 0;
+}
+
+.ls-workflow .ls-practice-sheet .setting-item.has-quick-dates .setting-item-control {
+    width: 100%;
+}
+
+.ls-workflow .ls-practice-sheet .library-finish-group :is(select, input) {
+    max-width: 100%;
+}
+
+.ls-workflow .ls-practice-sheet .library-finish-group textarea[rows="2"] {
+    min-height: 4em;
+}
+
+/* Inline Add inherits the picker's review rules. The move confirmation
+   sits directly in the dialog, outside the scrolling practice surface. */
+@media (max-width: 600px), (pointer: coarse) {
+    dialog.library-setup.library-showing-guide
+        :is(.ls-workflow .ls-add.modal.jp-modal.jp-sheet .jp, .ls-workflow, .ls-workflow-menu--move)
+        textarea:not(.library-quick-note-input) {
+        box-sizing: border-box;
+        border-radius: var(--fd-radius-m);
+        padding-block: var(--fd-space-2);
+        padding-inline: var(--fd-space-3);
+        font-size: 16px;
+        resize: none;
+
+        &[rows="2"] { min-height: 64px; }
+    }
+}
+
+@container practice-sheet (max-width: 420px) {
+    .ls-workflow .ls-practice-sheet .library-finish-actions button {
+        flex: 1 1 auto;
+        min-height: 44px;
+    }
+
+    .ls-workflow .ls-practice-sheet .setting-item-control :is(input, select, textarea) {
+        font-size: var(--folio-type-16, 16px);
+    }
+
+    .ls-workflow .ls-practice-sheet .setting-item:has(select.dropdown) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--size-4-1);
+    }
+
+    .ls-workflow .ls-practice-sheet .setting-item-control select.dropdown {
+        width: 100%;
+        min-height: 44px;
+    }
+}

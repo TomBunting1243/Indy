@@ -1,0 +1,65 @@
+.ls-workflow .ls-guide-cover-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: inherit;
+}
+.ls-workflow .library-guide-artwork {
+    container-type: inline-size;
+    box-sizing: border-box;
+    padding: var(--fd-space-4);
+    width: 100%;
+    max-width: 820px;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+}
+.library-guide-artwork .library-document-path {
+    margin: 0 0 var(--fd-space-3);
+    color: var(--fd-text-muted);
+    font-size: var(--fd-type-14);
+}
+.library-guide-artwork .library-art-body { max-height: none; }
+.library-showing-guide .ls-workflow .library-guide-artwork :is(button.fd-btn.library-shot-tile, .library-art-current) {
+    border-radius: var(--fd-radius-m, 8px);
+}
+.library-guide-artwork .library-shot-tile > img { border-radius: inherit; }
+.library-guide-artwork .library-art-current > .ls-guide-cover-image { object-fit: contain; }
+.library-guide-artwork .library-shot-tile > .ls-guide__art {
+    position: static;
+    display: block;
+    height: 100%;
+    width: 100%;
+}
+.library-guide-artwork button.fd-btn.library-shot-tile {
+    display: block;
+    min-height: 44px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+}
+.library-guide-artwork button.fd-btn.library-shot-tile.is-picked {
+    box-shadow: 0 0 0 3px var(--interactive-accent);
+}
+.library-guide-artwork .library-shot-tile .fd-btn__label { display: none; }
+.library-guide-artwork .modal-button-container {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--fd-space-2);
+    margin-top: var(--fd-space-4);
+}
+.library-guide-artwork button.fd-btn:not(.library-shot-tile) {
+    min-height: 44px;
+    white-space: normal;
+    height: auto;
+}
+@container (max-width: 600px) {
+    .library-guide-artwork .library-shots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .library-guide-artwork .modal-button-container { flex-flow: row nowrap; }
+    .library-guide-artwork .modal-button-container .fd-btn--primary { flex: 1; }
+    .library-guide-artwork .library-art-download { width: 100%; }
+}
+@media (forced-colors: active) {
+    .library-guide-artwork .library-shot-tile.is-picked { outline: 2px solid Highlight; }
+}

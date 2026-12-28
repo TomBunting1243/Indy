@@ -1,11 +1,15 @@
-import {type App, Modal} from "obsidian";
+import {type App, Modal, setIcon} from "obsidian";
 import type {Medium} from "./media-lens-schemas";
 import type LibraryPlugin from "./main";
+import {segmented} from "./kit/segmented";
+import {guideCatalog} from "./setup-guide-catalog";
+import {drawGuideCover} from "./setup-guide-images";
+import {guideExamples, type GuideMedium} from "./setup-guide-model";
 import {metadataServices} from "./metadata-services";
 
 type Exit = "back" | "pages" | "close";
-const title = "Metadata services";
 const help = "How to get API keys";
+const openLibrary = "Open Library";
 
 function instruction(parent: HTMLElement, before: string, control: string, after: string) {
     const line = parent.createEl("p", {text: before});
@@ -36,35 +40,134 @@ function guide(parent: HTMLElement) {
     ]) steps.createEl("li", {text});
 }
 
+function managementIntro(main: HTMLElement, assigned?: readonly Medium[]) {
+    const intro = main.createDiv("metadata-overview");
+    intro.createEl("h3", {text: "Catalog search is optional."});
+    instruction(intro, "Choose ", "Link…", " to use a saved key or add one in Obsidian.");
+    const manual = intro.createEl("details", {cls: "metadata-example"});
+    manual.createEl("summary", {text: "Adding without a key"});
+    instruction(manual, "Choose ", "Add without lookup", " (Manual on smaller screens).");
+    const sample = guideExamples()[assigned?.[0] ?? "movie"];
+    instruction(manual, "For example, enter ", sample.title, " and choose " + sample.status + ".");
+    if (!assigned || assigned.includes("book")) instruction(manual, "Books use ", openLibrary, " without a key.");
+    instruction(manual, "You can link keys later in ", "Settings → Library", ".");
+    return intro;
+}
+
+function exampleNote(main: HTMLElement, medium: GuideMedium, signal: AbortSignal) {
+    const preview = main.createDiv("ls-stage-preview metadata-note");
+    const header = preview.createDiv("metadata-note-header library-kit");
+    header.createEl("h3", {text: "Example note"});
+    const note = preview.createDiv("metadata-note-content");
+    const slot = note.createDiv({cls: "metadata-slot", attr: {"aria-hidden": "true"}});
+    const cover = slot.createDiv("metadata-cover");
+    drawGuideCover(cover, medium);
+    const file = slot.createDiv("metadata-file");
+    setIcon(file, "file-text");
+    const copy = note.createDiv("metadata-copy");
+    copy.createEl("strong", {cls: "ls-stage-heading", text: guideCatalog[medium].title});
+    const facts = copy.createDiv({cls: "metadata-facts", attr: {"aria-live": "polite", "aria-atomic": "true"}});
+    const manual = facts.createDiv({cls: "metadata-manual", text: "You enter the details."});
+    const match = facts.createEl("dl", {cls: "metadata-match"});
+    for (const [label, value] of guideCatalog[medium].match.slice(0, 3)) {
+        const row = match.createDiv();
+        row.createEl("dt", {text: label});
+        row.createEl("dd", {text: value});
+    }
+
+    function show(mode: "manual" | "catalog") {
+        preview.dataset.mode = mode;
+        manual.setAttribute("aria-hidden", String(mode !== "manual"));
+        match.setAttribute("aria-hidden", String(mode !== "catalog"));
+    }
+    show("catalog");
+    segmented(header, {
+        options: [{value: "manual", label: "Manual"}, {value: "catalog", label: "Catalog"}],
+        value: "catalog", name: "Example note", signal, fill: true, onChange: show,
+    });
+}
+
+function guidedIntro(main: HTMLElement, media: readonly Medium[], signal: AbortSignal, preferred?: GuideMedium) {
+    const intro = main.createDiv("ls-stage-work metadata-intro");
+    intro.createDiv({cls: "metadata-saved", text: "Folders saved.", attr: {role: "status"}});
+    intro.createEl("h3", {text: "You can add titles by hand. No key needed."});
+    instruction(intro, "In Add, choose ", "Add without lookup", " (Manual on smaller screens).");
+    if (media.includes("book")) intro.createEl("p", {text: openLibrary + " works without a key."});
+    instruction(intro, "You can link keys later in ", "Settings → Library", ".");
+
+    const medium = preferred && media.includes(preferred) ? preferred : media[0] ?? "movie";
+    exampleNote(main, medium, signal);
+
+    const keys = main.createEl("details", {cls: "metadata-keys"});
+    const summary = keys.createEl("summary", {text: "Link catalog keys"});
+    const providers = [];
+    if (media.includes("movie") || media.includes("tv")) providers.push("TMDB");
+    if (media.includes("game")) providers.push("IGDB");
+    if (media.includes("book")) providers.push("Google Books");
+    summary.createSpan({cls: "metadata-providers", text: providers.join(" · ")});
+    instruction(keys, "Choose ", "Link…", " to use a saved key or add one in Obsidian.");
+    return keys;
+}
+
 export function openSetupMetadata(parent: HTMLElement, plugin: {app: App} & Partial<Pick<LibraryPlugin, "folioAppearance">>,
-    active: () => boolean, afterSave: boolean, done: (action: Exit) => void, assigned?: readonly Medium[]): () => void {
+    active: () => boolean, afterSave: boolean, done: (action: Exit) => void, assigned?: readonly Medium[],
+    preferred?: GuideMedium): () => void {
     let alive = true, exit: Exit = "close";
     const current = () => alive && parent.isConnected && active();
     const modal = new Modal(plugin.app);
     modal.shouldRestoreSelection = false;
     modal.modalEl.addClass("library-setup-metadata");
+    if (afterSave) modal.modalEl.addClass("is-guided-setup");
+    const title = afterSave ? "Catalog search" : "Metadata services";
     modal.setTitle(title);
     const release = plugin.folioAppearance?.bind(modal.modalEl);
     const content = modal.contentEl;
-    const main = content.createDiv();
-    if (afterSave) main.createDiv({cls: "metadata-saved", text: "Folders saved.", attr: {role: "status"}});
-    instruction(main, "Choose ", "Link…", " to use a saved key or add one in Obsidian. Books use Open Library without a key, or Google Books first with your own linked key.");
-    instruction(main, "You can link keys later in ", "Settings → Library", ".");
-    if (!assigned || assigned.includes("tv")) instruction(main, "For daily episode checks, turn on ", "Check for new TV episodes", " in Settings → Library → Metadata services.");
-    const instructions = main.createEl("button", {type: "button", cls: "metadata-help", text: help});
-    const details = content.createDiv();
+    const main = content.createDiv(afterSave ? "ls-stage metadata-guided" : "metadata-layout");
+    const media: readonly Medium[] = assigned ?? ["movie", "tv", "game", "book"];
+    const Controller = main.ownerDocument.defaultView?.AbortController ?? AbortController;
+    const previewEvents = afterSave ? new Controller() : undefined;
+    const keys = previewEvents ? guidedIntro(main, media, previewEvents.signal, preferred) : undefined;
+    const intro = keys ?? managementIntro(main, assigned);
+    const instructions = intro.createEl("button", {type: "button", cls: "metadata-help", text: help});
+    const services = (keys ?? main).createDiv("metadata-catalogs");
+    const details = content.createDiv("metadata-guide");
     details.hidden = true;
-    metadataServices(main, plugin.app, () => current() && !main.hidden && main.isConnected, {
-        assigned: afterSave ? assigned ?? ["movie", "tv", "game", "book"] : undefined,
-    });
+    const available = () => current() && !main.hidden && main.isConnected && (!keys || keys.open);
+    // Native toggle events can coalesce a close and reopen. Watch the open
+    // attribute for the lifetime of each picker so its callbacks stay retired.
+    let session: MutationObserver | undefined;
+    const retireKeys = () => {
+        if (!session) return;
+        session.disconnect();
+        session = undefined;
+        services.replaceChildren();
+    };
+    const mountKeys = () => {
+        if (!keys || !available() || !services.isConnected || session) return;
+        const observer = new MutationObserver(retireKeys);
+        session = observer;
+        observer.observe(keys, {attributeFilter: ["open"]});
+        metadataServices(services, plugin.app, () => {
+            if (session !== observer) return false;
+            // A delayed selection may arrive before the observer microtask.
+            if (observer.takeRecords().length) retireKeys();
+            return session === observer && available() && services.isConnected;
+        }, {assigned: media});
+    };
+    if (keys) keys.addEventListener("toggle", mountKeys);
+    else metadataServices(services, plugin.app, available, {});
     const footer = modal.modalEl.createDiv("metadata-actions");
     const back = footer.createEl("button", {type: "button", text: "Back"});
     const next = footer.createEl("button", {type: "button", cls: "mod-cta", text: afterSave ? "Continue" : "Done"});
     let scroll = 0;
     instructions.onclick = () => {
-        if (!current() || main.hidden) return;
+        if (!available()) return;
         scroll = content.scrollTop;
-        if (!details.childElementCount) guide(details);
+        retireKeys();
+        if (!details.childElementCount) {
+            guide(details);
+            if (!assigned || assigned.includes("tv")) instruction(details, "For daily episode checks, turn on ", "Check for new TV episodes", " in Settings → Library → Metadata services.");
+        }
         main.hidden = next.hidden = true;
         details.hidden = false;
         modal.setTitle(help);
@@ -77,6 +180,7 @@ export function openSetupMetadata(parent: HTMLElement, plugin: {app: App} & Part
             details.hidden = true;
             main.hidden = next.hidden = false;
             modal.setTitle(title);
+            mountKeys();
             content.scrollTop = scroll;
             instructions.focus({preventScroll: true});
             return;
@@ -92,6 +196,8 @@ export function openSetupMetadata(parent: HTMLElement, plugin: {app: App} & Part
     modal.onClose = () => {
         const notify = current();
         alive = false;
+        previewEvents?.abort();
+        retireKeys();
         release?.();
         if (notify) done(exit);
     };

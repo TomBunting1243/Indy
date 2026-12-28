@@ -1,0 +1,60 @@
+.library-setup .library-setup-head > button.library-collections-replay {
+    margin-inline-start: auto;
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--setup-muted);
+}
+@container setup-stage (min-width: 560px) {
+    .library-setup .library-setup-head > button.library-collections-replay {
+        padding-inline: var(--fd-space-2);
+    }
+    .library-setup-head > button.library-collections-replay .fd-btn__label { display: inline; }
+}
+@container setup-stage (width < 560px) {
+    .library-setup-head:has(> .library-collections-replay:not([hidden])) {
+        gap: var(--fd-space-1);
+    }
+}
+.library-collections .ls-stage-aside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fd-space-3, 12px);
+}
+.library-setup .library-collection-options {
+    display: grid;
+    min-width: 0;
+    gap: var(--fd-space-3);
+}
+.library-setup .library-collection-folders { min-width: 0; }
+.library-setup .library-collection-options .library-page-row { padding-block: var(--fd-space-2); }
+.library-setup .library-collection-options .fd-card__body { gap: 0; }
+.library-setup .library-collections .ls-example-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--fd-space-2);
+    min-width: 0;
+    font-size: var(--fd-type-14);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.library-setup .library-collections .ls-example-line .fd-icon {
+    flex: none;
+    align-self: flex-start;
+    margin-block-start: .15em;
+}
+.library-setup .library-collections .ls-example-line + .ls-example-line {
+    margin-inline-start: var(--fd-space-3);
+    padding-inline-start: var(--fd-space-3);
+    border-inline-start: 1px solid var(--background-modifier-border);
+}
+.library-setup .library-collections .ls-example-image { color: var(--setup-muted); }
+.library-setup .library-page-example {
+    display: block;
+    color: var(--fd-text);
+    margin-block: var(--fd-space-2);
+}
+.library-setup p.library-setup-reminder {
+    margin: var(--fd-space-3) 0 0;
+    font-size: var(--fd-type-14);
+    overflow-wrap: anywhere;
+}

@@ -611,7 +611,11 @@ export default class LibraryPlugin extends Plugin {
     openLibrarySetup(missing?: import('./media-lens-schemas').Medium): void {
         this.launchSetup(missing);
     }
-    private launchSetup(missing?: import('./media-lens-schemas').Medium, attempt?: Awaited<ReturnType<typeof reserveSetup>>): void {
+    openLibraryHandbook(): void {
+        this.launchSetup(undefined, 'handbook');
+    }
+    private launchSetup(missing?: import('./media-lens-schemas').Medium, entry?: 'handbook' | Awaited<ReturnType<typeof reserveSetup>>): void {
+        const attempt = entry === 'handbook' ? undefined : entry;
         if (this.disposed || this.librarySetup) return;
         const startup = this.startupGeneration;
         const alive = () => !this.disposed && startup === this.startupGeneration;
@@ -623,7 +627,7 @@ export default class LibraryPlugin extends Plugin {
             if (attempt && !await attempt.eligible()) {release(); return;}
             const doc = attempt ? enableDocument(this.app) : origin;
             if (!alive() || this.librarySetup !== owner || !doc.body.isConnected || doc.defaultView?.closed) {release(); return;}
-            owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt);
+            owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt, entry === 'handbook');
             attempt?.shown();
         }).catch(() => {
             if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice('Couldn’t open Library setup. Try again.');

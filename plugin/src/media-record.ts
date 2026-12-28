@@ -47,7 +47,7 @@ export function guideStill(ep: Episode | null | undefined): string {
     return ep?.still && /^(?:https?:|app:|capacitor:|blob:|data:image\/)/iu.test(ep.still) ? ep.still : '';
 }
 
-export function episodeLead(parent: HTMLElement, ep: Episode, still: string, counts: string, dateShown: boolean,
+export function episodeLead(parent: HTMLElement, ep: Pick<Episode, 'title'|'code'|'runtime'|'aired'>, still: string, counts: string, dateShown: boolean,
     open?: (row: HTMLElement) => void): void {
     const row = open ? parent.createEl('button', {cls: 'lh-record-lead', attr: {type: 'button'}})
         : parent.createDiv({cls: 'lh-record-lead'});
