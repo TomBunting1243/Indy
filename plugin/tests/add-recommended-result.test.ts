@@ -92,6 +92,115 @@ it('shows the exact 1994 recommendation without picking the watched 2019 edition
 
 const key = (target: HTMLElement, value: string) => target.dispatchEvent(new KeyboardEvent('keydown', {key: value, bubbles: true, cancelable: true}));
 
+it.each(['input Enter', 'results Enter', 'row click', 'desktop double-click', 'existing pick'] as const)(
+    'protects selection through a pending remote search after a recommendation (%s)', async action => {
+        const f = open({compact: action !== 'desktop double-click', pages: [[films[1]]]});
+        await f.ready(1);
+        expect(f.rows()[0].textContent).toContain('Recommended');
+        const prior = f.rows()[0];
+        const picked = action === 'existing pick';
+        if (picked) prior.click();
+        const add = () => f.root().querySelector<HTMLButtonElement>('.jp-foot .mod-cta')!;
+        expect(add().disabled).toBe(!picked);
+
+        const fresh = {...films[2], id: 391698, title: 'Lady Bird', year: '2017'};
+        let resolve!: (rows: Row[]) => void;
+        const pending = new Promise<Row[]>(done => {resolve = done;});
+        f.fetch.mockImplementation(() => pending);
+        const writes = vi.mocked(localStorage.setItem).mock.calls.length;
+        f.type(fresh.title);
+        // The next timer cannot run between the input event and this keystroke.
+        if (action === 'input Enter' || picked) key(f.input(), 'Enter');
+        await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledWith(expect.objectContaining({text: fresh.title}), 1));
+        const stale = f.rows()[0] ?? prior;
+        if (action === 'results Enter') {
+            key(f.input(), 'ArrowDown');
+            key(f.root().querySelector<HTMLElement>('.jp-results')!, 'Enter');
+        } else if (action === 'row click') stale.click();
+        else if (action === 'desktop double-click') stale.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+
+        const expected = picked ? [films[1]] : [];
+        expect(f.commit).not.toHaveBeenCalled();
+        expect(f.sheet.selectedRows()).toEqual(expected);
+        expect(add().disabled).toBe(!picked);
+        expect(localStorage.setItem).toHaveBeenCalledTimes(writes);
+        expect(f.rows()).toHaveLength(0);
+        expect(f.root().querySelector('.jp-skeleton')).not.toBeNull();
+        expect(f.sheet.destination).toBe('Queue');
+        resolve([fresh]);
+        await vi.waitFor(() => expect(f.rows()[0]?.textContent).toContain(fresh.title));
+        expect(f.sheet.selectedRows()).toEqual(expected);
+        expect(f.rows()[0].textContent).not.toContain('Recommended');
+        f.rows()[0].click();
+        expect(f.sheet.selectedRows()).toEqual([fresh]);
+        expect(add().disabled).toBe(false);
+        expect(f.commit).not.toHaveBeenCalled();
+    },
+);
+
+it('picks a settled same-key remote match once on Enter, including through its refresh', async () => {
+    const f = open({pages: [[films[1]]]});
+    await f.ready(1);
+    key(f.input(), 'Enter');
+    expect(f.sheet.selectedRows()).toEqual([films[1]]);
+    await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledTimes(2));
+    expect(f.sheet.selectedRows()).toEqual([films[1]]);
+    expect(f.commit).not.toHaveBeenCalled();
+});
+
+it.each(['closed', 'query changed'] as const)('refuses a held Select button from a %s preview', async reason => {
+    const f = open({pages: [[films[1]]]});
+    await f.ready(1);
+    f.sheet.picker.peek(films[1]);
+    const select = f.root().querySelector<HTMLButtonElement>('.jp-peek-actions .mod-cta')!;
+    expect(select.textContent).toBe('Select');
+    if (reason === 'closed') f.sheet.picker.dismissPreview();
+    else f.type('Lady Bird');
+    select.click();
+    expect(f.sheet.selectedRows()).toEqual([]);
+    expect(select.isConnected).toBe(false);
+    expect(f.commit).not.toHaveBeenCalled();
+});
+
+it('keeps Deselect for the checked footer preview outside the new results', async () => {
+    const f = open({pages: [[films[1]]]});
+    await f.ready(1);
+    f.rows()[0].click();
+    f.fetch.mockResolvedValue([]);
+    f.type('Lady Bird');
+    await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledTimes(2));
+    expect(f.rows()).toHaveLength(0);
+    f.root().querySelector<HTMLButtonElement>('.jp-show-detail')!.click();
+    const deselect = f.root().querySelector<HTMLButtonElement>('.jp-peek-actions button:last-child')!;
+    expect(deselect.textContent).toBe('Deselect');
+    deselect.click();
+    expect(f.sheet.selectedRows()).toEqual([]);
+    expect(f.commit).not.toHaveBeenCalled();
+});
+
+it.each(['resolves', 'rejects'])('keeps new pagination available when the previous query page %s late', async outcome => {
+    const f = open({pages: [films.slice(0, 2), [films[2]]]});
+    await f.ready(2);
+    let finish!: () => void;
+    const stale = new Promise<Row[]>((resolve, reject) => {
+        finish = () => outcome === 'resolves' ? resolve([films[2]]) : reject(new Error('previous provider request'));
+    });
+    const fresh = [{...films[0], id: 10}, {...films[1], id: 11}];
+    f.fetch.mockReturnValueOnce(stale).mockResolvedValueOnce(fresh);
+    f.more();
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+    f.type('Lady Bird');
+    await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledTimes(3));
+    await f.ready(2);
+    finish();
+    await stale.catch(() => {});
+    expect(f.sheet.picker.items).toEqual(fresh);
+    f.more();
+    expect(f.fetch).toHaveBeenLastCalledWith(expect.objectContaining({text: 'Lady Bird'}), 2);
+    await f.ready(3);
+    expect(f.sheet.selectedRows()).toEqual([]);
+});
+
 it('keeps keyboard, preview and rendered order aligned, including after a layout change', async () => {
     const f = open({compact: false});
     const aside = f.root().querySelector<HTMLElement>('.jp-aside')!;
