@@ -267,6 +267,76 @@ it.each(['release', 'cancel', 'failed release', 'failed cancel', 'failed after c
         } finally { Platform.isMobile = wasMobile; }
     });
 
+it.each(['release', 'cancel', 'idle', 'other control', 'external reload'])(
+    'settles a save from before Settings reopened during a mobile cache drag (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = true;
+        try {
+            const {field, plugin, panel, containerEl} = render(true);
+            Object.assign(plugin, {settingTab: {refresh: () => panel.refresh()}});
+            const gate = deferred<void>(), posters = 'Download posters for new titles';
+            plugin.saveSettings.mockReturnValueOnce(gate.promise);
+            const cache = () => field('Metadata cache') as HTMLInputElement;
+            const old = cache();
+            if (mode === 'other control') field(posters).click();
+            else {
+                old.valueAsNumber = 36;
+                old.dispatchEvent(new Event('input'));
+                old.dispatchEvent(new Event('change'));
+            }
+            expect(plugin.saveSettings).toHaveBeenCalledOnce();
+            panel.hide();
+            panel.display();
+            const slider = cache();
+            expect(slider).not.toBe(old);
+            expect(slider.valueAsNumber).toBe(24);
+            const pointer = (type: string) => slider.dispatchEvent(Object.assign(new Event(type),
+                {pointerId: 5, pointerType: 'touch', isPrimary: true}));
+            if (mode !== 'idle') {
+                pointer('pointerdown');
+                slider.valueAsNumber = 56;
+                slider.dispatchEvent(new Event('input'));
+            }
+            if (mode === 'external reload') {
+                plugin.settings = structuredClone(plugin.settings);
+                plugin.settings.cacheMinutes.metadata = 12 * 60;
+                panel.refresh();
+            }
+            gate.resolve();
+            await settle();
+            const check = (hours: number) => {
+                expect(cache().valueAsNumber).toBe(hours);
+                expect(cache().getAttribute('aria-valuetext')).toBe(hours + ' hours');
+                expect(containerEl.querySelector('.library-cache-hours')?.textContent).toBe(hours + ' hours');
+                expect(plugin.settings.cacheMinutes.metadata).toBe(hours * 60);
+            };
+            if (mode === 'idle') check(36);
+            else if (mode === 'external reload') {
+                slider.dispatchEvent(new Event('change'));
+                await settle();
+                check(12);
+            } else {
+                expect(cache() === slider).toBe(true);
+                expect(slider.valueAsNumber).toBe(56);
+                expect(slider.getAttribute('aria-valuetext')).toBe('56 hours');
+                if (mode === 'other control') {
+                    expect(plugin.settings.downloadNewPosters).toBe(true);
+                    expect(field(posters).classList.contains('is-enabled')).toBe(true);
+                }
+                if (mode === 'cancel') {
+                    pointer('pointercancel');
+                    check(36);
+                    slider.valueAsNumber = 56;
+                } else pointer('pointerup');
+                slider.dispatchEvent(new Event('change'));
+                await settle();
+                check(mode === 'cancel' ? 36 : 56);
+            }
+            expect(plugin.saveSettings).toHaveBeenCalledTimes(['release', 'other control'].includes(mode) ? 2 : 1);
+            panel.hide();
+        } finally { Platform.isMobile = wasMobile; }
+    });
+
 it('groups controls by task and keeps the whole panel bound to appearance and motion', async () => {
     const h = render();
     const {containerEl, plugin, panel} = h;

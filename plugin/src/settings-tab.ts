@@ -118,7 +118,7 @@ export class SettingsPanel {
     private updateMediaHints?: () => void;
     private headerRow?: {el: HTMLElement; toggle: ToggleComponent};
     private restoringHeader?: ToggleComponent;
-    private pageChanges = new Map<string, SettingsEdit>();
+    private pageChanges = new Map<string, {restoreReopened?: () => void}>();
     private displayGeneration = 0;
     private releaseAppearance?: () => void;
     private documentEditor?: import("./document-editor").DocumentEditor;
@@ -338,6 +338,12 @@ export class SettingsPanel {
             try { control.setValue(read(settings)); }
             finally { restoring = false; }
         };
+        // Reopening mobile Settings binds a new control while the old save is
+        // pending. Update that row in place so a fresh cache drag survives.
+        const previous = this.pageChanges.get(key);
+        if (previous && Platform.isMobile) previous.restoreReopened = () => {
+            if (generation === this.displayGeneration && settings === this.plugin.settings) restore();
+        };
         control.onChange(async value => {
             if (restoring || this.plugin.disposed || settings !== this.plugin.settings || generation !== this.displayGeneration
                 || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
@@ -345,8 +351,9 @@ export class SettingsPanel {
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
             const request = new SettingsEdit(model => edit(model, value));
-            this.pageChanges.set(key, request);
-            const latest = () => !this.plugin.disposed && this.pageChanges.get(key) === request;
+            const pending: {restoreReopened?: () => void} = {};
+            this.pageChanges.set(key, pending);
+            const latest = () => !this.plugin.disposed && this.pageChanges.get(key) === pending;
             const current = () => latest() && this.plugin.settings === settings;
             // Disabling a native select takes keyboard focus away from it.
             if (typeof value === "boolean") control.setDisabled(true);
@@ -378,7 +385,10 @@ export class SettingsPanel {
                     restore();
                     control.setDisabled(false);
                     if (!commandsOnly) this.plugin.refreshMediaPages?.();
-                    if (generation !== this.displayGeneration) this.plugin.settingTab?.refresh();
+                    if (generation !== this.displayGeneration) {
+                        if (Platform.isMobile) pending.restoreReopened?.();
+                        else this.plugin.settingTab?.refresh();
+                    }
                 }
                 if (latest()) this.pageChanges.delete(key);
             }
