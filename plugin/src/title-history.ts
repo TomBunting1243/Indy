@@ -169,6 +169,24 @@ class HistorySheet extends MobileModal {
         }, {signal: this.lifetime.signal});
     }
 
+    private guardDesktopTab(done: HTMLButtonElement) {
+        // The host redirects focus only after Tab has visited the reader or sidebar.
+        // Leave native traversal intact whenever the dialog has another tab stop.
+        const doc = done.ownerDocument;
+        done.addEventListener('keydown', event => {
+            if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
+                event.target !== done || doc.activeElement !== done || !this.visible() || mobileHistorySheet(this.modalEl) ||
+                done.disabled || done.closest('[hidden], [inert], [aria-hidden="true"]') || doc.getSelection()?.isCollapsed === false) return;
+            const controls = 'button, input, select, textarea, a[href], summary, iframe, audio[controls], video[controls], [tabindex], [contenteditable]';
+            for (const other of this.modalEl.querySelectorAll<HTMLElement>(controls)) {
+                if (other === done || (other.tabIndex < 0 && !(other.isContentEditable && !other.hasAttribute('tabindex'))) ||
+                    other.matches(':disabled') || other.closest('[hidden], [inert]')) continue;
+                if (other.getClientRects().length && doc.defaultView?.getComputedStyle(other).visibility === 'visible') return;
+            }
+            event.preventDefault();
+        }, {signal: this.lifetime.signal});
+    }
+
     onOpen() {
         const {signal} = this.lifetime, timeline = this.fromTimeline;
         let returning = false, verified = false;
@@ -185,6 +203,7 @@ class HistorySheet extends MobileModal {
         const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
         done.addClass('history-done');
         if (!back && mobileHistorySheet(this.modalEl)) this.startMobileFocus(nav, done);
+        else if (!back) this.guardDesktopTab(done);
         const section = root.createDiv('history-content');
         const status = section.createDiv({cls: 'history-status', text: 'Reading history…', attr: {role: 'status'}});
         const invalidate = (text = changed) => {

@@ -129,8 +129,8 @@ function mobileHistory() {
     return {dispose, nav, done, finish, trigger};
 }
 
-function tabFrom(el: HTMLElement, shiftKey: boolean) {
-    const event = new KeyboardEvent('keydown', {key: 'Tab', shiftKey, bubbles: true, cancelable: true});
+function tabFrom(el: HTMLElement, shiftKey: boolean, modifiers: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', {key: 'Tab', shiftKey, ...modifiers, bubbles: true, cancelable: true});
     el.dispatchEvent(event);
     return event.defaultPrevented;
 }
@@ -179,4 +179,38 @@ it.each(['inside', 'outside', 'suspended', 'closed'])('skips pending mobile Hist
     expect(focus).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(active);
     if (reason !== 'closed') dispose();
+});
+
+it.each([false, true])('keeps desktop Tab on the sole Done control (shift %s)', async shift => {
+    const {open} = setup();
+    const dispose = open();
+    const sheet = document.querySelector<HTMLElement>('.library-title-history')!;
+    const done = sheet.querySelector<HTMLButtonElement>('.history-done')!;
+    const close = sheet.createEl('button', {cls: 'modal-close-button', attr: {'aria-label': 'Close'}});
+    close.tabIndex = -1;
+    Object.defineProperty(close, 'getClientRects', {value: () => [new DOMRect(0, 0, 24, 24)]});
+    done.focus();
+    expect(tabFrom(done, shift)).toBe(true);
+    await vi.waitFor(() => expect(sheet.querySelector('.history-title')).toBeTruthy());
+    expect(tabFrom(done, shift)).toBe(true);
+    expect(document.activeElement).toBe(done);
+    for (const modifier of [{ctrlKey: true}, {altKey: true}, {metaKey: true}]) {
+        expect(tabFrom(done, shift, modifier)).toBe(false);
+    }
+    close.tabIndex = 0;
+    expect(tabFrom(done, shift)).toBe(false);
+    close.remove();
+    const other = sheet.createEl('button');
+    Object.defineProperty(other, 'getClientRects', {value: () => [new DOMRect(0, 0, 24, 24)]});
+    expect(tabFrom(done, shift)).toBe(false);
+    other.disabled = true;
+    expect(tabFrom(done, shift)).toBe(true);
+    const selection = document.getSelection()!;
+    selection.selectAllChildren(sheet.querySelector('.history-title')!);
+    expect(tabFrom(done, shift)).toBe(false);
+    expect(selection.toString()).toBe('Title');
+    selection.removeAllRanges();
+    done.click();
+    expect(sheet.isConnected).toBe(false);
+    dispose();
 });
