@@ -85,7 +85,8 @@ export function mountConnections(host: HTMLElement, file: TFile, deps: Connectio
         dirty = false; drawing = true;
         try {
             const chunk = await loadChunk<typeof import('./chunks/connections')>('connections');
-            await deps.index.whenSearchReady();
+            // Connections uses media rows and pinned links, which are ready before book text search.
+            await deps.index.ready;
             if (!alive) return;
             if (refresh) refresh(); else refresh = chunk.renderConnections(root, file, kind, deps, scope, source);
         } catch { if (root.getBoundingClientRect().top > win.innerHeight) root.remove(); }
