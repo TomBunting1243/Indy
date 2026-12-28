@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe,expect,it} from 'vitest';
 import {stockTemplate} from '../src/document-template';
 import {arrangeExisting} from '../src/document-layout';

@@ -62,7 +62,9 @@ it('refuses occupied, aliased and unindexed paths without creating folders', asy
     f.addFile(movies.toLowerCase(), 'alias');
     f.files.set('Library/tv', new TFolder('Library/tv'));
     vi.spyOn(f.app.vault.adapter, 'exists').mockImplementation(async path => path === games || f.files.has(path));
-    expect((await f.create([movies, books, tv, games])).every(page => page.status === 'blocked')).toBe(true);
+    const paths = [movies, books, tv, games];
+    expect((await f.create(paths)).map(({path, status}) => ({path, status})))
+        .toEqual(paths.map(path => ({path, status: 'blocked'})));
     expect(f.writes).toEqual([]);
     expect(undoToast).not.toHaveBeenCalled();
 });

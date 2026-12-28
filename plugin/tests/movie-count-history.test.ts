@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import type {LibraryBaseEntry} from '../src/bases-model';
 import {buildTimelineModel} from '../src/bases-timeline';

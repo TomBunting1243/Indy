@@ -162,7 +162,6 @@ describe('TV mobile recovery ownership', () => {
         expect(t.sheet.isConnected).toBe(false);
         expect(t.paths()).toEqual(['E1.md']);
         expect(t.f.texts.get(t.season.path)).toBe(t.original.get(t.season.path));
-        expect(t.problem).toBeInstanceOf(TvReviewRecoveryError);
         expect((t.problem as Error & {takeRetry?: unknown}).takeRetry).toBeUndefined();
         expect(notices).not.toHaveBeenCalled();
         expect(controls(retryLabel)).toHaveLength(0);

@@ -79,6 +79,8 @@ describe('owned native mobile sheet lifecycle',()=>{
  });
  it.each(['keyboard','viewport','inertia','settled','wheel','touch','blur','closed'] as const)('settles the active Add title when a scroll outlasts a resize, %s',async mode=>{
   preference.matches=true;
+  let now=0;
+  vi.spyOn(window.performance,'now').mockImplementation(()=>now);
   const sheet=new Sheet({} as never),body=sheet.contentEl.createDiv({cls:'jp-step-body'});
   const field=document.createElement('input');
   field.className='jp-input';body.appendChild(field);
@@ -94,11 +96,12 @@ describe('owned native mobile sheet lifecycle',()=>{
   if(mode==='wheel'||mode==='touch')field.dispatchEvent(Object.assign(new Event(mode==='wheel'?'wheel':'touchstart',{bubbles:true}),{touches:[],changedTouches:[]}));
   if(mode==='blur')field.blur();
   if(mode==='closed')sheet.close();
-  if(mode==='settled')await new Promise(resolve=>window.setTimeout(resolve,135));
+  if(mode==='settled')now+=135;
   if(mode==='inertia'){
    // Chromium can report scrollend for the correction, then continue its own End gesture.
-   body.scrollTop=64;body.dispatchEvent(new Event('scroll'));await frame();
+   now+=70;body.scrollTop=64;body.dispatchEvent(new Event('scroll'));await frame();
    body.dispatchEvent(new Event('scrollend'));await frame();
+   now+=70;
   }
   body.scrollTop=145;body.dispatchEvent(new Event('scroll'));body.dispatchEvent(new Event('scrollend'));await frame();
   expect(body.scrollTop).toBe(mode==='keyboard'||mode==='viewport'||mode==='inertia'?50:145);

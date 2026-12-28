@@ -98,7 +98,13 @@ describe('playlist header Order items', () => {
   const s = await paint('movie'), pick = menus.at(-1)!.items[1].click!, read = vi.spyOn(s.app.vault, 'read'), process = vi.spyOn(s.app.vault, 'process');
   s.scope.unload(); pick(); await Promise.resolve(); await Promise.resolve(); expect(read).not.toHaveBeenCalled(); expect(process).not.toHaveBeenCalled(); expect(undoToast).not.toHaveBeenCalled();
  });
- it('shows no checked sort for Custom', async () => {const s = await paint('movie', 3, true); expect(menus.at(-1)!.items.every(item => !item.checked)).toBe(true); expect(s.root.querySelector('.lhm-count')?.textContent).toBe('3 titles · Manual order'); s.scope.unload();});
+ it('shows no checked sort for Custom', async () => {
+  const s = await paint('movie', 3, true), items = menus.at(-1)!.items;
+  expect(items.map(item => item.title)).toEqual(expect.arrayContaining(['Release order', 'Watch order', 'A to Z']));
+  expect(items.every(item => !item.checked)).toBe(true);
+  expect(s.root.querySelector('.lhm-count')?.textContent).toBe('3 titles · Manual order');
+  s.scope.unload();
+ });
  it('hides Order choices for a single title', async () => {const s = await paint('movie', 1); expect(menus.at(-1)!.items.map(item => item.title)).toEqual(['Mark playlist complete', 'Copy as list', 'Copy with grades']); expect(menus.at(-1)!.separators).toBe(1); expect(s.root.querySelector('.lhm-count')?.textContent).toBe('1 title'); s.scope.unload();});
  it('hides Copy for an empty playlist', async () => {const s = await paint('movie', 0); expect(menus.at(-1)!.items.map(item => item.title)).toEqual(['Mark playlist complete']); expect(menus.at(-1)!.separators).toBe(0); s.scope.unload();});
  it('mounts, copies and navigates public Items without reading tracking files or consulting Podcast Series', async () => {

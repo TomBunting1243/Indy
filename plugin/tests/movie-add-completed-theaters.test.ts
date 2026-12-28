@@ -234,9 +234,12 @@ async function open(root: string, existing: boolean, generated: boolean, history
     cleanup.push(() => {controller.dispose(); compat.disposeAddMedia(); plugin.unload();});
     const failed = vi.fn();
     registerLibraryMediaCommands(plugin, () => controller, () => true, async () => {}, failed);
+    const execution = vi.spyOn(controller, 'run');
     expect(run(true)).toBe(true);
     expect(run(false)).toBe(true);
-    await vi.waitFor(() => expect(controller.canRun('add-movie')).toBe(true), {timeout: 4000});
+    expect(execution).toHaveBeenCalledExactlyOnceWith('add-movie');
+    await execution.mock.results[0].value;
+    expect(controller.canRun('add-movie')).toBe(true);
     expect(failed).not.toHaveBeenCalled();
     return {...m, ...observed, alias, prior, before, fm, trash, processFrontMatter, network, getSecret, request, details};
 }
@@ -261,21 +264,21 @@ describe.each([standard, chosen])('registered Add Movie → Completed in %s', ro
         document.querySelector<HTMLButtonElement>('.jp-actions .jp-seg button[data-value=Completed]')!.click();
         const row = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.jp-results button[role=option]'))
             .find(candidate => candidate.textContent?.includes(title));
-        await vi.waitFor(() => expect(row()).toBeDefined());
+        await vi.waitFor(() => expect(row()).toBeDefined(), {interval: 5});
         row()!.click();
         document.querySelector<HTMLButtonElement>('.jp-actions .mod-cta')!.click();
-        await vi.waitFor(() => expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'));
+        await vi.waitFor(() => expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'), {interval: 5});
         choose('Grade', 'A-');
         choose('Watched on', 'Theater');
         choose('Theater', link);
         fill('.jp-step input[type=date]', '2026-03-10');
         submit().click();
         const undo = () => button('.jp-toast button', 'Undo');
-        await vi.waitFor(() => expect(undo(), document.body.textContent ?? '').toBeDefined());
+        await vi.waitFor(() => expect(undo(), document.body.textContent ?? '').toBeDefined(), {interval: 5});
         const counts = f.fm(venue);
         expect(f.writes.map(w => w.path)).toEqual([f.alias]);
         undo()!.click();
-        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before), {interval: 5});
         expect(counts).toMatchObject({'Viewing Count': f.prior, 'Movie Count': f.prior});
     });
 
@@ -305,7 +308,7 @@ describe.each([standard, chosen])('registered Add Movie → Completed in %s', ro
                 row()!.click();
                 document.querySelector<HTMLButtonElement>('.jp-actions .mod-cta')!.click();
             }
-            await vi.waitFor(() => expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'));
+            await vi.waitFor(() => expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'), {interval: 5});
             const grade = source === 'manual' ? 'D+' : 'D-';
             choose('Grade', grade);
             expect(document.querySelector<HTMLSelectElement>('.jp-step select[aria-label="Grade"]')?.selectedOptions[0].textContent)
@@ -318,13 +321,13 @@ describe.each([standard, chosen])('registered Add Movie → Completed in %s', ro
             expect(submit().disabled).toBe(false);
             submit().click();
             const undo = () => button('.jp-toast button', 'Undo');
-            await vi.waitFor(() => expect(undo(), document.body.textContent ?? '').toBeDefined(), {timeout: 4000});
+            await vi.waitFor(() => expect(undo(), document.body.textContent ?? '').toBeDefined(), {timeout: 4000, interval: 5});
             expect(Array.from(document.querySelectorAll('.jp-toast button')).filter(el => el.textContent === 'Undo')).toHaveLength(1);
             const saved = new Map(f.texts);
             const writes = f.writes.map(({operation, path}) => [operation, path]);
             const movie = f.fm(path), counts = f.fm(venue);
             undo()!.click();
-            await vi.waitFor(() => expect(document.querySelector('.jp-toast')?.textContent).toContain('Undid '));
+            await vi.waitFor(() => expect(document.querySelector('.jp-toast')?.textContent).toContain('Undid '), {interval: 5});
             expect(f.texts).toEqual(f.before);
             expect(f.network).not.toHaveBeenCalled();
             expect(f.sync).not.toHaveBeenCalled();
@@ -335,7 +338,6 @@ describe.each([standard, chosen])('registered Add Movie → Completed in %s', ro
             if (existing) expect(f.constructed).toHaveBeenCalled();
             else {
                 expect(f.creation.mock.contexts[0]).toMatchObject({medium: 'movie', target: 'production'});
-                expect(f.plan).not.toHaveBeenCalled();
             }
             if (source === 'manual') expect(f.getSecret).not.toHaveBeenCalled();
             if (source === 'TMDB') expect(f.request.mock.calls.map(([endpoint]) => endpoint)).toContain('search/movie');

@@ -15,10 +15,13 @@ function device() {
             delete:(key:string)=>perform(()=>records.delete(key)),clear:()=>perform(()=>records.clear()),
             openCursor:()=>{
                 pending++;
-                const request:{result:unknown,onsuccess?:()=>void}={result:null};let last:string|undefined;
+                const request:{result:unknown,onsuccess?:()=>void}={result:null};
+                let keys: string[] | undefined, index = 0;
                 const next=()=>queueMicrotask(()=>{
-                    const key=[...records.keys()].sort().find(k=>last===undefined||k>last);
-                    last=key;
+                    // Prune queues its put before the first cursor step, then only deletes.
+                    keys ??= [...records.keys()].sort();
+                    while (index < keys.length && !records.has(keys[index])) index++;
+                    const key = keys[index++];
                     request.result=key===undefined?null:{primaryKey:key,value:structuredClone(records.get(key)),delete:()=>store.delete(key),continue:next};
                     request.onsuccess?.();if(key===undefined)finish();
                 });next();return request;

@@ -5,10 +5,18 @@ import {createProviders,MemoryProviderCache} from '../src/providers';
 const hash = async(text:string)=>createHash('sha256').update(text).digest('hex');
 const response = (json:unknown):RequestUrlResponse=>({json,status:200,headers:{},text:JSON.stringify(json),arrayBuffer:new ArrayBuffer(0)});
 function fixture(handler:(request:RequestUrlParam)=>unknown|Promise<unknown>) {
-    const now = 0; const cache = new MemoryProviderCache(); const request = vi.fn(async(param:RequestUrlParam)=>response(await handler(param)));
-    const settings = () => ({cacheMinutes:{metadata:2}}), options = {request,cache,hash,now:()=>now};
+    let now = 0;
+    const starts: number[] = [];
+    const cache = new MemoryProviderCache();
+    const request = vi.fn(async (param:RequestUrlParam) => {
+        starts.push(now);
+        return response(await handler(param));
+    });
+    const settings = () => ({cacheMinutes:{metadata:2}}), options = {
+        request, cache, hash, now: () => now, sleep: async (ms: number) => {now += ms;},
+    };
     const clients = createProviders({get:()=>{throw new Error('Unexpected credential lookup');}},settings,options);
-    return {clients,request};
+    return {clients,request,starts};
 }
 describe('typed provider clients',()=>{
     it('exposes only supported catalogs without touching the retired provider',()=>{
@@ -24,6 +32,7 @@ describe('typed provider clients',()=>{
         expect(f.request).toHaveBeenCalledOnce();
         expect((await f.clients.openLibrary.document(edition)).key).toBe(edition);
         expect(f.request).toHaveBeenCalledTimes(2);
+        expect(f.starts).toEqual([0,1000]);
     });
     it('returns work and edition metadata without a credential or a second book provider',async()=>{
         const doc={key:'/works/OL1W',title:'Book',author_name:['Writer'],cover_edition_key:'OL2M',number_of_pages_median:205};

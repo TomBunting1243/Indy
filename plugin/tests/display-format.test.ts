@@ -4,7 +4,7 @@ import {displayDate,displayGrade,plainQuickNote,gradeOffered} from '../src/displ
 describe('shared display formatting',()=>{
  it('formats all twelve months without locale variability and optionally omits the year',()=>{for(const [i,m] of ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].entries())expect(displayDate(`2026-${String(i+1).padStart(2,'0')}-21`)).toBe(`21 ${m} 2026`);expect(displayDate('2026-09-20',false)).toBe('20 Sep');});
  it('refuses unknown and impossible dates, retains leap days',()=>{for(const x of ['',null,undefined,'2026-02-30','2026-13-01','today'])expect(displayDate(x)).toBe('');expect(displayDate('2024-02-29')).toBe('29 Feb 2024');});
- it('keeps stored grades unchanged and uses typographic minus only for display',()=>{const stored='A-';expect(displayGrade(stored)).toBe('A−');expect(stored).toBe('A-');expect(displayGrade('B+')).toBe('B+');});
+ it('displays a typographic minus and keeps the plus sign',()=>{expect(displayGrade('A-')).toBe('A−');expect(displayGrade('B+')).toBe('B+');});
  it('preserves note prose while displaying links and removing emphasis, with bounded blank runs',()=>{expect(plainQuickNote('**Love** [[Movies/Heat|the diner]] and _sound_.\n\n\nNext ==time==.')).toBe('Love the diner and sound.\n\nNext time.');expect(plainQuickNote(null)).toBe('');expect(plainQuickNote('A_B and x = y, ~roughly~')).toBe('A_B and x = y, ~roughly~');});
 });
 

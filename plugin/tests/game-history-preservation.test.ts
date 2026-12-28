@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {applyLibraryGameEdit as edit} from '../src/game-library-edits';
 import {END, START} from '../src/game-edits-core';

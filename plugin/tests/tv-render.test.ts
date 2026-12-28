@@ -14,8 +14,7 @@ describe('typed TV renderer: legacy properties, row 109 body', () => {
         expect(text).not.toMatch(/INPUT\[|note-toolbar|meta-bind|\$=|\*\*Overall Rating\*\*|\*\*\*Notes\*\*\*/u);
         expect(text.slice(text.indexOf('---\n', 4) + 4)).toMatch(/^\n> \[!quick-note\] Quick note\n\n> \[!summary\]\n> A story\.\n\n## Remote Status\nREMOTE\n## Seasons\n/u);
         expect(text).not.toMatch(/^## (?:Series Review|Review|Notes)$/mu);
-        for (const heading of ['## Seasons', '## Credits', '### Cast', '### Production', '## Supporting Material']) expect(text).toContain(heading);
-        expect(text).toContain('## Remote Status\nREMOTE');
+        for (const heading of ['## Credits', '### Cast', '### Production', '## Supporting Material']) expect(text).toContain(heading);
     });
     it('preserves Queue Position as number only when passed, with empty rating/date elsewhere', () => {
         const queued = renderTvShow({show, meta, status: 'Queue', today: '2026-10-15', queuePosition: 8, seasonSummaries: [], releasePhase: 'Released'});

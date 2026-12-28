@@ -230,9 +230,12 @@ it('preserves filtered choices through Back and requires fresh conflict acknowle
     input(root, 'skip-conflicts').click();
     control(root, 'review-back').click();
     expect(input(root, 'filter-notes').value).toBe('none');
-    expect(choices(root).every(box => box.checked)).toBe(true);
+    control(root, 'selected-only').click();
+    expect(choices(root).map(box => box.checked)).toEqual([true, true, true, true]);
+    control(root, 'selected-only').click();
     control(root, 'check-note').click();
     await vi.waitFor(() => expect(control(root, 'apply-note')).toBeTruthy());
+    expect(actions.previewBatch).toHaveBeenNthCalledWith(2, expect.anything(), 'movie', files, expect.any(String), expect.any(Function), expect.any(Object));
     expect(control(root, 'apply-note').disabled).toBe(true);
     expect(apply).not.toHaveBeenCalled();
     input(root, 'skip-conflicts').click();

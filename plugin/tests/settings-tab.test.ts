@@ -165,8 +165,7 @@ it('saves the toggle in place without replacing its focused node or scroll posit
  const quickNote=plugin.settings.layouts.movie[1];
  expect(toggle.textContent).toBe('Show Quick note');
  expect(toggle.getAttribute('aria-description')).toBe('Only changes the Reading view menu.');
- const badgeTexts = Array.from(containerEl.querySelectorAll('.folio-layout-row'), item => item.querySelector('.folio-layout-kind')?.textContent);
- expect(badgeTexts.length).toBeGreaterThan(1);
+ expect(containerEl.querySelectorAll('.folio-layout-row').length).toBeGreaterThan(1);
  expect(containerEl.querySelector('.folio-layout-kind')).toBeNull();
  scroller.scrollTop=280;toggle.focus();const before=quickNote.on;toggle.click();
  await vi.waitFor(()=>expect(plugin.saveSettings).toHaveBeenCalledOnce());

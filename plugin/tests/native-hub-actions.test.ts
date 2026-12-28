@@ -31,7 +31,7 @@ describe('plugin-owned hub actions', () => {
         expect(base.filters.and).toContain('if(note.jack_preview_of, false, true)');
         expect(plan.text).not.toContain('file.hasLink(');
         if (medium === 'tv') expect(base.views.map(view => view.name)).toEqual(['All shows', 'Watching', 'Finished']);
-        expect(base.views.map(view => view.name)).toContain(medium === 'tv' ? 'All shows' : medium === 'book' ? 'Read' : medium === 'movie' ? 'Watched' : 'Finished');
+        else expect(base.views.map(view => view.name)).toContain(medium === 'book' ? 'Read' : medium === 'movie' ? 'Watched' : 'Finished');
         expect(plan.text).not.toMatch(/templater|quickadd|dataviewjs/iu);
     });
 

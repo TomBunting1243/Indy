@@ -40,7 +40,6 @@ describe('art write and rollback', () => {
         const after = patchArt(before, {display_cover: `${ART_FOLDER}/Sample - poster 1.jpg`}, file);
         expect(after).toContain('Title: "Sample" # keep\r\nCover: old.jpg\r\nposter_url: "https://example.com/source.jpg"\r\ncustom: [one, two]\r\n');
         expect(after.endsWith('---\r\nTom’s prose.\r\n')).toBe(true);
-        expect(after).toContain('Cover: old.jpg');
         for (const patch of [{display_cover: 'Other/Artwork/a.jpg'}, {display_cover: 'remote.jpg'}, {display_cover: `${ART_FOLDER}/a.jpg`, Status: 'Completed'}, {display_cover: `${ART_FOLDER}/a.jpg`, Banner: undefined}, {display_cover: `${ART_FOLDER}/../a.jpg`}]) expect(() => patchArt(before, patch, file)).toThrow();
     });
     it('writes through ProductionEdits, then Undo restores exact bytes and trashes only the new file', async () => {

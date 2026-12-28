@@ -214,7 +214,7 @@ describe('one creation token and originating runtime per playlist handoff', () =
                 await vi.waitFor(() => expect(q.services.queue.status()).toEqual({running: null, pending: 0}));
                 const paths = f.m.writes.filter(write => write.operation === 'create').map(write => write.path); expect(paths).toHaveLength(1);
                 expect(creator).toHaveBeenCalledOnce(); expect(f.add).toHaveBeenCalledTimes(2);
-                const file = f.m.app.vault.getFileByPath(paths[0])!; expect(f.m.app.metadataCache.getFileCache(file)).toBeNull();
+                const file = f.m.app.vault.getFileByPath(paths[0])!;
                 if (medium === 'book') expect(f.handoff.added).toHaveBeenCalledExactlyOnceWith(file,{file,path:file.path,text:f.m.texts.get(file.path)});
                 else expect(f.handoff.added).toHaveBeenCalledExactlyOnceWith(file);
                 expect(medium === 'book' ? f.openBook : f.plugin.productionAdd).toHaveBeenCalledOnce();

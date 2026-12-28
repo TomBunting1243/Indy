@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {expect, it, vi} from 'vitest';
 import {MarkdownView, type App, type TFile, type TFolder} from 'obsidian';
 import {prepareSearchPlaylist, type SnapshotSource} from '../src/search-playlist-write';
@@ -93,13 +94,16 @@ it.each(['editor', 'disk', 'scope', 'identity', 'prior link', 'collision'] as co
 });
 
 it('refuses malformed and private titles, unsafe names and out-of-scope roles', async () => {
-    const {source, files, disk} = fixture();
+    const {source, files, disk, text} = fixture();
     const plan = await prepareSearchPlaylist(source);
     for (const name of ['New/Name', 'RESUME_SESSION', 'Part#1', '../x']) expect(() => plan.destination(name)).toThrow();
     disk.set(files[1], '---\nType: game\n---\n');
     await expect(prepareSearchPlaylist(source)).rejects.toThrow();
-    files[1].path = 'My Shelf/RESUME_SESSION.md';
+    disk.set(files[1], text);
+    Object.assign(files[1], {path: 'My Shelf/RESUME_SESSION.md', name: 'RESUME_SESSION.md', basename: 'RESUME_SESSION'});
+    const read = vi.spyOn(source.app.vault, 'readBinary');
     await expect(prepareSearchPlaylist(source)).rejects.toThrow();
+    expect(read).not.toHaveBeenCalledWith(files[1]);
 });
 
 it('compensates a failed second edit and leaves no playlist', async () => {

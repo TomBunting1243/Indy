@@ -24,7 +24,9 @@ describe('empty and legacy document positions', () => {
             expect(plain).not.toContain('folio-slot:');
             expect(plain).not.toContain('```library');
             for (const note of [fresh,arrangeExisting(kind,draft,raw)]) {
-                expect(note.indexOf('"block":"details"')).toBeLessThan(note.indexOf('folio-slot:'+id));
+                const details = note.indexOf('"block":"details"');
+                expect(details).toBeGreaterThanOrEqual(0);
+                expect(details).toBeLessThan(note.indexOf('folio-slot:'+id));
                 const first = imageSection(note,title,nl)('![[One.jpg]]');
                 const second = imageSection(first,title,nl)('![[Two.jpg]]');
                 const changed = setReview(second,'Still here.','Daylight.md');
