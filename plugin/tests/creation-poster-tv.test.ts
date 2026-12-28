@@ -191,7 +191,7 @@ it('never substitutes a detached file object with the same path during the serie
     expect(f.files.has(f.path)).toBe(true); expect(f.binary.size).toBe(1);
 });
 
-function sourceEditor(f:ReturnType<typeof fixture>, file:TFile, getValue:()=>string) {
+function sourceEditor(f:ReturnType<typeof fixture>, file:import('obsidian').TFile, getValue:()=>string) {
     const view=Object.assign(new MarkdownView(),{file,getMode:()=> 'source',editor:{getValue}});
     vi.spyOn(f.app.workspace,'getLeavesOfType').mockReturnValue([{view}] as unknown as ReturnType<typeof f.app.workspace.getLeavesOfType>);
 }
@@ -226,7 +226,9 @@ it('rechecks a peer editor after the final season read before trash without a po
 });
 
 it('rechecks an existing title editor inside process and retries exact Undo without a poster',async()=>{
-    const f=fixture(), file=f.addFile(f.path,f.content), after=f.content+'Updated.';
+    const f=fixture(), after=f.content+'Updated.';
+    f.addFile(f.path,f.content);
+    const file=f.app.vault.getFileByPath(f.path)!;
     await f.port.writer.edit(file,async()=>after);
     const process=f.raw.vault.process;
     let text='Late edit';
