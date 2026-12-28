@@ -80,7 +80,7 @@ export class ListProviders {
             }
             return candidates;
         }
-        return (await p.igdb.search(entry.title)).map(gameCandidate);
+        return (await p.igdb.search(entry.title, {projection: 'match'})).map(gameCandidate);
     }
     async details(candidate: ListCandidate, status: string, today: string, scopedGames = false): Promise<Omit<CreationRequest, 'medium'>> {
         const {providers: p, medium} = this;

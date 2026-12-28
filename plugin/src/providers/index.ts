@@ -184,7 +184,15 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
             active('igdb'); if (!['games','external_games'].includes(endpoint) || typeof body !== 'string' || !body.trim() || body.length > 20000 || [...body].some(char => char.charCodeAt(0) < 32 && !['\n','\r','\t'].includes(char))) throw new ProviderError('igdb','input');
             return igdbQuery(endpoint,'request:' + endpoint + ':' + body,body, result => result);
         },
-        async search(query: string, {limit = 20, offset = 0}: {limit?: number; offset?: number} = {}): Promise<IgdbGame[]> {query = input('igdb',query); positive('igdb',limit,50); positive('igdb',offset,10000,0); const quoted = query.replace(/\\/gu,'\\\\').replace(/"/gu,'\\"'); return igdbCall('search:' + JSON.stringify({query,limit,offset}),`search "${quoted}"; fields ${gameFields}; limit ${limit}; offset ${offset};`);},
+        async search(query: string, {limit = 20, offset = 0, projection}: {limit?: number; offset?: number; projection?: 'match'} = {}): Promise<IgdbGame[]> {
+            query = input('igdb', query);
+            positive('igdb', limit, 50);
+            positive('igdb', offset, 10000, 0);
+            const quoted = query.replace(/\\/gu,'\\\\').replace(/"/gu,'\\"');
+            const fields = projection === 'match' ? 'id,name,first_release_date,cover.image_id,platforms.name' : gameFields;
+            const identity = (projection === 'match' ? 'match:' : 'search:') + JSON.stringify({query, limit, offset});
+            return igdbCall(identity, `search "${quoted}"; fields ${fields}; limit ${limit}; offset ${offset};`);
+        },
         async similar(id: number): Promise<IgdbGame[]> {
             positive('igdb', id);
             return igdbQuery('games', 'similar:' + id, `fields similar_games.id,similar_games.name,similar_games.first_release_date,similar_games.cover.image_id; where id = ${id}; limit 1;`, result => {
