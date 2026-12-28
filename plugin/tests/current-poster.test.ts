@@ -24,12 +24,16 @@ it('rejects unapproved destinations before issuing a request', async () => {
 });
 it('enforces response status, redirect, length and JPEG bytes without a vault', async () => {
     const body = Uint8Array.of(255,216,255,192,0,8,8,255,255,255,255,1,255,217);
-    const redirected = new Response(body); Object.defineProperty(redirected, 'redirected', {value: true});
-    for (const response of [new Response(body, {status: 404}), new Response(body, {headers: {'content-length': '8388609'}}),
-        new Response(new Uint8Array(8388609)), new Response('<html>'), new Response(body), new Response(null),
+    const oversized = new Uint8Array(8388609);
+    oversized.set(jpegFrame.subarray(0, -2));
+    oversized.set(jpegFrame.subarray(-2), oversized.length - 2);
+    const redirected = new Response(jpegFrame); Object.defineProperty(redirected, 'redirected', {value: true});
+    for (const response of [new Response(jpegFrame, {status: 404}), new Response(jpegFrame, {headers: {'content-length': '8388609'}}),
+        new Response(oversized), new Response('<html>'), new Response(body), new Response(null),
         redirected]) {
         const get = getter(response);
-        await expect(downloadCurrentPoster('movie', movie, get)).rejects.toThrow();
+        // Keep an unexpected success from printing every byte of the oversized response.
+        await expect(downloadCurrentPoster('movie', movie, get).then(() => 'accepted')).rejects.toThrow();
         expect(get.mock.calls[0][1]).toMatchObject({redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer'});
     }
 });

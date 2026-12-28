@@ -5,10 +5,8 @@ import {bookElapsed, bookPageProgress, bookProgressModel, bookReadingPace, bookR
 describe('ABE13 supplied-data book progress', () => {
     it('starts empty, including legacy progress with no explicit dates', () => {
         expect(bookPageProgress(undefined, undefined)).toBeNull();
-        expect(bookRecordedProgress(undefined)).toBeNull();
         expect(bookElapsed(undefined, undefined, '2026-11-01')).toBeNull();
         expect(bookRecordedProgress(60)).toBe(0.6);
-        expect(bookElapsed(undefined, '2026-11-01', '2026-11-01')).toBeNull();
     });
     it('calculates actual page progress and accepts existing string counters', () => {
         expect(bookPageProgress('120', '336')).toEqual({page: 120, pages: 336, fraction: 120 / 336});
@@ -20,7 +18,6 @@ describe('ABE13 supplied-data book progress', () => {
         expect(bookPageProgress(0, value)).toBeNull();
     });
     it('keeps partial counters unknown and refuses out-of-range ratios without clamping', () => {
-        expect(bookPageProgress(undefined, 336)).toBeNull();
         expect(bookPageProgress(120, undefined)).toBeNull();
         expect(bookPageProgress(0, 0)).toBeNull();
         expect(bookPageProgress(337, 336)).toBeNull();

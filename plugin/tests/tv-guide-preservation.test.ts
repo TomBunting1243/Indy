@@ -727,13 +727,17 @@ describe('TV Update owns the reviewed selection and note handles', () => {
 });
 
 describe('Library TV guide refresh through the reviewed Save', () => {
-    it('leaves an Episode heading in Season Review untouched when the guide is absent', async () => {
+    it('preserves the Season Review Episode heading and saved display choices on Save and Undo when the guide is absent', async () => {
         const h = fixture(review);
         const plan = await h.save(h.show);
         expect(h.read(h.season).body).toBe(review);
         expect(plan.changes.some(change => change.label === 'Episode 1 guide')).toBe(false);
         expect(h.read(h.show).body).toBe(prose);
         expect(h.read(h.season).fm).toMatchObject({Status: 'Completed', Rating: 'A', Favorite: true});
+        expect(h.read(h.show).fm).toMatchObject({display_cover: 'Local.jpg', display_banner: 'MyBanner.jpg', Photo: 'local.jpg'});
+        expect(h.read(h.show).fm).not.toHaveProperty('Cover');
+        expect(h.read(h.show).fm).not.toHaveProperty('Banner');
+        for (const doc of plan.documents) expect(guideOnly(doc.before!, doc.content)).toEqual([]);
         await h.undo();
     });
 
@@ -745,16 +749,6 @@ describe('Library TV guide refresh through the reviewed Save', () => {
         expect(saved).toContain(prose);
         expect(saved).toContain('#### Review\nMine.\n');
         expect(h.texts.get(h.show.path)).toBe(h.original.get(h.show.path));
-        await h.undo();
-    });
-
-    it('does not populate a competing Cover or Banner over the saved display choices', async () => {
-        const h = fixture(review);
-        const plan = await h.save(h.show);
-        expect(h.read(h.show).fm).toMatchObject({display_cover: 'Local.jpg', display_banner: 'MyBanner.jpg', Photo: 'local.jpg'});
-        expect(h.read(h.show).fm).not.toHaveProperty('Cover');
-        expect(h.read(h.show).fm).not.toHaveProperty('Banner');
-        for (const doc of plan.documents) expect(guideOnly(doc.before!, doc.content)).toEqual([]);
         await h.undo();
     });
 

@@ -35,7 +35,7 @@ describe('header Grade eligibility',()=>{
   const pages={kindOf:()=> 'book',fmOf:()=>fm,sourceOf:()=>file,year:()=>'',names:()=>[],coverCandidates:()=>[],formatDate:()=>''};
   let fail:(error:Error)=>void=()=>undefined;
   const setStatus=vi.fn(()=>new Promise((resolve,reject)=>{fail=outcome==='failure'?reject:()=>resolve(false);}));
-  const deps={app:mock.app,...(status==='Reading'?{bindAppearance:()=>()=>{}}:{}),pages:async()=>pages,images:{display:()=>null},actions:{supports:()=>true,plexOnline:()=>null,setStatus}} as unknown as HeaderDeps;
+  const deps={app:mock.app,pages:async()=>pages,images:{display:()=>null},actions:{supports:()=>true,plexOnline:()=>null,setStatus}} as unknown as HeaderDeps;
   const root=document.body.createDiv(),scope=new Component();scope.load();
   const paint=async()=>{root.empty();await mountPageHeader(root,file as never,scope,deps);};await paint();
   const grade=()=>root.querySelector<HTMLButtonElement>('.is-grade')!;

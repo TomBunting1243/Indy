@@ -103,12 +103,11 @@ describe('paired automatic catalog posters',()=>{
     await expect(f.writer.undo(receipt.id)).rejects.toThrow();
     expect(f.trash).not.toHaveBeenCalled();expect(f.binaries.size).toBe(2);expect(f.texts.has(a.path)&&f.texts.has(b.path)).toBe(true);
  });
- it('removes acknowledged grouped creations without reading unrelated peers',async()=>{
+ it('removes both acknowledged grouped Book notes on Undo',async()=>{
     const f=fixture('book'),a=await f.add(),b=await f.add(2);
     const receipt=await f.writer.commit([a,b],'Added',{silent:true,captureCreatedFiles:true});
-    const read=vi.spyOn(f.app.vault,'readBinary');
     await f.writer.undo(receipt.id);
-    expect(f.texts.has(a.path)||f.texts.has(b.path)).toBe(false);expect(read.mock.calls.every(([file])=>!file.path.startsWith('Private'))).toBe(true);
+    expect(f.texts.has(a.path)||f.texts.has(b.path)).toBe(false);
  });
  it('retains title and poster if create wrote bytes but rejected its acknowledgement',async()=>{
     const f=fixture('game'),doc=await f.add();
@@ -121,7 +120,9 @@ describe('paired automatic catalog posters',()=>{
     const f=fixture('movie'),doc=await f.add();const r=await f.writer.commit([doc]);
     const peer=f.addFile('Elsewhere/Peer.'+(kind==='canvas'?'canvas':'md'),'fixture');
     if(kind==='resolved')f.app.metadataCache.resolvedLinks[peer.path]={[String(splitMediaFrontmatter(f.texts.get(doc.path)!).fm.display_cover)]:1};
+    const read=vi.spyOn(f.app.vault,'readBinary');
     await f.writer.undo(r.id);expect(f.texts.has(doc.path)).toBe(false);expect(f.binaries.size).toBe(1);
+    expect(read.mock.calls.map(([file])=>file.path)).not.toContain(peer.path);
  });
  it('keeps a possibly shared staged poster and reports the original rollback reason',async()=>{
     const f=fixture('movie'),doc=await f.add();

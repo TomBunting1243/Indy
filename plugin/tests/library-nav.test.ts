@@ -92,7 +92,9 @@ describe('Library jump', () => {
         for (const item of model.filter(item => item.medium)) expect(item).toMatchObject({path: MEDIA[item.medium!].hubNote, icon: MEDIA[item.medium!].icon, label: MEDIA[item.medium!].label});
     });
     it('never asks for rows or displays zero while the index is loading', () => {
-        expect(libraryMenuModel(file.path, {...counts, isReady: false}).every(item => item.count === undefined)).toBe(true);
+        const model = libraryMenuModel(file.path, {...counts, isReady: false});
+        expect(model.map(item => item.label)).toEqual(['Library', 'Movies', 'TV', 'Books', 'Games']);
+        expect(model.every(item => item.count === undefined)).toBe(true);
         expect(counts.rows).not.toHaveBeenCalled();
     });
     it('keeps a ready, empty media count as zero', () => {
@@ -112,7 +114,8 @@ describe('Library jump', () => {
             expect(command.checkCallback).toBeUndefined();
             app.vault.getFileByPath.mockReturnValue(new TFile(MEDIA_LIBRARIES.find(item => item.id === command.id)!.path));
             command.callback();
-            await vi.waitFor(() => expect(app.vault.getFileByPath).toHaveBeenLastCalledWith(MEDIA_LIBRARIES.find(item => item.id === command.id)!.path));
+            await openLibrary(typed, file.path, undefined, () => false);
+            expect(app.vault.getFileByPath).toHaveBeenLastCalledWith(MEDIA_LIBRARIES.find(item => item.id === command.id)!.path);
         }
         events.get('layout-change')!();
         expect(view.addAction).toHaveBeenCalledTimes(1);

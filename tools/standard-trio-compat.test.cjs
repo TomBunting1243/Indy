@@ -100,8 +100,7 @@ test('the 2 MiB main.js gate applies to the actual bundled asset',t=>{
 });
 
 test('swapped or incomplete split proof cannot describe the ordered packed graph', t => {
-  const {root}=fixture();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  const {proof:base}=writePackedFixture(root,VERSION);
+  const {root,proof:base}=fixture();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const rows=base.splitFiles;
   for (const [label,splitFiles] of [
     ['swapped IDs', [{...rows[0],runtimeId:'./1'},{...rows[1],runtimeId:'./0'}]],

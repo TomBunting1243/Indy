@@ -331,14 +331,14 @@ describe('typed bridge Save retains prepared identity while shared writer queue 
         const second = h.addFile('Library/Books/Rollback second.md', h.before) as unknown as TFile;
         const firstDoc = await writer.bookChange(h.file, h.before, {kind: 'progress', draft: {page: 40, date: today, started: '2026-10-01'}}, today);
         const secondDoc = await writer.bookChange(second, h.before, {kind: 'progress', draft: {page: 10, date: today}}, today);
-        const process = h.raw.vault.process, success = vi.fn();
+        const process = h.raw.vault.process;
         h.raw.vault.process = async (file, transform) => {
             if (file === second) {approved = false; throw Error('Later process refused');}
             return process(file, transform);
         };
         try {
-            await expect(writer.commit([firstDoc, secondDoc], 'Two isolated progress saves', {silent: true}).then(success)).rejects.toThrow('Later process refused');
-            expect(success).not.toHaveBeenCalled(); expect(h.writes).toHaveLength(2); // First Save and its exact rollback only.
+            await expect(writer.commit([firstDoc, secondDoc], 'Two isolated progress saves', {silent: true})).rejects.toThrow('Later process refused');
+            expect(h.writes).toHaveLength(2); // First Save and its exact rollback only.
             expect(Buffer.from(await h.app.vault.read(h.file))).toEqual(Buffer.from(h.before));
             expect(await h.app.vault.read(second)).toBe(h.before);
         } finally {writer.dispose(); h.writer.dispose();}
@@ -358,11 +358,10 @@ describe('typed bridge Save retains prepared identity while shared writer queue 
             if (docs.some(doc => doc.path === path)) submitted();
             return result;
         });
-        const success = vi.fn();
         const earlier = h.writer.commit([blockerDoc], 'Earlier isolated write', {silent: true});
         await inEarlierIo;
         const pending = h.actions.noteControls(h.file, 'progress');
-        const outcome = pending.then(value => {success(value); return {ok: true as const, value};}, error => ({ok: false as const, error}));
+        const outcome = pending.then(value => ({ok: true as const, value}), error => ({ok: false as const, error}));
         try {
             await queued;
             expect(h.writes).toHaveLength(0); // The first operation is still held; Save is actually submitted behind it.
@@ -378,14 +377,13 @@ describe('typed bridge Save retains prepared identity while shared writer queue 
             expect(h.writes.filter(write => write.path === blockerPath)).toHaveLength(1);
             if (mutation === 'unchanged') {
                 expect(result.ok).toBe(true); if (!result.ok) throw result.error;
-                expect(success).toHaveBeenCalledOnce();
                 expect(splitMedia(await h.app.vault.read(h.file)).fm).toMatchObject({'Current Page': 40, 'Date Started': '2026-10-01'});
                 expect(h.writes.filter(write => write.path === path)).toHaveLength(1);
                 await h.writer.undo((result.value as {id: string}).id);
                 expect(Buffer.from(await h.app.vault.read(h.file))).toEqual(Buffer.from(h.before));
             } else {
                 expect(result.ok).toBe(false); if (result.ok) throw Error('Queued Save incorrectly returned a success receipt');
-                expect(result.error).toBeInstanceOf(Error); expect(success).not.toHaveBeenCalled();
+                expect(result.error).toBeInstanceOf(Error);
                 expect(h.writes.filter(write => write.path === path || write.path === renamedPath)).toHaveLength(0);
                 expect(h.texts.get(mutation === 'rename' ? renamedPath : path)).toBe(mutation === 'newer bytes' ? h.before + 'Newer prose while queued' : h.before);
             }

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {prepareGameMove} from '../src/game-library-edits';
 import {splitMediaFrontmatter} from '../src/media-frontmatter';

@@ -88,24 +88,9 @@ function fixture(googleEnabled = false) {
         }
         close() { this.onClose(); this.modalEl.remove(); closeSheet = undefined; }
     }
-    const progress: string[] = [];
-    const seen = new WeakSet<Element>();
-    const watch = new MutationObserver(changes => {
-        for (const change of changes) for (const node of change.addedNodes) {
-            if (!(node instanceof HTMLElement)) continue;
-            const label = node.querySelector('.jp-message .jp-progress > span');
-            if (!label || seen.has(label)) continue;
-            seen.add(label);
-            const status = label.textContent;
-            if (status?.startsWith('Adding ') && status.endsWith('…')) progress.push(status);
-        }
-    });
-    watch.observe(document.body, {childList: true, subtree: true});
-    cleanups.push(() => watch.disconnect());
     class Notice {
         readonly el = document.body.createDiv();
         constructor(content: string | DocumentFragment) {
-            if (typeof content === 'string') progress.push('Native notice: ' + content);
             this.el.append(content);
         }
         hide() { this.el.remove(); }
@@ -171,7 +156,7 @@ function fixture(googleEnabled = false) {
         for (const spy of [bookProvider, providers, google, openLibrary, documentLookup, workDetails, isbnLookup, details, requestUrl, fetch, getSecret]) expect(spy).not.toHaveBeenCalled();
     };
     return {...m, trash, google, configured, googleVolume, openLibrary, workDetails, isbnLookup, details, requestUrl, open, openPlaylist, type, actions, button, state,
-        title, enterTitle, save, choose, expectOffline, progress, documentLookup, openShared,
+        title, enterTitle, save, choose, expectOffline, documentLookup, openShared,
         disposeAdd: () => compat.disposeAddMedia(),
         setSelection: (value: MediaFolderRevision) => { current = value; },
     };
@@ -230,6 +215,7 @@ it('can add an unrelated Book to Queue after setting a marked legacy title to In
     await pasteBook(f,'https://openlibrary.org/books/OL456M');
     await vi.waitFor(() => expect(pasteRows().find(row => row.getAttribute('aria-selected') === 'true')?.textContent).toContain('New novel'));
     pastePrimary().click();
+    await vi.dynamicImportSettled();
     const created = books + '/New novel.md';
     await vi.waitFor(() => expect(f.texts.has(created)).toBe(true));
     expect(splitMediaFrontmatter(f.texts.get(created)!).fm).toMatchObject({Status:'Queue','Queue Position':8});

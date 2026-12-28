@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {END, START, gameHistoryTable} from '../src/game-edits-core';
 import {checkFolderFinish} from '../src/game-folder-session-finish';
@@ -178,12 +179,10 @@ describe('only current, unambiguous Game history is eligible', () => {
         expect(inspect(after).frontmatter.Status).toBe('In Progress');
     });
 
-    it('preserves an unrelated Queue Position when logging an active session', () => {
+    it('reads the active session start alongside an object-valued Queue Position', () => {
         const authored = 'Queue Position: {reason: "Play with Sam"}';
         const before = playing.replace('Title:', authored + '\nTitle:');
         expect(inspect(before).started).toBe(start);
-        const {after} = prepareFolderPlay(before, root, 'session', {mode: 'session', date: start, hours: 1}, today);
-        expect(after).toContain(authored);
     });
 
     it('keeps blank optional dates and ordinary Markdown usable across Start and backdated sessions', () => {

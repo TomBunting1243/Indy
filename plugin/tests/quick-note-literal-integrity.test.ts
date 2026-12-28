@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {splitMediaFrontmatter} from '../src/media-frontmatter';
 import {readQuickNote, writeQuickNote} from '../src/quick-note-text';
