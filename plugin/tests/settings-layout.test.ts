@@ -48,7 +48,8 @@ function render(notifyOnSet = false) {
         const sliderEl = this.controlEl.createEl('input', {attr: {type: 'range'}});
         return original.call(this, control => {
             const set = control.setValue.bind(control);
-            Object.assign(control, {sliderEl, setInstant: vi.fn(), setValue(value: number) {
+            let instant = true;
+            Object.assign(control, {sliderEl, setInstant(value: boolean) { instant = value; return control; }, setValue(value: number) {
                 const changed = sliderEl.valueAsNumber !== value;
                 sliderEl.valueAsNumber = value;
                 set(value);
@@ -56,13 +57,20 @@ function render(notifyOnSet = false) {
                 if (notifyOnSet && changed) void control.change?.(value as never);
                 return control;
             }});
-            sliderEl.onchange = () => { void control.change?.(sliderEl.valueAsNumber as never); };
+            const notify = () => {
+                const value = sliderEl.valueAsNumber;
+                if (instant && value === control.value) return;
+                set(value);
+                void control.change?.(value as never);
+            };
+            sliderEl.oninput = () => { if (instant) notify(); };
+            sliderEl.onchange = () => { if (!instant) notify(); };
             build(control);
         });
     });
     const plugin = {
         settings: structuredClone(DEFAULT_SETTINGS), manifest: {version: '1.0', id: 'fixture'},
-        saveSettings: vi.fn(async () => {}), openCheckup: vi.fn(),
+        saveSettings: vi.fn(async () => {}), onExternalSettingsChange: vi.fn(async () => {}), openCheckup: vi.fn(),
         folioAppearance: {current: () => 'apple', choose: vi.fn(), subscribe: () => () => {}, bind: vi.fn(() => () => {})},
         motionPreference: {enabled: false, bindSettings: () => () => {}},
     };
@@ -173,6 +181,88 @@ it.each(['pointercancel', 'touchcancel', 'sync pointercancel', 'sync touchcancel
             slider.dispatchEvent(new Event('change'));await settle();
             expect(plugin.saveSettings).toHaveBeenCalledOnce();
             expect(plugin.settings.cacheMinutes.metadata).toBe(next * 60);
+            panel.hide();
+        } finally { Platform.isMobile = wasMobile; }
+    });
+
+it.each(['release', 'cancel', 'failed release', 'failed cancel', 'failed after cancel', 'failed unchanged', 'failed reload'])(
+    'reconciles a prior mobile cache save during the next drag (%s)', async mode => {
+        const wasMobile = Platform.isMobile;
+        Platform.isMobile = true;
+        try {
+            const {field, plugin, containerEl, panel} = render(true);
+            const slider = field('Metadata cache') as HTMLInputElement;
+            const pointer = (type: string) => slider.dispatchEvent(Object.assign(new Event(type),
+                {pointerId: 3, pointerType: 'touch', isPrimary: true}));
+            const drag = (hours: number) => {
+                pointer('pointerdown');
+                slider.valueAsNumber = hours;
+                slider.dispatchEvent(new Event('input'));
+            };
+            const release = () => {
+                pointer('pointerup');
+                slider.dispatchEvent(new Event('change'));
+            };
+            const check = (hours: number) => {
+                expect(slider.valueAsNumber).toBe(hours);
+                expect(slider.getAttribute('aria-valuetext')).toBe(hours + ' hours');
+                expect(containerEl.querySelector('.library-cache-hours')?.textContent).toBe(hours + ' hours');
+            };
+            const gate = deferred<void>(), failed = mode.startsWith('failed');
+            plugin.saveSettings.mockImplementationOnce(async () => {
+                await gate.promise;
+                if (failed) throw Error('save failed');
+            });
+            if (mode === 'failed reload') plugin.onExternalSettingsChange.mockImplementationOnce(async () => {
+                plugin.settings = structuredClone(plugin.settings);
+                plugin.settings.cacheMinutes.metadata = 12 * 60;
+                panel.refresh();
+            });
+            drag(36);
+            expect(plugin.saveSettings).not.toHaveBeenCalled();
+            release();
+            drag(56);
+            check(56);
+            expect(plugin.saveSettings).toHaveBeenCalledOnce();
+            if (mode === 'failed after cancel') pointer('pointercancel');
+            gate.resolve();
+            await settle();
+            expect(plugin.onExternalSettingsChange).toHaveBeenCalledTimes(failed ? 1 : 0);
+            if (mode === 'failed reload') {
+                release();
+                await settle();
+                expect(plugin.saveSettings).toHaveBeenCalledOnce();
+                expect((field('Metadata cache') as HTMLInputElement).valueAsNumber).toBe(12);
+                expect(plugin.settings.cacheMinutes.metadata).toBe(12 * 60);
+                return;
+            }
+            const confirmed = failed ? 24 : 36;
+            expect(plugin.settings.cacheMinutes.metadata).toBe(confirmed * 60);
+            if (mode !== 'failed after cancel') check(56);
+            if (mode === 'failed unchanged') {
+                // Returning to the drag's initial value produces no native change.
+                slider.valueAsNumber = 36;
+                slider.dispatchEvent(new Event('input'));
+                pointer('pointerup');
+                await settle();
+                check(confirmed);
+                expect(plugin.saveSettings).toHaveBeenCalledOnce();
+            } else if (mode.endsWith('cancel')) {
+                if (mode !== 'failed after cancel') pointer('pointercancel');
+                check(confirmed);
+                slider.valueAsNumber = 56;
+                slider.dispatchEvent(new Event('change'));
+                await settle();
+                check(confirmed);
+                expect(plugin.saveSettings).toHaveBeenCalledOnce();
+                expect(plugin.settings.cacheMinutes.metadata).toBe(confirmed * 60);
+            } else {
+                release();
+                await settle();
+                check(56);
+                expect(plugin.saveSettings).toHaveBeenCalledTimes(2);
+                expect(plugin.settings.cacheMinutes.metadata).toBe(56 * 60);
+            }
             panel.hide();
         } finally { Platform.isMobile = wasMobile; }
     });

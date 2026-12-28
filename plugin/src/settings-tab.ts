@@ -23,7 +23,10 @@ const sectionCommandsLabel = "Collection section commands";
 // change just after touchend. Keep the preview local to this slider gesture.
 function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) => void, signal: AbortSignal) {
     const options = {signal, passive: true};
-    let gesture: {pointer: number; touch?: number; start: number; abandoned?: number} | undefined;
+    let gesture: {pointer: number; touch?: number; start: number; confirmed?: number; abandoned?: number} | undefined;
+    // An input event previews a value. Only change submits it, sometimes
+    // after pointerup has already cleared the touch bookkeeping.
+    let previewing = false;
     let timer: number | undefined;
     let restoring = false;
     const restore = (hours: number) => {
@@ -41,14 +44,24 @@ function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) =
         window.clearTimeout(timer);
         timer = window.setTimeout(clear, 120);
     };
+    const release = () => {
+        // A drag back to its starting point can end without a change event.
+        if (previewing && gesture && input.valueAsNumber === gesture.start) {
+            previewing = false;
+            if (gesture.confirmed !== undefined && gesture.confirmed !== gesture.start) restore(gesture.confirmed);
+        }
+        clear();
+    };
     const cancel = () => {
         if (!gesture || gesture.abandoned !== undefined) return;
         const current = gesture;
         current.abandoned = input.valueAsNumber;
-        restore(current.start);
+        previewing = false;
+        restore(current.confirmed ?? current.start);
         if (gesture === current && current.touch === undefined) expire();
     };
     signal.addEventListener("abort", clear, {once: true});
+    input.addEventListener("input", () => { if (!restoring) previewing = true; }, options);
     input.addEventListener("keydown", clear, options);
     input.addEventListener("pointerdown", event => {
         if (!event.isPrimary) return;
@@ -56,7 +69,7 @@ function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) =
         if (event.pointerType === "touch") gesture = {pointer: event.pointerId, start: input.valueAsNumber};
     }, options);
     input.addEventListener("pointerup", event => {
-        if (gesture?.pointer === event.pointerId) clear();
+        if (gesture?.pointer === event.pointerId) release();
     }, options);
     input.addEventListener("pointercancel", event => {
         if (gesture?.pointer === event.pointerId) cancel();
@@ -70,18 +83,28 @@ function guardCacheScroll(input: HTMLInputElement, setPreview: (hours: number) =
         if (event.type === "touchcancel") cancel();
         if (gesture !== current) return;
         if (gesture.abandoned !== undefined) expire();
-        else clear();
+        else release();
     };
     input.addEventListener("touchcancel", finish, options);
     input.addEventListener("touchend", finish, options);
-    return (value: number) => {
+    const discard = (value: number) => {
         if (restoring) return true;
+        previewing = false;
         if (gesture?.abandoned === undefined) return false;
-        const {start, abandoned} = gesture;
+        const {start, abandoned, confirmed = start} = gesture;
         clear();
-        if (value !== start && value !== abandoned) return false;
-        if (input.valueAsNumber !== start) restore(start);
+        if (value !== start && value !== abandoned && value !== confirmed) return false;
+        if (input.valueAsNumber !== confirmed) restore(confirmed);
         return true;
+    };
+    return {
+        discard,
+        deferRestore(model: LibrarySettings) {
+            // A prior save may settle during this drag or while its cancelled
+            // change is still pending. Rebase cancellation without moving the thumb.
+            if (gesture) gesture.confirmed = model.cacheMinutes.metadata / 60;
+            return previewing;
+        },
     };
 }
 
@@ -304,11 +327,13 @@ export class SettingsPanel {
     }
 
     private pageControl<T>(setting: Setting, key: string, control: ValueComponent<T> & {onChange(fn: (value: T) => Promise<void>): unknown},
-        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void, discard?: (value: T) => boolean) {
+        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void,
+        gesture?: {discard(value: T): boolean; deferRestore(model: LibrarySettings): boolean}) {
         const settings = this.plugin.settings, generation = this.displayGeneration;
         control.setValue(read(settings));
         let restoring = false;
         const restore = () => {
+            if (gesture?.deferRestore(settings)) return;
             restoring = true;
             try { control.setValue(read(settings)); }
             finally { restoring = false; }
@@ -316,7 +341,7 @@ export class SettingsPanel {
         control.onChange(async value => {
             if (restoring || this.plugin.disposed || settings !== this.plugin.settings || generation !== this.displayGeneration
                 || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
-            if (discard?.(value)) return;
+            if (gesture?.discard(value)) return;
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
             const request = new SettingsEdit(model => edit(model, value));
@@ -415,11 +440,11 @@ export class SettingsPanel {
                                 if (output) output.textContent = hours(value);
                             };
                             input?.addEventListener("input", () => display(input.valueAsNumber));
-                            let discard: ((value: number) => boolean) | undefined;
+                            let gesture: ReturnType<typeof guardCacheScroll> | undefined;
                             if (input && Platform.isMobile) {
                                 slider.setInstant(false);
                                 this.cacheTouch = new AbortController();
-                                discard = guardCacheScroll(input, value => {
+                                gesture = guardCacheScroll(input, value => {
                                     slider.setValue(value);
                                     display(value);
                                 }, this.cacheTouch.signal);
@@ -428,7 +453,7 @@ export class SettingsPanel {
                                 const value = model.cacheMinutes.metadata / 60;
                                 display(value);
                                 return value;
-                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, discard);
+                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, gesture);
                         });
                 });
             },
