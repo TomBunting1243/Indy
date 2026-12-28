@@ -585,6 +585,9 @@ body.is-mobile .prompt.library-prompt-short:is(.library-reference-picker, .libra
       transform: none !important;
     }
   }
+  html[data-library-reduced-motion] .modal.library-setup-metadata > :is(.modal-content,.metadata-actions) :is(a,button) {
+    transition: none !important;
+  }
   html[data-library-reduced-motion] :is([data-library-source], .modal-container:has(> .library-mobile-sheet) > .modal-bg) {
     transition: none !important;
     animation: none !important;
