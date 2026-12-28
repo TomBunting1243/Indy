@@ -191,12 +191,62 @@ it('never substitutes a detached file object with the same path during the serie
     expect(f.files.has(f.path)).toBe(true); expect(f.binary.size).toBe(1);
 });
 
-it('keeps both the title and image when a source-mode TV editor is dirty',async()=>{
-    const f=fixture(), file=await f.add();
-    const view=Object.assign(new MarkdownView(),{file,getMode:()=> 'source',editor:{getValue:()=> 'Unsaved personal text'}});
+function sourceEditor(f:ReturnType<typeof fixture>, file:TFile, getValue:()=>string) {
+    const view=Object.assign(new MarkdownView(),{file,getMode:()=> 'source',editor:{getValue}});
     vi.spyOn(f.app.workspace,'getLeavesOfType').mockReturnValue([{view}] as unknown as ReturnType<typeof f.app.workspace.getLeavesOfType>);
+}
+
+it.each([false,true])('refuses Undo before removing any season when the title editor is dirty (poster=%s)',async poster=>{
+    const f=fixture();f.settings.downloadNewPosters=poster;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');await f.port.writer.verifyCommit();
+    let text='Unsaved personal text';
+    sourceEditor(f,file,()=>text);
     await expect(f.port.writer.undo()).rejects.toThrow(f.path);
-    expect(f.files.has(f.path)).toBe(true);expect(f.binary.size).toBe(1);
+    expect(f.app.fileManager.trashFile).not.toHaveBeenCalled();
+    expect(f.files.has(f.path)).toBe(true);expect(f.binary.size).toBe(Number(poster));
+    text=f.texts.get(f.path)!.replace(/\r\n/gu,'\n');
+    await f.port.writer.undo();
+    expect(f.files.has(f.path)).toBe(false);expect(f.files.has(season)).toBe(false);expect(f.binary.size).toBe(0);
+});
+
+it('rechecks a peer editor after the final season read before trash without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');
+    let reads=0;
+    const read=f.raw.vault.adapter.read;
+    vi.spyOn(f.raw.vault.adapter,'read').mockImplementation(async path=>{
+        const text=await read(path);
+        if(path===season && ++reads===2)sourceEditor(f,file,()=> 'Late edit');
+        return text;
+    });
+    await expect(f.port.writer.undo()).rejects.toMatchObject({hasPartialWrites:true});
+    expect(f.app.fileManager.trashFile).not.toHaveBeenCalled();
+});
+
+it('rechecks an existing title editor inside process and retries exact Undo without a poster',async()=>{
+    const f=fixture(), file=f.addFile(f.path,f.content), after=f.content+'Updated.';
+    await f.port.writer.edit(file,async()=>after);
+    const process=f.raw.vault.process;
+    let text='Late edit';
+    vi.spyOn(f.raw.vault,'process').mockImplementationOnce(async(target,fn)=>{
+        sourceEditor(f,file,()=>text);
+        return process(target,fn);
+    });
+    await expect(f.port.writer.undo()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.texts.get(f.path)).toBe(after);
+    text=after;
+    await f.port.writer.undo();expect(f.texts.get(f.path)).toBe(f.content);
+});
+
+it('rolls back independent acknowledged notes and retains the dirty note without a poster',async()=>{
+    const f=fixture();f.settings.downloadNewPosters=false;
+    const file=await f.add(), season=f.directory+'/Season 1.md';
+    await f.port.writer.create(season,'Season.');
+    sourceEditor(f,file,()=> 'Unsaved personal text');
+    await expect(f.port.writer.rollback()).rejects.toMatchObject({hasPartialWrites:true,uncertainPaths:[f.path]});
+    expect(f.files.has(season)).toBe(false);expect(f.files.get(f.path)).toBe(file);
 });
 
 it.each(['Google Books ID','URL','release_date_source','Provider'] as const)('excludes Google-owned Books before even requesting an Open Library cover (%s)',async key=>{

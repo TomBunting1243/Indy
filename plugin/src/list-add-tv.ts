@@ -301,7 +301,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
 
     async function reverse(change: NoteChange, recheck?: () => void): Promise<void> {
         const {path, file, before, after} = change;
-        if (await read(file, path) !== after || !sameFile(file, path) || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+        if (await read(file, path) !== after || !sameFile(file, path) || !editorsAgree(app,file,after)) throw retained(path);
         if (before === undefined) {
             // Only trash a file returned by this invocation's create, still at its original path and bytes.
             checkOriginal();
@@ -319,7 +319,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                 await vault.process(file, current => {
                     checkOriginal();
                     recheck?.();
-                    if (!sameFile(file, path) || current !== after || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+                    if (!sameFile(file, path) || current !== after || !editorsAgree(app,file,after)) throw retained(path);
                     offered = true;
                     return before;
                 });
@@ -340,7 +340,10 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         // members can break its references. Keep all evidence until the user can inspect it.
         if (uncertain.size && (posters.size || creationPostersEnabled(app))) throw incomplete(retainedPaths());
         const notes = [...changes.values()].filter(canReverse).reverse();
-        const stamps = posters.size ? notes.map(change => ({change, stat: {...change.file.stat}})) : [];
+        // Undo guards the entire group, even for URL-only titles. Without shared artwork,
+        // automatic rollback can still restore each independently verified note.
+        const guardPeers = !rollback || posters.size > 0;
+        const stamps = guardPeers ? notes.map(change => ({change, stat: {...change.file.stat}})) : [];
         const recheckNotes = () => {
             for (const {change, stat} of stamps) {
                 const {file, path, after} = change;
@@ -349,8 +352,8 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                     || file.stat.size !== stat.size || !editorsAgree(app,file,after)) throw retained(path);
             }
         };
-        if ((!rollback || posters.size) && notes.length) {
-            for (const {file, path, after} of notes) if (await read(file, path) !== after || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+        if (guardPeers && notes.length) {
+            for (const {file, path, after} of notes) if (await read(file, path) !== after || !editorsAgree(app,file,after)) throw retained(path);
             const verifiedImages: Array<() => void> = [];
             for (const [path, poster] of posters) {
                 try {verifiedImages.push(await poster.verify(changes.get(path)?.file,true));}
