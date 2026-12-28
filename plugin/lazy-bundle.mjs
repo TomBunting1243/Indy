@@ -202,6 +202,37 @@ function shareEagerExportLoops(code) {
     return parts.join('');
 }
 
+// Esbuild normally emits this exact prefix with different local names.
+// Store A–M once per module inside the checksummed payload. This is a text
+// codec only. Any other variation keeps the original code.
+const lazyPrologue = 'var A=Object.defineProperty;var B=Object.getOwnPropertyDescriptor;var C=Object.getOwnPropertyNames;'
+    + 'var D=Object.prototype.hasOwnProperty;var E=(F,G)=>{for(var H in G)A(F,H,{get:G[H],enumerable:!0})},'
+    + 'I=(F,G,H,J)=>{if(G&&typeof G=="object"||typeof G=="function")for(let K of C(G))!D.call(F,K)&&K!==H&&'
+    + 'A(F,K,{get:()=>G[K],enumerable:!(J=B(G,K))||J.enumerable});return F};var L=F=>I(A({},"__esModule",{value:!0}),F);'
+    + 'var M={};E(M,{';
+const prologueWords = lazyPrologue.match(/[\w$]+/gu);
+const nameOffsets = [...'ABCDEFGHIJKLM'].map(key => prologueWords.indexOf(key));
+
+function renderPrologue(names) {
+    return lazyPrologue.replace(/\b[A-M]\b/gu, key => names[key.charCodeAt(0) - 65]);
+}
+
+export function restoreLazySource(text) {
+    if (!text.startsWith('\0')) return text;
+    const end = text.indexOf('\0', 1);
+    return renderPrologue(text.slice(1, end).split(',')) + text.slice(end + 1);
+}
+
+export function compactLazySource(code) {
+    // Read only a bounded prefix. The emitted names can span several characters.
+    const words = code.slice(0, 1024).match(/[\w$]+/gu) ?? [];
+    const names = nameOffsets.map(offset => words[offset]);
+    const prefix = renderPrologue(names);
+    const text = code.startsWith(prefix) ? '\0' + names.join(',') + '\0' + code.slice(prefix.length) : code;
+    if (restoreLazySource(text) !== code) throw Error('Library: lazy source mismatch');
+    return text;
+}
+
 // These are the only modules resolved by the host, including inside lazy factories.
 const hostModules = ['obsidian', '@codemirror/view', '@codemirror/state', '@codemirror/language'];
 
@@ -292,7 +323,7 @@ export async function packLazyBundle(result, {entry = 'dist/main.js', minify = t
         const rewritten = linkSplit(source, name, output.imports, ids);
         const {code} = await transform(rewritten, {format: 'cjs', platform: 'browser', target: 'es2022', minify, charset: 'utf8'});
         graph[id(name)] = dependencies(name).map(id);
-        const packed = eager.has(name) ? null : encodeLazyPayload(compressPayload(code));
+        const packed = eager.has(name) ? null : encodeLazyPayload(compressPayload(compactLazySource(code)));
         if (packed === null) factories.push(`${JSON.stringify(id(name))}:function(module,exports,require,__folioImport){${code}\n}`);
         else payloads[id(name)] = packed;
         const hostImports = [...new Set(output.imports.filter(row => row.external).map(row => row.path))].sort();
@@ -308,6 +339,9 @@ let payloadDigits,payloadCrcTable;
 ${payloadChecksum}
 ${decodeWord}
 ${decodeLazyPayload}
+const lazyPrologue=${JSON.stringify(lazyPrologue)};
+${renderPrologue}
+${restoreLazySource}
 function __folioRequire(name){
     if(!Object.hasOwn(__folioGraph,name)){
         if(!${JSON.stringify(hostModules)}.includes(name))throw Error('Library: unknown host module');
@@ -328,7 +362,7 @@ async function __folioCompile(name){
             throw Error('Library: lazy module decompression unavailable');
         const bytes=decodeLazyPayload(__folioPacked[name]);
         const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
-        const code=await new Response(stream).text();
+        const code=restoreLazySource(await new Response(stream).text());
         __folioFactories[name]=new Function('module','exports','require','__folioImport',code);
     })();
     __folioCompiling.set(name,work);
