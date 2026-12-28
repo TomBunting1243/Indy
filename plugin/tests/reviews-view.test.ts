@@ -1,4 +1,4 @@
-import {renderMargins} from '../src/margins-view';
+import {renderHighlights} from '../src/highlights-view';
 import {keyOf} from '../src/slotbox-note';
 import {checkReadingLink} from './reading-navigation';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -36,6 +36,7 @@ vi.mock('../src/tv-page-widgets', () => ({arrive: vi.fn()}));
 import type {DashboardApi} from '../src/dashboard-views';
 import {MarkdownRenderer} from 'obsidian';
 import {renderReviews} from '../src/reviews-view';
+import {ProductionEdits} from '../src/production-edits';
 import {reviewScope} from '../src/reviews-scope';
 import {Component, createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 const observers: Array<{targets: Set<Element>; fire(): void}> = [];
@@ -67,6 +68,27 @@ function setup(n = 2) {
     return {...mock, root, scope, files, read, failed, mount};
 }
 describe('Reviews collection boundaries', () => {
+    it.each(['view unload', 'plugin reload'])('retires a deferred Highlights shortcut across %s', async reason => {
+        const s = setup(0);
+        await s.mount().ready;
+        const text = '```library\nview library-margins {}\n```\n';
+        s.addFile('Library/Margins.md', text);
+        let release!: (text: string) => void;
+        const read = vi.spyOn(s.raw.vault, 'read').mockReturnValueOnce(new Promise(resolve => {release = resolve;}));
+        const button = s.root.querySelector<HTMLButtonElement>('.lhm-head button')!;
+        expect(button.textContent).toBe('Highlights');
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        if (reason === 'view unload') s.scope.unload();
+        else {ProductionEdits.dispose(s.app); ProductionEdits.beginSession(s.app);}
+        release(text);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        expect(s.opened).toEqual([]);
+        expect(s.writes).toEqual([]);
+        s.scope.unload();
+    });
     async function fixture() {
         const {mountDashboardView} = await import('../src/dashboard-views');
         const s = setup(0);
@@ -198,7 +220,7 @@ it('opens a review title in the pane selected by Obsidian', async () => {
     s.scope.unload();
 });
 
-it('keeps the source line and linked note separate when navigating Margins', async () => {
+it('keeps the source line and linked note separate when navigating Highlights', async () => {
     const s = setup(0);
     const file = s.addFile('Book.md', ''), note = s.addFile('Thought.md', '');
     const highlight = {quote: 'Passage', lineStart: 3, lineEnd: 4, readwise: null};
@@ -207,7 +229,7 @@ it('keeps the source line and linked note separate when navigating Margins', asy
     const subscribe = () => () => {};
     const index = {watch: vi.fn(), scan: vi.fn(), subscribe, snapshot: () => ({sources: [{path: file.path, entries}], failed: [], status: 'ready'})};
     const slotbox = {subscribe, forSource: async () => new Map([[keyOf(highlight), note]]), linked: () => true};
-    await renderMargins(s.root, file as never, {app: s.app, scope: s.scope as never, index: index as never, slotbox: slotbox as never, failed: s.failed}).ready;
+    await renderHighlights(s.root, file as never, {app: s.app, scope: s.scope as never, index: index as never, slotbox: slotbox as never, failed: s.failed}).ready;
     expect(s.failed).not.toHaveBeenCalled();
     for (const {line} of entries) {
         const row = s.root.querySelector(`.lmg-row[data-line="${line}"]`)!;

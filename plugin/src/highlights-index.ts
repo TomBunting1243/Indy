@@ -1,31 +1,31 @@
 import {TFile, TFolder, type App, type Component} from 'obsidian';
-import type {DeepReadonly} from './article-book-margins';
+import type {DeepReadonly} from './article-book-highlights';
 import {displayDate} from './display-format';
-import {type MarginEntry} from './margins-model';
+import {type HighlightEntry} from './highlights-model';
 import {prepareArticleBookSource, type ArticleBookSource} from './article-book-stats';
 import {isScopedBookNote, isScopedBookPath} from './book-folder-scope';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {matchesRetainedWriteKind} from './tracking-write-retired';
 
-export const marginText = (value: unknown): string => {const first: unknown = Array.isArray(value) ? value[0] : value;return typeof first === 'string' || typeof first === 'number' ? String(first).trim() : '';};
-const name = (value: unknown) => marginText(value).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/gu, (_m, target: string, label: string | undefined) => label ?? target);
-export const marginDate = (fm: Record<string, unknown>): string => [fm['Date Last Read'], fm['Date Completed'], fm['Date Published']].map(marginText).find(value => Boolean(displayDate(value)))?.slice(0, 10) ?? '';
+export const highlightText = (value: unknown): string => {const first: unknown = Array.isArray(value) ? value[0] : value;return typeof first === 'string' || typeof first === 'number' ? String(first).trim() : '';};
+const name = (value: unknown) => highlightText(value).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/gu, (_m, target: string, label: string | undefined) => label ?? target);
+export const highlightDate = (fm: Record<string, unknown>): string => [fm['Date Last Read'], fm['Date Completed'], fm['Date Published']].map(highlightText).find(value => Boolean(displayDate(value)))?.slice(0, 10) ?? '';
 const roots = ['Library/Articles', 'Library/Books'];
 const under = (path: string, parent: string): boolean => !parent || path === parent || path.startsWith(parent + '/');
 /** Includes source roots and ancestors for folder events, with segment boundaries. */
-export const marginPathAffected = (path: string): boolean => !path.split('/').some(part => part.toLowerCase() === 'resume_session.md') && roots.some(root => under(path, root) || under(root, path));
-export const marginCandidate = (file: TFile): boolean => file.name.toLowerCase() !== 'resume_session.md'
+export const highlightPathAffected = (path: string): boolean => !path.split('/').some(part => part.toLowerCase() === 'resume_session.md') && roots.some(root => under(path, root) || under(root, path));
+export const highlightCandidate = (file: TFile): boolean => file.name.toLowerCase() !== 'resume_session.md'
     && !['Library/Articles/Articles.md', 'Library/Books/Books.md'].includes(file.path)
     && roots.some(root => file.path.startsWith(root + '/'));
-export interface MarginSource {
+export interface HighlightSource {
     readonly path: string; readonly book: boolean; readonly highlights: number; readonly notes: number; readonly words: number;
-    readonly entries: readonly DeepReadonly<MarginEntry>[]; readonly data: ArticleBookSource;
+    readonly entries: readonly DeepReadonly<HighlightEntry>[]; readonly data: ArticleBookSource;
 }
 interface Cached {readonly mtime: number; readonly data: ArticleBookSource;}
-export interface MarginsSnapshot {
+export interface HighlightsSnapshot {
     readonly status: 'idle' | 'loading' | 'stale' | 'partial' | 'complete'; readonly revision: number;
     readonly eligible: number; readonly read: number; readonly failed: readonly string[]; readonly unsupported: readonly string[];
-    readonly sources: readonly MarginSource[];
+    readonly sources: readonly HighlightSource[];
 }
 /** Only call on objects owned by this index, never supplied render highlights. */
 function freezeOwned<T>(value: T): DeepReadonly<T> {
@@ -36,20 +36,20 @@ function freezeOwned<T>(value: T): DeepReadonly<T> {
     return value as DeepReadonly<T>;
 }
 interface ReadMetrics {now(): number; measure(part: string, start: number): void;}
-interface ScanHooks {pause(): Promise<void>; checkpoint(): Promise<void>; batch?(paths: readonly string[]): Promise<void>; pick?(entries: readonly DeepReadonly<MarginEntry>[]): void; metrics?: ReadMetrics;}
-interface BookMarginsScope {folder: TFolder | null; path: string | null; current(): boolean;}
-export const isPublicBookMargin = (fm: Record<string, unknown>): boolean => isScopedBookNote(fm) && matchesRetainedWriteKind(fm, 'book');
+interface ScanHooks {pause(): Promise<void>; checkpoint(): Promise<void>; batch?(paths: readonly string[]): Promise<void>; pick?(entries: readonly DeepReadonly<HighlightEntry>[]): void; metrics?: ReadMetrics;}
+interface BookHighlightsScope {folder: TFolder | null; path: string | null; current(): boolean;}
+export const isPublicBookAnnotation = (fm: Record<string, unknown>): boolean => isScopedBookNote(fm) && matchesRetainedWriteKind(fm, 'book');
 
 /** One app-scoped parsed index. Construction/subscription never enumerates or reads notes. */
-export class MarginsIndex {
+export class HighlightsIndex {
     private cache = new Map<string, Cached>();
-    private sources = new Map<string, MarginSource>();
+    private sources = new Map<string, HighlightSource>();
     private failed = new Set<string>();
     private pending = new Set<string>();
     private versions = new Map<string, number>();
-    private reads = new Map<string, {version: number; promise: Promise<MarginSource | null>}>();
+    private reads = new Map<string, {version: number; promise: Promise<HighlightSource | null>}>();
     private listeners = new Set<() => void>();
-    private status: MarginsSnapshot['status'] = 'idle';
+    private status: HighlightsSnapshot['status'] = 'idle';
     private revision = 0;
     private eligible = 0;
     private running: Promise<void> | null = null;
@@ -64,11 +64,11 @@ export class MarginsIndex {
     private populationVersion = 0;
     private populationDirty = false;
     private censusStarted = false;
-    constructor(private readonly app: App, private readonly books?: BookMarginsScope) {}
+    constructor(private readonly app: App, private readonly books?: BookHighlightsScope) {}
     subscribe(fn: () => void): () => void {if (!this.disposed) this.listeners.add(fn);return () => this.listeners.delete(fn);}
     private alive(lifetime: number): boolean {return !this.disposed && this.lifetime === lifetime;}
     private changed(): void {if (this.disposed) return;this.revision++;for (const fn of this.listeners) {if (this.disposed) break;fn();}}
-    snapshot(): MarginsSnapshot {
+    snapshot(): HighlightsSnapshot {
         return freezeOwned({status: this.status, revision: this.revision, eligible: this.eligible, read: this.sources.size,
             failed: [...this.failed], unsupported: [...this.sources.values()].filter(source => !source.data.supported).map(source => source.path), sources: [...this.sources.values()]});
     }
@@ -108,7 +108,7 @@ export class MarginsIndex {
         });
     }
     private affected(path: string): boolean {
-        if (!this.books) return marginPathAffected(path);
+        if (!this.books) return highlightPathAffected(path);
         const root = this.books.path;
         return root !== null && this.books.current() && (under(root, path) || this.inScope(path) || (under(path, root) && !path.endsWith('.md')));
     }
@@ -117,7 +117,7 @@ export class MarginsIndex {
         return !path.split('/').some(part => part.toLowerCase() === 'resume_session.md') && (path.startsWith('Library/Articles/') || path.startsWith('Library/Books/'));
     }
     private candidate(file: TFile): boolean {
-        return this.books ? this.inScope(file.path) && this.app.vault.getFileByPath(file.path) === file : marginCandidate(file);
+        return this.books ? this.inScope(file.path) && this.app.vault.getFileByPath(file.path) === file : highlightCandidate(file);
     }
     private *files(): Iterable<TFile> {
         const books = this.books;
@@ -137,8 +137,8 @@ export class MarginsIndex {
     private eligibleFile(file: TFile, cached?: Record<string, unknown>): boolean {
         if (!this.candidate(file)) return false;
         const fm = cached ?? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-        if (this.books) return isPublicBookMargin(fm);
-        const type = marginText(fm.Type).toLowerCase();
+        if (this.books) return isPublicBookAnnotation(fm);
+        const type = highlightText(fm.Type).toLowerCase();
         // Lists and Library's own Readwise placeholders sit in the source folders but are never sources themselves.
         return !['hub', 'index', 'template', 'base', 'playlist', 'readwise-inbox', 'movie', 'tv', 'tv-show', 'game', 'podcast', 'youtube-video'].includes(type);
     }
@@ -158,15 +158,15 @@ export class MarginsIndex {
         if (descendants) {this.populationVersion++;this.populationDirty = true;}
         this.status = this.status === 'idle' ? 'idle' : 'stale';this.changed();
     }
-    private decorate(file: TFile, data: ArticleBookSource): MarginSource {
+    private decorate(file: TFile, data: ArticleBookSource): HighlightSource {
         const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, book = this.books !== undefined || file.path.startsWith('Library/Books/');
-        const type = marginText(fm.Type).toLowerCase();
-        const supported = data.supported && (this.books ? isPublicBookMargin(fm) : !type || type === (book ? 'book' : 'article'));
-        const entries = data.notes.map(entry => ({...entry, path: file.path, title: marginText(fm.Title) || file.basename,
-            outlet: book ? '' : name(fm.Outlet), topic: name(fm.Topic), date: marginDate(fm), book}));
+        const type = highlightText(fm.Type).toLowerCase();
+        const supported = data.supported && (this.books ? isPublicBookAnnotation(fm) : !type || type === (book ? 'book' : 'article'));
+        const entries = data.notes.map(entry => ({...entry, path: file.path, title: highlightText(fm.Title) || file.basename,
+            outlet: book ? '' : name(fm.Outlet), topic: name(fm.Topic), date: highlightDate(fm), book}));
         return freezeOwned({path: file.path, book, highlights: data.all.length, notes: entries.filter(entry => entry.note.trim()).length, words: data.words, entries, data: supported === data.supported ? data : {...data, supported}});
     }
-    private read(file: TFile, metrics?: ReadMetrics): Promise<MarginSource | null> {
+    private read(file: TFile, metrics?: ReadMetrics): Promise<HighlightSource | null> {
         if (this.disposed) return Promise.resolve(null);
         const path = file.path, lifetime = this.lifetime, population = this.populationVersion;
         const version = this.versions.get(path) ?? 0, old = this.reads.get(path);
@@ -177,11 +177,11 @@ export class MarginsIndex {
         void promise.finally(() => {if (this.alive(lifetime) && this.reads.get(path)?.promise === promise) this.reads.delete(path);});
         return promise;
     }
-    private async readOne(file: TFile, path: string, version: number, lifetime: number, population: number, metrics?: ReadMetrics): Promise<MarginSource | null> {
+    private async readOne(file: TFile, path: string, version: number, lifetime: number, population: number, metrics?: ReadMetrics): Promise<HighlightSource | null> {
         const current = () => this.alive(lifetime) && this.populationVersion === population && file.path === path
             && (this.versions.get(path) ?? 0) === version && (!this.books || this.candidate(file));
         if (!current()) return null;
-        const stillBook = () => !this.books || isPublicBookMargin(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
+        const stillBook = () => !this.books || isPublicBookAnnotation(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
         const removeNonBook = () => {this.cache.delete(path); this.sources.delete(path); this.failed.delete(path); this.pending.delete(path); return null;};
         const mtime = file.stat.mtime;
         try {
@@ -193,7 +193,7 @@ export class MarginsIndex {
                 if (!current()) return null;
                 const body = await this.app.vault.cachedRead(file);
                 if (!current()) return null;
-                if (!stillBook() || this.books && !isPublicBookMargin(splitMediaFrontmatter(body).fm)) return removeNonBook();
+                if (!stillBook() || this.books && !isPublicBookAnnotation(splitMediaFrontmatter(body).fm)) return removeNonBook();
                 metrics?.measure('read', start);
                 const parsing = metrics?.now() ?? 0;
                 if (!current()) return null;
@@ -211,7 +211,7 @@ export class MarginsIndex {
             return null;
         }
     }
-    /** Only the normal Margins mount starts a census; concurrent mounts share this work. */
+    /** Only the normal Highlights mount starts a census; concurrent mounts share this work. */
     scan(hooks: ScanHooks): Promise<void> {
         if (this.disposed) return Promise.resolve();
         if (this.running && this.runningObservation === this.observationVersion) return this.running;
@@ -228,7 +228,7 @@ export class MarginsIndex {
                 if (!currentPopulation()) return;
                 if (!this.candidate(file)) continue;
                 const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-                if (this.eligibleFile(file, fm)) dated.push({file, date: marginDate(fm)});
+                if (this.eligibleFile(file, fm)) dated.push({file, date: highlightDate(fm)});
                 await hooks.checkpoint();if (!currentPopulation()) return;
             }
             const files = dated.sort((a, b) => b.date.localeCompare(a.date) || a.file.path.localeCompare(b.file.path)).map(item => item.file);
@@ -336,24 +336,24 @@ export class MarginsIndex {
     }
 
 }
-const indexes = new WeakMap<App, MarginsIndex>();
+const indexes = new WeakMap<App, HighlightsIndex>();
 const deferredOwners = new WeakMap<App, Component>();
 
 /** The lazy chunk host supplies its lifetime even when only a Book requested the chunk. */
-export function deferMarginsWatch(app: App, scope: Component): void {
+export function deferHighlightsWatch(app: App, scope: Component): void {
     const existing = indexes.get(app);
     if (existing) {existing.watch(scope); return;}
     deferredOwners.set(app, scope);
     scope.register(() => {if (deferredOwners.get(app) === scope) deferredOwners.delete(app);});
 }
 
-export function getMarginsIndex(app: App): MarginsIndex {
+export function getHighlightsIndex(app: App): HighlightsIndex {
     let index = indexes.get(app);
-    if (!index) {index = new MarginsIndex(app); indexes.set(app, index);}
+    if (!index) {index = new HighlightsIndex(app); indexes.set(app, index);}
     const owner = deferredOwners.get(app);
     if (owner) {deferredOwners.delete(app); index.watch(owner);}
     return index;
 }
-export function disposeMarginsIndex(app: App): void {
+export function disposeHighlightsIndex(app: App): void {
     deferredOwners.delete(app); indexes.get(app)?.dispose(); indexes.delete(app);
 }

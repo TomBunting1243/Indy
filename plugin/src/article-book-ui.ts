@@ -1,26 +1,26 @@
-import {isBookMarginSource} from './article-book-lifetime';
-import {captureMarginNote} from './margin-note-transform';
+import {isBookHighlightSource} from './article-book-lifetime';
+import {captureHighlightNote} from './highlight-note-transform';
 import {Notice, SearchComponent, setIcon, type App, type Component, type MarkdownView, type TFile} from 'obsidian';
 import {prepareArticleBookSource, articleBookStats, keptQuoteText} from './article-book-stats';
-import {marginFormatError, marginSpan} from './margin-note-span';
-import {deferMarginsWatch, disposeMarginsIndex as disposeIndex} from './margins-index';
-import {captureBookMarginTarget, isLocalBookMargins, ProductionEdits} from './production-edits';
+import {highlightNoteFormatError, highlightNoteSpan} from './highlight-note-span';
+import {deferHighlightsWatch, disposeHighlightsIndex as disposeIndex} from './highlights-index';
+import {captureBookAnnotationTarget, isLocalBookHighlights, ProductionEdits} from './production-edits';
 import {slotboxControl} from './slotbox-control';
 import type {Highlight, SlotboxIndex} from './slotbox-note';
 import type {BookHighlightRange} from './book-highlight-ranges';
 import {bookPassage, drawBookPassage} from './book-highlight-passage';
 
-type ArticleBookPart = 'stats' | 'margins' | BookHighlightRange;
+type ArticleBookPart = 'stats' | 'highlights' | BookHighlightRange;
 export type ArticleBookMount = (root: HTMLElement, file: TFile, scope: Component, part: ArticleBookPart, text?: string | (() => string | undefined)) => Promise<void>;
 const singularStats = new Map([['Highlights', 'Highlight'], ['Notes', 'Note'], ['Words kept', 'Word kept']]);
 const readingEdits = new WeakMap<App, Set<() => void>>();
-export function disposeMarginsIndex(app: App): void {
+export function disposeHighlightsIndex(app: App): void {
     for (const close of readingEdits.get(app) ?? []) close();
     readingEdits.delete(app);
     disposeIndex(app);
 }
 // The chunk host registers disposal once. Book headers never start a census.
-export const getMarginsIndex = (app: App) => ({watch: (scope: Component) => deferMarginsWatch(app, scope)});
+export const getHighlightsIndex = (app: App) => ({watch: (scope: Component) => deferHighlightsWatch(app, scope)});
 export interface ArticleBookUiDeps {app: App; slotbox: SlotboxIndex; readingOwner?: () => boolean; source(): {path: string; text: string; highlights: readonly Highlight[]} | undefined;}
 
 const bookFailure = "Couldn't confirm the save. Check this Book before trying again.";
@@ -67,7 +67,7 @@ function readingEdit(root: HTMLElement, input: HTMLTextAreaElement, original: st
         leaf.view === view && view.containerEl === container && container.contains(panel) && view.getMode() === 'preview' &&
         view.file === file && file.path === path && file.parent === parent && app.workspace.getLeavesOfType('markdown').includes(leaf) && owner();
     const attached = () => !retired && owns() && panel.contains(root) && root.contains(input);
-    const writable = () => attached() && isLocalBookMargins(app, file);
+    const writable = () => attached() && isLocalBookHighlights(app, file);
     function close() {
         if (closed) return;
         closed = true;
@@ -86,9 +86,9 @@ function readingEdit(root: HTMLElement, input: HTMLTextAreaElement, original: st
         recovery = draft;
         draft.className = 'library-ab-draft';
         draft.setAttribute('role', 'group');
-        draft.setAttribute('aria-label', 'Unsaved margin note');
+        draft.setAttribute('aria-label', 'Unsaved highlight note');
         const status = draft.createDiv({attr: {role: 'status'}});
-        const field = draft.createEl('textarea', {cls: 'library-ab-note-input', attr: {'aria-label': 'Margin note draft'}});
+        const field = draft.createEl('textarea', {cls: 'library-ab-note-input', attr: {'aria-label': 'Highlight note draft'}});
         field.readOnly = true;
         field.value = text;
         field.rows = 3;
@@ -130,9 +130,9 @@ function readingEdit(root: HTMLElement, input: HTMLTextAreaElement, original: st
 
 /** Render only already-loaded source. Observing the shared census never starts it. */
 export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Component, part: ArticleBookPart, deps: ArticleBookUiDeps): () => void {
-    if (!isBookMarginSource(deps.app, file)) return () => {};
+    if (!isBookHighlightSource(deps.app, file)) return () => {};
     const fragment = typeof part === 'object' ? part : undefined;
-    const bookTarget = part !== 'stats' ? captureBookMarginTarget(deps.app, file) : undefined;
+    const bookTarget = part !== 'stats' ? captureBookAnnotationTarget(deps.app, file) : undefined;
     let last: string | undefined, source: ReturnType<typeof prepareArticleBookSource> | undefined;
     let mode: 'notes' | 'all' = 'notes', query = '', expanded = false, initialized = false, alive = true;
     let controls: Array<() => void> = [];
@@ -173,7 +173,7 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
         }
         if (!source.all.length && !source.notes.length && !drafts.size) {clearControls(); root.empty(); return;}
         if (!initialized) {mode = !fragment && source.notes.length ? 'notes' : 'all'; initialized = true;}
-        clearControls(); root.empty(); root.addClass('library-ab-margins');
+        clearControls(); root.empty(); root.addClass('library-ab-highlights');
         let search: SearchComponent | undefined;
         if (fragment) root.addClass('library-book-highlight');
         else {
@@ -222,8 +222,8 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                         const pending = drafts.get(key);
                         if (pending) {pending.querySelector('textarea')?.focus(); return;}
                         // Capture from the immutable draw-time revision only on demand.
-                        const highlight = captureMarginNote(text, passage, noteLine, siblings);
-                        const input = host.createEl('textarea', {cls: 'library-ab-note-input', attr: {placeholder: 'Add a note', 'aria-label': 'Margin note'}});
+                        const highlight = captureHighlightNote(text, passage, noteLine, siblings);
+                        const input = host.createEl('textarea', {cls: 'library-ab-note-input', attr: {placeholder: 'Add a note', 'aria-label': 'Highlight note'}});
                         input.value = value; button.hidden = true;
                         let cancelled = false, saved = false, released = false;
                         let inline: HTMLElement | undefined;
@@ -268,20 +268,20 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                             const draft = host.createDiv({cls: 'library-ab-draft'});
                             inline = draft; drafts.set(key, draft);
                             input.readOnly = true;
-                            input.setAttribute('aria-label', 'Margin note draft');
+                            input.setAttribute('aria-label', 'Highlight note draft');
                             draft.append(input);
                             const status = draft.createDiv({text: 'Saving…', attr: {role: 'status'}});
                             const active = () => alive && drafts.get(key) === draft && root.contains(draft) && (!reading || reading.attached());
                             const saving = reading && !reading.writable()
                                 ? Promise.reject(new Error(bookFailure))
-                                : new ProductionEdits(deps.app).saveBookMargin(bookTarget, text, highlight, next, () => alive && (!reading || reading.writable()) && deps.source()?.text === text);
+                                : new ProductionEdits(deps.app).saveBookAnnotation(bookTarget, text, highlight, next, () => alive && (!reading || reading.writable()) && deps.source()?.text === text);
                             void saving.then(() => {
                                 if (!active()) {reading?.close(); return;}
                                 restore();
                                 if (!root.querySelector('textarea, :focus')) paint();
                             }, (error: unknown) => {
-                                const message = error instanceof Error && error.message === marginFormatError
-                                    ? marginFormatError
+                                const message = error instanceof Error && error.message === highlightNoteFormatError
+                                    ? highlightNoteFormatError
                                     : bookFailure;
                                 reading?.failed(message);
                                 if (!active()) return;
@@ -296,12 +296,12 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                 const notes = mode === 'all' && row.notes.length ? prose.createDiv({cls: 'library-ab-note-blocks'}) : prose;
                 for (const annotation of row.notes) {
                     const host = mode === 'all' ? notes.createDiv() : notes;
-                    const editable = row.highlight && marginSpan(lines, annotation.line)?.closed;
+                    const editable = row.highlight && highlightNoteSpan(lines, annotation.line)?.closed;
                     const button = host.createEl(editable ? 'button' : 'div', {cls: 'library-ab-note'});
                     if (fragment && editable) {
                         const label = button.createSpan({cls: 'library-book-annotation'});
                         setIcon(label.createSpan(), 'pen-line');
-                        label.createSpan({text: 'Margin note'});
+                        label.createSpan({text: 'Highlight note'});
                         setIcon(label.createSpan(), 'pencil');
                         drawBookPassage(button, annotation.note);
                     } else button.append(annotation.note);

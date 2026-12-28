@@ -28,7 +28,7 @@ export default [
   {files:['src/theater-picker.ts'],rules:{'obsidianmd/ui/sentence-case':['warn',{enforceCamelCaseLower:true,brands:['OpenStreetMap','Nominatim','Overpass']}]}},
   {files:['src/library-pages.ts','src/year-header.ts'],rules:{'obsidianmd/ui/sentence-case':['warn',{enforceCamelCaseLower:true,brands:['Library Home','Library']}]}},
 
-  {files:['src/margins-view.ts'],rules:{'obsidianmd/ui/sentence-case':['error',{brands:['Slotbox']}]}},
+  {files:['src/highlights-view.ts'],rules:{'obsidianmd/ui/sentence-case':['error',{brands:['Slotbox']}]}},
   // 0.6.0 reads the "In Slotbox" button label in slotbox-control.ts; same approved product name, same brand list.
   {files:['src/slotbox-control.ts'],rules:{'obsidianmd/ui/sentence-case':['warn',{enforceCamelCaseLower:true,brands:['Slotbox']}]}},
   // Keep “Open in Plex” readable by screen readers while checking the rest of the label.

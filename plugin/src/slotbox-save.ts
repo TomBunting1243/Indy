@@ -86,7 +86,7 @@ async function reviewPassage(index: SlotboxIndex, book: HighlightBook, folder: H
             for (const candidate of older) {
                 if (copies.get(candidate)?.has(key)) throw new HighlightError(saved);
                 if (!exact.has(candidate) && possibleEarlierCopy(candidate, key)) {
-                    throw new HighlightError('An older margin may be part of the saved quote · check your notes');
+                    throw new HighlightError('An older highlight note may be part of the saved quote · check your notes');
                 }
             }
         }

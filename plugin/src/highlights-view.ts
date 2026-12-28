@@ -8,27 +8,27 @@ import {seeAll} from './credits-widget';
 import {arrive} from './tv-page-widgets';
 import {keyOf, type SlotboxIndex} from './slotbox-note';
 import {openSlotboxSheet} from './slotbox-sheet';
-import {BOOKS, filteredMargins, type MarginEntry, type MarginFilter} from './margins-model';
-import {getMarginsIndex, type MarginsIndex} from './margins-index';
+import {BOOKS, filteredHighlights, type HighlightEntry, type HighlightFilter} from './highlights-model';
+import {getHighlightsIndex, type HighlightsIndex} from './highlights-index';
 
-interface MarginsDeps {app: App; scope: Component; slotbox: SlotboxIndex; failed(error: unknown): void; index?: MarginsIndex; active?(): boolean; accepts?(file: TFile): boolean;}
-const identity = (entry: MarginEntry) => JSON.stringify([entry.path, entry.line]);
+interface HighlightsDeps {app: App; scope: Component; slotbox: SlotboxIndex; failed(error: unknown): void; index?: HighlightsIndex; active?(): boolean; accepts?(file: TFile): boolean;}
+const identity = (entry: HighlightEntry) => JSON.stringify([entry.path, entry.line]);
 
 /** No body reads before mount. Only parsed entries, never source bodies, survive in the module cache. */
-export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps): {ready: Promise<void>; refresh(paths: string[]): void} {
+export function renderHighlights(root: HTMLElement, _file: TFile, deps: HighlightsDeps): {ready: Promise<void>; refresh(paths: string[]): void} {
     const {app, scope, slotbox} = deps, clock = root.win.performance, started = clock.now();
-    const index = deps.index ?? getMarginsIndex(app);
+    const index = deps.index ?? getHighlightsIndex(app);
     index.watch(scope);
     let disposed = false, loading = true, revision = 0, first = false, arrival = false;
     const active = () => !disposed && deps.active?.() !== false;
     const canOpen = (file: TFile, path: string) => active() && file.path === path && app.vault.getFileByPath(path) === file && deps.accepts?.(file) !== false;
-    let pick: MarginEntry | null = null;
-    const entries = new Map<string, readonly MarginEntry[]>(), unreadable = new Set<string>(), expanded = new Set<string>();
-    const filter: MarginFilter = {query: '', year: '', outlet: '', topic: '', questions: false};
-    const box = beginFolio(root, 'library-home library-ui library-reviews library-margins');
+    let pick: HighlightEntry | null = null;
+    const entries = new Map<string, readonly HighlightEntry[]>(), unreadable = new Set<string>(), expanded = new Set<string>();
+    const filter: HighlightFilter = {query: '', year: '', outlet: '', topic: '', questions: false};
+    const box = beginFolio(root, 'library-home library-ui library-reviews library-highlights');
     box.setAttribute('aria-busy', 'true');
     const pause = () => new Promise<void>(resolve => root.win.setTimeout(resolve, 0));
-    const metric = (part: string, start: number, detail?: {files: number; draws: number}) => clock.measure(`library-margins:${part}`, {start, end: clock.now(), detail});
+    const metric = (part: string, start: number, detail?: {files: number; draws: number}) => clock.measure(`library-highlights:${part}`, {start, end: clock.now(), detail});
     let workStarted = clock.now();
     const checkpoint = async () => {if (clock.now() - workStarted >= 8) {await pause();workStarted = clock.now();}};
     const header = box.createDiv({cls: 'fp-card lhm-section'}), head = header.createDiv({cls: 'lhm-head'}), count = head.createSpan({cls: 'lhm-count'});
@@ -36,8 +36,8 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
     head.createEl('button', {cls: 'lhm-clear', text: 'Reviews', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Reviews', event);});
     const controls = header.createDiv({cls: 'lrv-filters'});
     const change = () => {expanded.clear();void draw().catch(error => deps.failed(error));};
-    const search = new SearchComponent(controls).setPlaceholder('Search your margins').onChange(value => {filter.query = value;change();});
-    hiddenLabel(controls, search.inputEl, 'Search your margins');
+    const search = new SearchComponent(controls).setPlaceholder('Search your highlight notes').onChange(value => {filter.query = value;change();});
+    hiddenLabel(controls, search.inputEl, 'Search your highlight notes');
     const dropdowns = controls.createDiv({cls: 'lrv-dropdowns'});
     const year = new DropdownComponent(dropdowns).onChange(value => {filter.year = value;change();});
     const outlet = new DropdownComponent(dropdowns).onChange(value => {filter.outlet = value;change();});
@@ -48,7 +48,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
     toggleText.id = `${search.inputEl.getAttribute('aria-labelledby')}-questions`;toggle.toggleEl.setAttribute('aria-labelledby', toggleText.id);
     const results = box.createDiv({cls: 'lmg-results'});
     for (let i = 0; i < 4; i++) results.createDiv({cls: 'fp-card lrv-placeholder'});
-    interface Row {el: HTMLElement; entry: MarginEntry; action: HTMLElement; source: HTMLElement; label: string; version: number; ready?: Promise<void>;}
+    interface Row {el: HTMLElement; entry: HighlightEntry; action: HTMLElement; source: HTMLElement; label: string; version: number; ready?: Promise<void>;}
     interface Group {el: HTMLElement; list: HTMLElement; head: HTMLElement; count: HTMLElement; more?: HTMLButtonElement; total: number;}
     const rows = new Map<string, Row>(), groups = new Map<string, Group>();
     const isFiltered = () => Boolean(filter.query.trim() || filter.year || filter.outlet || filter.topic || filter.questions);
@@ -65,7 +65,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         return slotbox.forSource(file).then(matches => {
             if (mine !== row.version || !canOpen(file, entry.path)) return;
             const key = keyOf(entry.highlight!), match = matches.get(key);
-            const label = [entry.book ? '' : entry.outlet, entry.title, displayDate(entry.date, row.label === 'From your margins' || entry.date.slice(0, 4) !== row.label)].filter(Boolean).join(' · ');
+            const label = [entry.book ? '' : entry.outlet, entry.title, displayDate(entry.date, row.label === 'From your highlights' || entry.date.slice(0, 4) !== row.label)].filter(Boolean).join(' · ');
             row.source.empty();const source = row.source.createEl('a', {cls: 'lmg-source-link', text: label, attr: {href: entry.path, 'data-href': entry.path}});source.addEventListener('click', event => {event.preventDefault();if (canOpen(file, entry.path)) void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file, {eState: {line: entry.line}});});row.action.empty();
             const matchPath = match?.path;
             if (match && matchPath && slotbox.linked(file, match, matchPath, key)) {
@@ -84,7 +84,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
             }
         }).catch(error => deps.failed(error));
     }
-    function row(entry: MarginEntry, label: string, picked = false): HTMLElement {
+    function row(entry: HighlightEntry, label: string, picked = false): HTMLElement {
         const key = `${picked ? 'pick:' : ''}${identity(entry)}`, old = rows.get(key);
         if (old?.entry === entry && old.label === label) {if (!old.el.isConnected) old.ready = slotboxState(old);return old.el;}
         const el = root.createDiv({cls: `lhm-row lmg-row${picked ? ' is-pick' : ''}`, attr: {'data-path': entry.path, 'data-line': String(entry.line)}});
@@ -103,7 +103,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
     const place = (parent: HTMLElement, el: HTMLElement, at: number) => {if (parent.children[at] !== el) parent.insertBefore(el, parent.children[at] ?? null);};
     async function draw(intermediate = false): Promise<void> {
         if (!active()) return;
-        const mine = ++revision, all = allEntries(), filtered = isFiltered(), selected = filteredMargins(all, filter);
+        const mine = ++revision, all = allEntries(), filtered = isFiltered(), selected = filteredHighlights(all, filter);
         const current = () => active() && mine === revision;
         count.setText(`${filtered ? `${selected.length.toLocaleString()} of ${all.length.toLocaleString()} notes` : `${all.length.toLocaleString()}${loading ? '…' : ''} notes${loading ? '' : ` · ${new Set(all.map(entry => entry.path)).size.toLocaleString()} sources`}`}${unreadable.size ? ` · ${unreadable.size} couldn't be read` : ''}`);
         const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -112,8 +112,8 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         options(topic, 'Topic', unique(all.map(entry => entry.topic)).map(value => [value, value]), filter.topic);
         if (!all.length && loading && !pick) return;
         for (const child of [...results.children]) if (child.hasClass('lrv-placeholder') || child.hasClass('lrv-empty')) child.remove();
-        const wanted: Array<{key: string; label: string; entries: MarginEntry[]; pick?: boolean}> = [];
-        if (!filtered && pick) wanted.push({key: 'pick', label: 'From your margins', entries: [pick], pick: true});
+        const wanted: Array<{key: string; label: string; entries: HighlightEntry[]; pick?: boolean}> = [];
+        if (!filtered && pick) wanted.push({key: 'pick', label: 'From your highlights', entries: [pick], pick: true});
         if (filtered && selected.length) wanted.push({key: 'filtered', label: '', entries: selected});
         if (!filtered) for (const entry of selected) {
             const key = entry.date.slice(0, 4) || 'No date';let group = wanted.find(group => group.key === key);
@@ -121,7 +121,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         }
         for (const [key, group] of groups) if (!wanted.some(want => want.key === key)) {group.el.remove();groups.delete(key);}
         if (!selected.length && !loading) {
-            const empty = results.createDiv({cls: 'fp-card lrv-empty'});empty.createSpan({text: all.length ? 'Nothing matches' : 'No margin notes yet'});
+            const empty = results.createDiv({cls: 'fp-card lrv-empty'});empty.createSpan({text: all.length ? 'Nothing matches' : 'No highlight notes yet'});
             if (all.length) empty.createEl('button', {cls: 'lhm-clear', text: 'Clear', attr: {type: 'button'}}).addEventListener('click', clear);
         }
         await checkpoint();

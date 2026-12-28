@@ -1,36 +1,36 @@
 import {highlightsIn, type Highlight} from './slotbox-note';
-import {marginsIn} from './margins-model';
-import {marginFormatError, marginSpan, quotePrefix} from './margin-note-span';
+import {highlightNotesIn} from './highlights-model';
+import {highlightNoteFormatError, highlightNoteSpan, quotePrefix} from './highlight-note-span';
 
-export interface MarginNoteLine {readonly line: number; readonly sourceLine: string;}
-export type MarginNoteHighlight = Readonly<Highlight> & {sourceLines: readonly string[]; noteLine: number | null; noteLines: readonly MarginNoteLine[]};
+export interface HighlightNoteLine {readonly line: number; readonly sourceLine: string;}
+export type AnnotatedHighlight = Readonly<Highlight> & {sourceLines: readonly string[]; noteLine: number | null; noteLines: readonly HighlightNoteLine[]};
 type Attachment = {line: number; highlight: Readonly<Highlight> | null};
 
 // The opening line identifies the selection. Snapshot every physical line of
 // every sibling too, even when the annotation lies outside the quoted run.
-function attachedLines(lines: readonly string[], notes: readonly Attachment[], highlight: Readonly<Highlight>): MarginNoteLine[] {
-    const result: MarginNoteLine[] = [];
+function attachedLines(lines: readonly string[], notes: readonly Attachment[], highlight: Readonly<Highlight>): HighlightNoteLine[] {
+    const result: HighlightNoteLine[] = [];
     for (const note of notes) {
         if (note.highlight?.lineStart !== highlight.lineStart || note.highlight.lineEnd !== highlight.lineEnd) continue;
-        const end = marginSpan(lines, note.line)?.end ?? note.line;
+        const end = highlightNoteSpan(lines, note.line)?.end ?? note.line;
         for (let line = note.line; line <= end; line++) result.push({line, sourceLine: lines[line]});
     }
     return result;
 }
-export function captureMarginNote(text: string, highlight: Readonly<Highlight>, noteLine: number | null, notes: readonly Attachment[] = marginsIn(text)): MarginNoteHighlight {
+export function captureHighlightNote(text: string, highlight: Readonly<Highlight>, noteLine: number | null, notes: readonly Attachment[] = highlightNotesIn(text)): AnnotatedHighlight {
     const lines = text.split(/\r?\n/u);
     return {...highlight, sourceLines: lines.slice(highlight.lineStart, highlight.lineEnd + 1), noteLine, noteLines: attachedLines(lines, notes, highlight)};
 }
-export type MarginNoteChange = {text: string; kind: 'added' | 'saved' | 'removed' | 'none'};
-function refuse(): never {throw new Error(marginFormatError);}
+export type HighlightNoteChange = {text: string; kind: 'added' | 'saved' | 'removed' | 'none'};
+function refuse(): never {throw new Error(highlightNoteFormatError);}
 
 /** Exact draw-time source identity; only the selected annotation's bytes can change. */
-export function withMarginNote(text: string, highlight: MarginNoteHighlight, next: string): MarginNoteChange {
+export function withHighlightNote(text: string, highlight: AnnotatedHighlight, next: string): HighlightNoteChange {
     const lines = text.split(/\r?\n/u), {lineStart, lineEnd, sourceLines, noteLine, noteLines} = highlight;
     if (!Number.isInteger(lineStart) || !Number.isInteger(lineEnd) || lineStart < 0 || lineEnd < lineStart || lineEnd >= lines.length || sourceLines.length !== lineEnd - lineStart + 1 || sourceLines.some((line, i) => line !== lines[lineStart + i])) throw new Error('Library: newer edits · try again');
     const passages = highlightsIn(text), target = passages.find(row => row.lineStart === lineStart && row.lineEnd === lineEnd);
     if (!target || target.quote !== highlight.quote || target.readwise !== highlight.readwise) throw new Error('Library: newer edits · try again');
-    const notes = marginsIn(text, passages), current = attachedLines(lines, notes, highlight);
+    const notes = highlightNotesIn(text, passages), current = attachedLines(lines, notes, highlight);
     if (current.length !== noteLines.length || current.some((row, i) => row.line !== noteLines[i].line || row.sourceLine !== noteLines[i].sourceLine)) throw new Error('Library: newer edits · try again');
     if (noteLine === null && current.length) throw new Error('Library: select one annotation');
     const note = notes.find(row => row.highlight === target && row.line === noteLine);
@@ -44,11 +44,11 @@ export function withMarginNote(text: string, highlight: MarginNoteHighlight, nex
     if (/[\r\u2028\u2029]/u.test(clean) || clean.includes('\n') && clean.split('\n').some(line => !line.trim())) refuse();
     // Reparse even on removal: deleting a separator can join two quotations
     // or cause a sibling to attach to a different occurrence of the same text.
-    const checked = (updated: string, kind: 'saved' | 'added' | 'removed'): MarginNoteChange => {
-        const after = highlightsIn(updated), rows = marginsIn(updated, after), raw = updated.split(/\r?\n/u);
+    const checked = (updated: string, kind: 'saved' | 'added' | 'removed'): HighlightNoteChange => {
+        const after = highlightsIn(updated), rows = highlightNotesIn(updated, after), raw = updated.split(/\r?\n/u);
         const line = noteLine ?? lineEnd + 2;
         const read = kind === 'removed' ? undefined : rows.find(row => row.line === line);
-        if (kind !== 'removed' && (read?.note !== clean || read.highlight?.lineStart !== lineStart || !marginSpan(raw, line)?.closed)) refuse();
+        if (kind !== 'removed' && (read?.note !== clean || read.highlight?.lineStart !== lineStart || !highlightNoteSpan(raw, line)?.closed)) refuse();
         const shift = (at?: number) => at !== undefined && at > (noteLine ?? lineEnd) ? at + raw.length - lines.length : at;
         if (after.length !== passages.length || passages.some((row, i) => after[i].lineStart !== shift(row.lineStart)
             || row.quote !== after[i].quote || row.readwise !== after[i].readwise)) refuse();
@@ -58,7 +58,7 @@ export function withMarginNote(text: string, highlight: MarginNoteHighlight, nex
         return {text: updated, kind};
     };
     if (note) {
-        const span = marginSpan(lines, note.line);
+        const span = highlightNoteSpan(lines, note.line);
         if (!span?.closed) refuse();
         if (!clean.trim()) {
             const from = end(note.line - (lines[note.line - 1] === '' ? 2 : 1));

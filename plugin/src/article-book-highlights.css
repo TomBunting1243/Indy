@@ -2,15 +2,15 @@
 .library-ab-value { font-size:20px; font-weight:600; line-height:1.2; font-variant-numeric:tabular-nums; }
 .library-ab-label { font-size:12px; font-weight:500; color:var(--text-muted); }
 .library-ab-rank { font-size:11px; color:var(--text-muted); line-height:16px; height:16px; margin-top:4px; overflow:hidden; }
-.library-ab-margins { container-type:inline-size; }
-.library-ab-margins h2 { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:20px; margin:0 0 12px; }
+.library-ab-highlights { container-type:inline-size; }
+.library-ab-highlights h2 { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:20px; margin:0 0 12px; }
 .library-ab-segments { display:inline-flex; padding:4px; background:var(--background-secondary); border-radius:8px; }
 .library-ab-segments button { border:0; box-shadow:none; background:transparent; color:var(--text-muted); border-radius:6px; font-size:13px; min-height:28px; }
 .library-ab-segments button[aria-pressed="true"] { background:var(--background-primary); color:var(--text-normal); }
-.library-ab-margins .library-ab-segments button:focus-visible { outline:2px solid var(--lib-ring,var(--text-normal)); outline-offset:-2px; }
-.library-ab-margins input::placeholder { color:var(--lib-quiet,color-mix(in srgb,var(--text-muted) 65%,var(--text-normal))); opacity:1; }
-.library-ab-margins .search-input-container { display:block; width:100%; max-width:none; margin-bottom:8px; }
-.library-ab-margins .search-input-container input { box-sizing:border-box; width:100%; max-width:none; }
+.library-ab-highlights .library-ab-segments button:focus-visible { outline:2px solid var(--lib-ring,var(--text-normal)); outline-offset:-2px; }
+.library-ab-highlights input::placeholder { color:var(--lib-quiet,color-mix(in srgb,var(--text-muted) 65%,var(--text-normal))); opacity:1; }
+.library-ab-highlights .search-input-container { display:block; width:100%; max-width:none; margin-bottom:8px; }
+.library-ab-highlights .search-input-container input { box-sizing:border-box; width:100%; max-width:none; }
 .library-ab-list { border:1px solid var(--background-modifier-border); border-radius:12px; overflow:hidden; }
 .library-ab-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:12px 16px; border-top:1px solid var(--background-modifier-border); }
 .library-ab-entry:first-child { border-top:0; }
@@ -27,7 +27,7 @@
 @container (max-width:600px) {
  .library-ab-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .library-ab-segments button,.library-ab-more,.library-ab-entry .library-slotbox-control { min-height:44px; min-width:44px; }
- .library-ab-margins .search-input-container input { height:44px; font-size:16px; }
+ .library-ab-highlights .search-input-container input { height:44px; font-size:16px; }
  .library-ab-entry { padding:12px; }
 }
 /* Keep the inline control’s expanded hit area inside its grid cell. */
@@ -37,16 +37,16 @@
 .library-ab-original { display:none !important; }
 
 /* The native mobile Markdown search rule subtracts160px; this module owns the full row. */
-.is-mobile .mod-root .workspace-leaf-content[data-type="markdown"] .library-ab-margins .search-input-container { width:100%; }
+.is-mobile .mod-root .workspace-leaf-content[data-type="markdown"] .library-ab-highlights .search-input-container { width:100%; }
 
 .library-ab-document { display:block; color:var(--text-muted); font-size:13px; margin-top:8px; }
 .library-ab-document-original { height:0 !important; min-height:0 !important; margin:0 !important; padding:0 !important; border:0 !important; overflow:hidden !important; visibility:hidden; }
 
 button.library-ab-note { display:block; width:100%; text-align:left; padding:4px 0; height:auto; border:0; box-shadow:none; background:transparent; }
-.library-ab-margins .library-ab-entry button.library-ab-add-note { display:inline-flex; align-items:center; width:auto; text-align:left; padding:4px 0; height:auto; border:0; border-radius:var(--folio-radius-s); background:transparent; color:var(--text-muted); font-size:var(--folio-type-13); transition:color var(--folio-motion-fade) var(--folio-ease); }
-.library-ab-margins .library-ab-entry button.library-ab-add-note:not(:focus-visible) { box-shadow:none; }
-.library-ab-margins .library-ab-entry button.library-ab-add-note:is(:hover,:active) { background:transparent; border:0; transform:none; color:var(--text-normal); }
-.library-ab-margins button:is(.library-ab-note,.library-ab-add-note)[hidden] { display:none; }
+.library-ab-highlights .library-ab-entry button.library-ab-add-note { display:inline-flex; align-items:center; width:auto; text-align:left; padding:4px 0; height:auto; border:0; border-radius:var(--folio-radius-s); background:transparent; color:var(--text-muted); font-size:var(--folio-type-13); transition:color var(--folio-motion-fade) var(--folio-ease); }
+.library-ab-highlights .library-ab-entry button.library-ab-add-note:not(:focus-visible) { box-shadow:none; }
+.library-ab-highlights .library-ab-entry button.library-ab-add-note:is(:hover,:active) { background:transparent; border:0; transform:none; color:var(--text-normal); }
+.library-ab-highlights button:is(.library-ab-note,.library-ab-add-note)[hidden] { display:none; }
 .library-ab-draft { display:flex; flex-wrap:wrap; gap:8px; margin-block:8px; align-items:center; }
 .library-ab-draft [role=status] { width:100%; color:var(--lib-quiet,var(--text-normal)); font-size:var(--folio-type-13); }
 .library-ab-draft button { min-height:44px; }
@@ -73,7 +73,7 @@ button.library-ab-note[hidden],.library-article-subjects [hidden] { display:none
 
 /* Only Book margin widgets receive an appearance. Keep the passage, the
    complete annotation and the separate linked-note action distinguishable. */
-.library-ab-margins:is([data-folio-appearance=apple], [data-folio-appearance=obsidian]):not([data-library-plain], [data-library-plain] *, .markdown-source-view:not(.is-live-preview) *) {
+.library-ab-highlights:is([data-folio-appearance=apple], [data-folio-appearance=obsidian]):not([data-library-plain], [data-library-plain] *, .markdown-source-view:not(.is-live-preview) *) {
   --margin-link: color-mix(in srgb, var(--link-color) 70%, var(--text-normal));
   --margin-tint: var(--background-secondary);
   --margin-radius: var(--folio-radius-l);

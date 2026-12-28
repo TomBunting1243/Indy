@@ -22,7 +22,7 @@ import {reportError} from './error-report';
 import {toPropertiesFormatError} from './properties-format-error';
 import {pluginById} from './host-seams';
 import {LEGACY_MEDIA_FOLDERS, resolveMediaFolder, validComponent, type MediaFolderRevision, type MediaFolderSelection} from './media-folders';
-import type {MarginNoteHighlight} from './margin-note-transform';
+import type {AnnotatedHighlight} from './highlight-note-transform';
 import {captureBookFolderScope, checkCurrentBookFolder, checkOriginalBookFolder, isScopedBookNote, isScopedBookPath, type BookFolderScope} from './book-folder-scope';
 import {isTrackingPath} from './tracking-fence';
 import {isTrackingFrontmatter} from './tracking-write-retired';
@@ -83,10 +83,10 @@ export function gameDownloadState(fields: Record<string, unknown>): boolean | un
 export function productionTarget(file: TFile): boolean {
     return file.extension === 'md' && normalizePath(file.path) === file.path && file.path.startsWith('Library/') && !file.path.split('/').some(part => part.startsWith('.'));
 }
-type BookMarginHost = {settings?: {mediaFolders?: MediaFolderSelection}; readMediaFolderRevision?(): MediaFolderRevision};
+type BookAnnotationHost = {settings?: {mediaFolders?: MediaFolderSelection}; readMediaFolderRevision?(): MediaFolderRevision};
 
-function bookMarginFolder(app: App, path: string): TFolder | undefined {
-    const settings = pluginById<BookMarginHost>(app, 'jack-library')?.settings;
+function bookAnnotationFolder(app: App, path: string): TFolder | undefined {
+    const settings = pluginById<BookAnnotationHost>(app, 'jack-library')?.settings;
     if (!settings || typeof app.vault.getFolderByPath !== 'function') return undefined;
     const selected = settings.mediaFolders === undefined ? LEGACY_MEDIA_FOLDERS.book : settings.mediaFolders.paths.book;
     if (!selected || !path.startsWith(selected + '/')) return undefined;
@@ -96,17 +96,17 @@ function bookMarginFolder(app: App, path: string): TFolder | undefined {
 const inBookFolder = (file: TFile, root: string): boolean => file.extension === 'md' && file.path.startsWith(root + '/')
     && file.path !== 'Library/Books/Books.md' && file.path.split('/').every(part => validComponent(part) && part.toLowerCase() !== 'resume_session.md');
 
-/** Keep displaying existing Book margins even if the legacy folder is no longer writable. */
-export function isLocalBookMargins(app: App, file: TFile): boolean {
+/** Keep displaying existing Book highlights even if the legacy folder is no longer writable. */
+export function isLocalBookHighlights(app: App, file: TFile): boolean {
     if (file.path.startsWith(LEGACY_MEDIA_FOLDERS.book + '/')) return true;
-    const folder = bookMarginFolder(app, file.path);
+    const folder = bookAnnotationFolder(app, file.path);
     return !!folder && inBookFolder(file, folder.path) && isScopedBookNote(app.metadataCache.getFileCache(file)?.frontmatter ?? {});
 }
 
-export type BookMarginTarget = Readonly<FileIdentity & {root: string; folder: TFolder; scope?: BookFolderScope}>;
+export type BookAnnotationTarget = Readonly<FileIdentity & {root: string; folder: TFolder; scope?: BookFolderScope}>;
 /** Capture the exact destination and effective root when the annotation opens. */
-export function captureBookMarginTarget(app: App, file: TFile): BookMarginTarget | undefined {
-    const plugin = pluginById<BookMarginHost>(app, 'jack-library');
+export function captureBookAnnotationTarget(app: App, file: TFile): BookAnnotationTarget | undefined {
+    const plugin = pluginById<BookAnnotationHost>(app, 'jack-library');
     if (plugin?.readMediaFolderRevision) {
         try {
             const scope = captureBookFolderScope(app.vault, () => plugin.readMediaFolderRevision!());
@@ -116,18 +116,18 @@ export function captureBookMarginTarget(app: App, file: TFile): BookMarginTarget
             return undefined; // expected: unconfirmed, unassigned and replaced folders cannot open a write receipt
         }
     }
-    const folder = bookMarginFolder(app, file.path);
+    const folder = bookAnnotationFolder(app, file.path);
     if (!folder || !inBookFolder(file, folder.path) || app.vault.getFileByPath(file.path) !== file) return undefined;
     return {file, path: file.path, root: folder.path, folder};
 }
-function sameBookMarginTarget(app: App, target: BookMarginTarget): boolean {
-    const folder = bookMarginFolder(app, target.path);
+function sameBookAnnotationTarget(app: App, target: BookAnnotationTarget): boolean {
+    const folder = bookAnnotationFolder(app, target.path);
     return folder === target.folder && folder.path === target.root && target.file.path === target.path
         && inBookFolder(target.file, target.root) && app.vault.getFileByPath(target.path) === target.file;
 }
 // Obsidian's rendered Markdown and editor can omit a BOM or normalize CRLF.
 // The atomic comparison and Undo still use the original disk bytes.
-const marginViewText = (text: string): string => withoutBom(text).replace(/\r\n/gu, '\n');
+const annotationViewText = (text: string): string => withoutBom(text).replace(/\r\n/gu, '\n');
 
 export {statusPatch} from './status-change';
 
@@ -328,7 +328,7 @@ export class ProductionEdits {
         return undo;
     }
     /** The only custom Books-folder grant. The submitted action can change one captured annotation. */
-    async saveBookMargin(target: BookMarginTarget | undefined, displayed: string, highlight: MarginNoteHighlight, next: string, active: () => boolean): Promise<void> {
+    async saveBookAnnotation(target: BookAnnotationTarget | undefined, displayed: string, highlight: AnnotatedHighlight, next: string, active: () => boolean): Promise<void> {
         if (!target) throw new Error('Library: not a writable Book note');
         const checkEditor = () => {if (!active()) throw new Error('Library: the note changed; check again');};
         const current = () => {
@@ -339,7 +339,7 @@ export class ProductionEdits {
                 if (target.file.path !== target.path || this.app.vault.getFileByPath(target.path) !== target.file) {
                     throw new Error('Library: the note changed; check again');
                 }
-            } else if (!sameBookMarginTarget(this.app, target)) throw new Error('Library: the note changed; check again');
+            } else if (!sameBookAnnotationTarget(this.app, target)) throw new Error('Library: the note changed; check again');
         };
         current();
         const {file, path} = target;
@@ -347,12 +347,12 @@ export class ProductionEdits {
         current();
         const before = bookWriter ? await bookWriter.readScopedBookBytes(this.app.vault, file) : await this.app.vault.adapter.read(path);
         current();
-        if (marginViewText(before) !== marginViewText(displayed)) throw new Error('Library: the note changed; check again');
+        if (annotationViewText(before) !== annotationViewText(displayed)) throw new Error('Library: the note changed; check again');
         const {fm, body} = splitMediaFrontmatter(before);
         if (!isScopedBookNote(fm)) throw new Error('Library: not a writable Book note');
-        const {withMarginNote} = await import('./margin-note-transform');
+        const {withHighlightNote} = await import('./highlight-note-transform');
         current();
-        const change = withMarginNote(before, highlight, next);
+        const change = withHighlightNote(before, highlight, next);
         if (change.kind === 'none') return;
         if (!change.text.startsWith(before.slice(0, before.length - body.length))) throw new Error('Library: the note changed; check again');
         // The forward check owns the editor's lifetime. Undo owns the plugin session and file/root identity.
@@ -430,7 +430,7 @@ export class ProductionEdits {
         });
         return this.replaceScoped(checked, label, undefined, {guard: active, exactText: true}, undefined, originals);
     }
-    private async replaceScoped(docs: readonly Replacement[], label: string, afterUndo?: AfterUndo, options?: ReplaceOptions, book?: BookMarginTarget,
+    private async replaceScoped(docs: readonly Replacement[], label: string, afterUndo?: AfterUndo, options?: ReplaceOptions, book?: BookAnnotationTarget,
         originals?: ReadonlyMap<TFile, () => boolean>, playlistForward?: () => void): Promise<() => Promise<void>> {
         const checkRuntime = () => {
             if (options?.guard?.() === false) throw new ProductionEditCancelledError();
@@ -449,7 +449,7 @@ export class ProductionEdits {
         const planned = docs.map(({file, before, after, expectedIdentity, validate}) => {
             const path = expectedIdentity === undefined ? file.path : expectedIdentity.path, expectedFile = expectedIdentity === undefined ? file : expectedIdentity.file;
             const sameFile = () => file === expectedFile && file.path === path && (book
-                ? this.ownsSession() && book.file === file && book.path === path && sameBookMarginTarget(this.app, book)
+                ? this.ownsSession() && book.file === file && book.path === path && sameBookAnnotationTarget(this.app, book)
                 : (originals ? originals.get(file)?.() === true : productionTarget(file)) && this.app.vault.getFileByPath(path) === file);
             if (!sameFile()) throw new Error('Library: not a Library media note');
             const forward = book ? undefined : playlistForward ?? ProductionEdits.forwardGuard(this.app, file);
