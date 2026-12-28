@@ -393,8 +393,8 @@ function showFacts(body, details, kind, {facts, wide}, renderValue) {
             key.set("Cast", people.slice(0, 4));
             if (people.length > 4) rest.set("More cast", people.slice(4));
         }
-        const labels = {movie: ["Written by", "Studio"], tv: ["Genres", "Next episode", "Last aired"], book: ["Publisher"], game: ["Platforms", "Genres"]};
-        for (const label of labels[kind]) if (facts.has(label)) key.set(label, facts.get(label));
+        const labels = {movie: ["Screenplay", "Story", "Teleplay", "Writer", "Writing credits", "Studio"], tv: ["Genres", "Next episode", "Last aired"], book: ["Publisher"], game: ["Platforms", "Genres"]};
+        for (const label of labels[kind]) if ((kind !== "movie" || key.size < 3) && facts.has(label)) key.set(label, facts.get(label));
         if (kind === "book") {
             const subjects = cleanNames(details?.book?.subjects || people);
             if (subjects.length) key.set("Subjects", subjects.slice(0, 3));

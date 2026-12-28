@@ -61,9 +61,9 @@ function project(row: Credit, title: string): Title {
 export function tmdbCreditTitles(person: TmdbPerson, medium: 'movie' | 'tv'): Title[] {
     if (!eligible(person) || !idOk(person.id) || !text(person.name)) return [];
     const name = text(person.name);
-    // A TV cast credit can be a single guest appearance.
-    const labels = {Cast: medium === 'movie' ? 'Starring' : 'Cast ·', Director: 'Directed by', Writer: 'Written by', Creator: 'Created by'};
-    type Role = keyof typeof labels;
+    // One appearance or episode does not establish a starring or series-wide role.
+    const order = ['Cast', 'Director', 'Writer', 'Screenplay', 'Teleplay', 'Story', 'Creator'] as const;
+    type Role = typeof order[number];
     const titles = new Map<number, {row: Title; roles: Set<Role>}>();
     for (const group of ['cast', 'crew'] as const) {
         const credits: Credit[] = person.combined_credits?.[group];
@@ -72,20 +72,18 @@ export function tmdbCreditTitles(person: TmdbPerson, medium: 'movie' | 'tv'): Ti
             if (!eligible(credit) || credit.media_type !== medium || !idOk(credit.id)) continue;
             const title = titleOf(credit);
             const role = group === 'cast' ? 'Cast'
-                : credit.job === 'Director' ? 'Director'
-                : ['Writer', 'Screenplay', 'Story', 'Teleplay'].includes(credit.job ?? '') ? 'Writer'
-                : medium === 'tv' && credit.job === 'Creator' ? 'Creator' : '';
+                : order.find(job => job !== 'Cast' && job === credit.job && (job !== 'Creator' || medium === 'tv'));
             if (!title || !role) continue;
             const entry = titles.get(credit.id) ?? {row: project(credit, title), roles: new Set<Role>()};
             entry.roles.add(role);
             titles.set(credit.id, entry);
         }
     }
-    const order = Object.keys(labels) as Role[];
     return [...titles.values()].map(({row, roles}) => {
         const [first, ...rest] = order.filter(role => roles.has(role));
         const creditLabel = rest.length ? name + ' · ' + [first, ...rest.map(role => role.toLowerCase())].join(', ')
-            : labels[first] + ' ' + name;
+            : first === 'Director' && medium === 'movie' ? 'Directed by ' + name
+            : first === 'Creator' ? 'Created by ' + name : first + ' · ' + name;
         return {...row, creditLabel};
     }).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
 }

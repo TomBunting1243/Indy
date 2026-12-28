@@ -4,7 +4,7 @@ import creditSearch from '../vendor/add-media/credit-search.js';
 const person = {id: 8, name: 'Alex Doe', detail: 'Writing'};
 type Choice = typeof person & {developed?: number[]};
 type Row = {id: number};
-type Snapshot = {key: string; pending: boolean; rows: Row[]; exact?: Choice};
+type Snapshot = {key: string; pending: boolean; rows: Row[]; automatic?: Choice | null};
 const advance = () => vi.advanceTimersByTimeAsync(500);
 
 function setup(kind = 'movie') {
@@ -65,7 +65,7 @@ it('debounces edits, retains object identity and avoids calls from ordinary rere
     expect(f.state().rows).toEqual([]);
 });
 
-it.each(['Alex', person.name])('keeps partial names and namesakes inline for %s', async query => {
+it.each(['Alex', person.name])('requires an explicit choice for namesakes matching %s', async query => {
     const f = setup('tv');
     const people = Array.from({length: 5}, (_, i) => ({...person, id: i + 1, detail: 'Writing · ' + i}));
     f.lookup.mockResolvedValue(people);
@@ -137,6 +137,23 @@ it('retries only the failed stage and distinguishes zero credits from unavailabl
     expect(f.titles).toHaveBeenCalledTimes(2);
     expect(f.button('status').textContent).toMatch(/No credits found/);
     expect(f.button('retry')).toBeNull();
+});
+
+it('retries the same partial developer without looking up or fetching alternatives', async () => {
+    const f = setup('game');
+    const studio = {...person, name: 'Supergiant Games', developed: [34]};
+    f.lookup.mockResolvedValue([studio, {...person, id: 9, name: 'Supergiant Studios'}]);
+    f.titles.mockRejectedValueOnce(new Error());
+    f.update('Supergiant');
+    await advance();
+    expect(f.state().automatic).toBe(studio);
+    expect(f.button('status').textContent).toBe('Games unavailable.');
+    f.button('retry').click();
+    await advance();
+    expect(f.lookup).toHaveBeenCalledOnce();
+    expect(f.titles).toHaveBeenCalledTimes(2);
+    for (const [choice] of f.titles.mock.calls) expect(choice).toBe(studio);
+    expect(f.state().rows).toEqual([{id: 34}]);
 });
 
 it('suppresses ineligible and identity lookups and stays quiet for ordinary titles', async () => {

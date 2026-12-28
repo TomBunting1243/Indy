@@ -157,7 +157,8 @@ describe('plain credit search', () => {
     });
 
     it.each([
-        ['movie', 'Director', 'Directed by'], ['movie', 'Writer', 'Written by'], ['movie', 'Starring', 'Starring'],
+        ['movie', 'Director', 'Directed by'], ['movie', 'Writer', 'Writing credit ·'], ['movie', 'Starring', 'Cast ·'],
+        ['tv', 'Director', 'Director ·'], ['tv', 'Writer', 'Writing credit ·'], ['tv', 'Starring', 'Cast ·'],
         ['tv', 'Created By', 'Created by'], ['book', 'Author', 'By'], ['game', 'Developer', 'Developed by'],
     ] as const)('shows a text-only %s %s reason only on credit search rows', (medium, role, label) => {
         const h = fixture([entry('Example', 1, medium, {Director: 'Someone Else', [role]: 'Alex <b>Sample</b>'})]);

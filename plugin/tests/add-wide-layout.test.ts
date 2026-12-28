@@ -62,8 +62,10 @@ it.each([
         'By A. Reader420 pages · First published 1980', ['PublisherPress, Inc.', 'SubjectsHistory'], 'ISBN01234'],
     ['book', [['Author', 'A. Reader'], ['Published', '1980-02']], ['History', 'Travel', 'Roads', 'Maps'],
         'By A. ReaderPublished Feb 1980', ['SubjectsHistory, Travel, Roads'], 'More subjectsMaps'],
-    ['movie', [['Written by', 'Jo Bell'], ['Studio', 'One, Two']], ['A', 'B', 'C', 'D', 'E'],
-        '', ['CastA, B, C, D', 'Written byJo Bell', 'StudioOne, Two'], 'More castE'],
+    ['movie', [['Writing credits', 'Jo Bell'], ['Studio', 'One, Two']], ['A', 'B', 'C', 'D', 'E'],
+        '', ['CastA, B, C, D', 'Writing creditsJo Bell', 'StudioOne, Two'], 'More castE'],
+    ['movie', [['Screenplay', 'A'], ['Story', 'B'], ['Writer', 'C'], ['Studio', 'D']], ['E'],
+        '', ['CastE', 'ScreenplayA', 'StoryB'], 'WriterCStudioD'],
 ] as const)('keeps the first three %s rows distinct from the remaining details', (kind, facts, people, header, key, rest) => {
     installObsidianDom();
     const titles = document.createElement('div');

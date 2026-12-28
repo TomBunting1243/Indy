@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {creditQuery, exactCreditChoice, mergeCreditRows} from '../vendor/add-media/credit-match.js';
+import {automaticCreditChoice, creditQuery, exactCreditChoice, mergeCreditRows} from '../vendor/add-media/credit-match.js';
 
 it('accepts short, lowercase, multiword and international bare names without rewriting them', () => {
     for (const name of ['EA', '2K', 'Cher', '李安', '𐐀𐐀', 'a24', 'J. R. R. Tolkien', 'de la Cruz, Jr.', 'O’Connor', 'Studio  54', 'a'.repeat(120)]) {
@@ -30,6 +30,51 @@ it('chooses only a unique matching provider ID and retains the original candidat
     }
     const quoted = {id: 7, name: 'Studio “A”'};
     expect(exactCreditChoice([quoted], 'studio "a"')).toBe(quoted);
+});
+
+it('uses provider rank for partial names but gives a unique exact match priority', () => {
+    const first = Object.freeze({id: 1, name: 'Christopher Nolan'});
+    const next = {id: 2, name: 'Jonathan Nolan'};
+    const exact = {id: 3, name: 'Nolan'};
+    const company = {id: 4, name: 'Supergiant Games'};
+    expect(automaticCreditChoice([first, next], 'Nolan')).toBe(first);
+    expect(automaticCreditChoice([next, first], 'nola')).toBe(next);
+    expect(automaticCreditChoice([company, first], 'Nolan')).toBeNull();
+    expect(automaticCreditChoice([first, exact], 'Nolan')).toBe(exact);
+    expect(automaticCreditChoice([first, exact, {...exact, id: 5}], 'Nolan')).toBeNull();
+    for (const text of ['Supergiant', 'Superg', 'supergiant ga']) {
+        expect(automaticCreditChoice([company], text)).toBe(company);
+    }
+});
+
+it('matches normalized word starts and counts Unicode letters and digits for thresholds', () => {
+    const row = {id: 7, name: 'Renée O’Neill‑Lee, Jr.'};
+    for (const text of [" renee   o'nei ", 'Lee', 'Neill-Lee', 'rene']) {
+        expect(automaticCreditChoice([row], text)).toBe(row);
+    }
+    for (const text of ['Ren', 'née', 'eill', 'Le', "O'Ne", 'Jr.']) {
+        expect(automaticCreditChoice([row], text)).toBeNull();
+    }
+    const studio = {id: 8, name: 'スタジオ ジブリ'};
+    expect(automaticCreditChoice([studio], 'ジブリ')).toBe(studio);
+    expect(automaticCreditChoice([studio], 'スタジ')).toBeNull();
+    const short = {id: 9, name: 'EA'};
+    expect(automaticCreditChoice([short], 'EA')).toBe(short);
+});
+
+it('refuses ambiguous, unsafe or invalid choices and ignores hidden metadata', () => {
+    const row = {id: 1, name: 'Christopher Nolan'};
+    const other = {id: 2, name: 'Chris', alias: 'Nolan', known_for: ['Nolan']};
+    expect(automaticCreditChoice([other], 'Nolan')).toBeNull();
+    expect(automaticCreditChoice([row, {...row}], 'Nolan')).toBe(row);
+    expect(automaticCreditChoice([row, {...other, name: 'Chrístopher  NOLAN'}], 'Nolan')).toBeNull();
+    for (const id of [0, -1, '1', 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(automaticCreditChoice([{...row, id}, row], 'Nolan')).toBeNull();
+    }
+    for (const text of ['actor:Nolan', 'nm12345', 'Nolan\n', '[[Nolan]]', '2026', '']) {
+        expect(automaticCreditChoice([{id: 1, name: text + ' Studio'}], text)).toBeNull();
+    }
+    expect(automaticCreditChoice([], 'Nolan')).toBeNull();
 });
 
 it.each(['movie', 'tv', 'game'])('keeps leading exact %s hits, three credits, ordinary order and credit tail', kind => {

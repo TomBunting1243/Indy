@@ -3,7 +3,7 @@ import type {SearchCredit} from './search-credits';
 
 const jobs = new Map<string, SearchCredit['role']>([
     ['Director', 'Director'], ['Writer', 'Writer'], ['Screenplay', 'Writer'],
-    ['Story', 'Writer'], ['Creator', 'Created By'],
+    ['Story', 'Writer'], ['Teleplay', 'Writer'], ['Creator', 'Created By'],
 ]);
 
 // One saved person per row. Never fall back to indexing a malformed link or its destination.

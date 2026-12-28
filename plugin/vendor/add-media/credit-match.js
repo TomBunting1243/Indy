@@ -21,6 +21,14 @@ function normalized(value) {
 const validId = id => Number.isSafeInteger(id) && id > 0;
 
 function exactCreditChoice(candidates, text) {
+    return chooseCredit(candidates, text, false);
+}
+
+function automaticCreditChoice(candidates, text) {
+    return chooseCredit(candidates, text, true);
+}
+
+function chooseCredit(candidates, text, allowPartial) {
     const name = normalized(creditQuery(text));
     if (!name) return null;
     let choice = null;
@@ -29,7 +37,18 @@ function exactCreditChoice(candidates, text) {
         if (choice && choice.id !== row.id) return null;
         choice ??= row;
     }
-    return choice;
+    // A duplicate exact name already returned null above. For partial
+    // matches only the provider's first suggestion can win.
+    const first = candidates[0];
+    if (choice || !allowPartial || !validId(first?.id)) return choice;
+    const full = normalized(first.name);
+    const length = (name.match(/[\p{L}\p{Nd}]/gu) || []).length;
+    if (length < 3 || candidates.some(row => validId(row?.id) && row.id !== first.id && normalized(row.name) === full)) return null;
+    for (let at = full.indexOf(name); at >= 0; at = full.indexOf(name, at + 1)) {
+        if (/[\p{L}\p{M}\p{Nd}]$/u.test(full.slice(0, at))) continue;
+        if (length >= 4 || !/^[\p{L}\p{M}\p{Nd}]/u.test(full.slice(at + name.length))) return first;
+    }
+    return null;
 }
 
 function mergeCreditRows(ordinaryRows, autoCreditRows, query, kind) {
@@ -51,4 +70,4 @@ function mergeCreditRows(ordinaryRows, autoCreditRows, query, kind) {
     return [...ordinary.slice(0, at), ...extra.slice(0, 3), ...ordinary.slice(at), ...extra.slice(3)];
 }
 
-module.exports = {creditQuery, exactCreditChoice, mergeCreditRows};
+module.exports = {automaticCreditChoice, creditQuery, exactCreditChoice, mergeCreditRows};

@@ -59,7 +59,7 @@ for (const kind of ['movie', 'tv'] as const) {
         expect(f.person).toHaveBeenCalledExactlyOnceWith(7);
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({id: 3, existingStatus: 'Queue'});
-        const label = kind === 'movie' ? 'Starring A. Reed' : 'Cast · A. Reed';
+        const label = 'Cast · A. Reed';
         expect(tmdb.item(rows[0])).toMatchObject({title: kind === 'movie' ? 'North' : 'South',
             meta: label + (kind === 'movie' ? ' · TMDB 8.0' : ' · ★ 8.0'), metaShort: label, badge: 'Queue'});
         expect(f.request).not.toHaveBeenCalled();

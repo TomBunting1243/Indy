@@ -1,4 +1,4 @@
-const { creditQuery, exactCreditChoice } = require("./credit-match");
+const { creditQuery, automaticCreditChoice } = require("./credit-match");
 
 // Each edit owns its own snapshot, even if the user returns to the same text.
 // The picker still owns the normal title search and explicitly chosen filters.
@@ -16,24 +16,24 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
     }
     async function search(id, query) {
         if (!current(id)) return;
-        let candidates, exact;
+        let candidates, automatic;
         try {
             // IGDB can issue a second request after a full page of companies.
             candidates = game ? await source.lookup(query, () => current(id)) : await source.lookup(query);
             if (!current(id)) return;
-            exact = exactCreditChoice(candidates, query);
+            automatic = automaticCreditChoice(candidates, query);
         } catch {
             if (current(id)) publish({...snapshot, pending: false, error: "lookup"});
             return;
         }
-        publish({...snapshot, candidates, exact, pending: !!exact});
-        if (exact) await titles(id, exact);
+        publish({...snapshot, candidates, automatic, pending: !!automatic});
+        if (automatic) await titles(id, automatic);
     }
-    async function titles(id, exact) {
+    async function titles(id, automatic) {
         if (!current(id)) return;
         let rows;
         try {
-            rows = await source.titles(exact);
+            rows = await source.titles(automatic);
         } catch {
             if (current(id)) publish({...snapshot, pending: false, error: "titles"});
             return;
@@ -53,9 +53,9 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
         publish({key, chosen, candidates: [], rows: [], pending});
     }
     function retry() {
-        const id = ++revision, {exact, key} = snapshot;
+        const id = ++revision, {automatic, key} = snapshot;
         publish({...snapshot, pending: true, error: undefined});
-        if (exact) void titles(id, exact);
+        if (automatic) void titles(id, automatic);
         else void search(id, creditQuery(key));
     }
     function destroy() {
@@ -66,7 +66,7 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
     let painted, paintedHost, authorAction, stacked;
     function paint(host, state, books, onlyChoices = false) {
         if (destroyed || !state || state !== snapshot) return false;
-        const {key, chosen, candidates, exact, pending, error, rows} = state;
+        const {key, chosen, candidates, automatic, pending, error, rows} = state;
         const action = book && books?.settled && creditQuery(key) ? bookAction(books.rows, key) : "";
         const matchedAuthor = action === "match";
         // Keep native button focus and expansion through unrelated title repaints.
@@ -81,7 +81,7 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
         paintedHost = host;
         authorAction = action;
         if (keepChoices) {
-            host.querySelector(".jp-credit-choice").disabled = !!exact && pending;
+            host.querySelector(".jp-credit-choice").disabled = !!automatic && pending;
             for (const node of host.querySelectorAll(".jp-credit-status,.jp-credit-retry")) node.remove();
         } else {
             host.replaceChildren();
@@ -118,10 +118,10 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
             const heading = game ? "Choose a developer" : "Choose a person";
             const group = game ? "Developers" : "People";
             element("span", "label", onlyChoices ? heading : group);
-            const choices = exact ? [exact, ...candidates.filter(choice => choice !== exact)] : candidates;
+            const choices = automatic ? [automatic, ...candidates.filter(choice => choice !== automatic)] : candidates;
             function add(choice) {
                 const control = button("choice", choice.name, () => choose(choice), choice.detail);
-                control.disabled = choice === exact && pending;
+                control.disabled = choice === automatic && pending;
                 if (!onlyChoices && choice === choices[0]) {
                     const titles = game ? "games by" : source.kind === "tv" ? "shows with" : "movies with";
                     control.setAttribute("aria-label", "Show only " + titles + " " + choice.name);
@@ -143,8 +143,9 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
                 expand(expandedBefore);
             }
         }
-        if (exact && !pending && !error && !rows.length) status(game ? "No games found." : "No credits found.");
-        if ((chosen || exact)?.developed?.length > 100) status("First 100 games");
+        if (automatic && pending && onlyChoices) status(game ? "Loading games…" : "Loading credits…");
+        if (automatic && !pending && !error && !rows.length) status(game ? "No games found." : "No credits found.");
+        if ((chosen || automatic)?.developed?.length > 100) status("First 100 games");
         if (error) {
             status(error === "titles" ? (game ? "Games unavailable." : "Credits unavailable.")
                 : game ? "Developer search unavailable." : "People search unavailable.");

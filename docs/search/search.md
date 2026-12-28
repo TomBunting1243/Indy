@@ -31,7 +31,7 @@ Plain text ranks an exact title first, then titles beginning with the query, the
 
 ### Find titles by name
 
-Type `Greta Gerwig` to find films she directed, wrote or appeared in. Title matches come first. A match by name shows the credit under the title, such as **Written by Greta Gerwig**. You can also search for a TV creator, director, writer or actor, a book author or a game developer.
+Type `Greta Gerwig` to find films she directed, wrote or appeared in. Title matches come first. A match by name shows the credit under the title, such as **Directed by Greta Gerwig**. When a note groups writing roles together, the result says **Writing credit**. You can also search for a TV creator, director, writer or actor, a book author or a game developer.
 
 Each word must start a word in the same person’s or studio’s name. Try `Gerw`, `Jet Li` or `U K Le Guin`. A two-letter search such as `Li` matches a complete name word. A single letter on its own searches titles only.
 
