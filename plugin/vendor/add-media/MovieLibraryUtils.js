@@ -393,6 +393,7 @@ async function replaceExistingMovie(host, file, payload, options) {
         if (!recovery && scoped?.verifyPlaylists) await scoped.verifyPlaylists();
         await vault.process(doc.file, current => {
             assertCurrent(doc, mode);
+            scoped?.checkEditor(doc.file, current, recovery);
             if (recovery && current === doc.before) return current;
             if (current !== (recovery ? doc.after : doc.before)) throw new Error("Movie Add: newer edits preserved.");
             if (recovery) return doc.before;
@@ -421,6 +422,7 @@ async function replaceExistingMovie(host, file, payload, options) {
             if (mode === "undo") for (const doc of changed) {
                 if (scoped && !doc.acknowledged) continue;
                 const text = await read(doc, mode);
+                scoped?.checkEditor(doc.file, text, true);
                 if (text !== doc.after && text !== doc.before) throw new Error("Movie Add: newer edits prevent Undo.");
             }
             for (const doc of [...changed].reverse()) {
