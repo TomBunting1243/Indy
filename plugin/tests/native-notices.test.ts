@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {Notice, type TFile} from 'obsidian';
 import {LibraryBasesRenderer} from '../src/bases-renderer';
+import {EditorSurfaces} from '../src/editor-surfaces';
 import {QueueJournal} from '../src/queue-journal';
 import {ProductionEdits} from '../src/production-edits';
 import {clearRecentChanges, recentChanges, showToast, undoRecent, undoToast} from '../src/undo-toast';
@@ -203,6 +204,52 @@ function queueFixture() {
     };
     return {...fixture, journal, renderer, paths: entries.map(entry => entry.file.path)};
 }
+
+it.each(['direct', 'editor'])('keeps the %s batch Undo when a later status save owns the journal', async surface => {
+    const {app, texts, writes, journal, paths} = queueFixture();
+    const [first, second, third] = paths.map(path => app.vault.getFileByPath(path)!);
+    const original = new Map(texts);
+    const batch = await journal.setStatuses([first, second].map(file => ({file, status: 'Watching'})));
+    expect(batch.changed).toBe(2);
+    if (surface === 'editor') {
+        const editor = Object.assign(Object.create(EditorSurfaces.prototype), {journal});
+        editor.groupNotice('Saved', batch.id);
+    } else undoToast('Saved', () => journal.undo(batch.id));
+    const id = recentChanges()[0].id;
+    const next = journal.setStatuses([{file: third, status: 'Watching'}]);
+    expect(journal.status().pending).toBe(true);
+    const press = notices[0].buttons.get('Undo')!;
+    press(); press();
+    await next;
+    await settle();
+    expect(writes).toHaveLength(3);
+    expect(recentChanges()[0]).toMatchObject({id, stale: false, busy: false});
+    expect(notices[1].text).toContain('queue move is in progress');
+    const retry = notices[1].buttons.get('Retry Undo')!;
+    retry(); retry();
+    await undoRecent(id);
+    await settle();
+    expect(writes).toHaveLength(5);
+    for (const file of [first, second]) expect(texts.get(file.path)).toBe(original.get(file.path));
+    expect(texts.get(third.path)).toContain('Status: Watching');
+    expect(recentChanges()).toHaveLength(0);
+    expect(journal.status()).toEqual({pending: false, undoEntries: 1});
+});
+
+it('does not retry a plain move pending error from inside a restore', async () => {
+    const {app, journal, paths, writes} = queueFixture();
+    const file = app.vault.getFileByPath(paths[0])!;
+    const batch = await journal.setStatuses([{file, status: 'Watching'}]);
+    undoToast('Saved', () => journal.undo(batch.id));
+    const restore = vi.spyOn(app.vault, 'process').mockRejectedValueOnce(new Error('move pending'));
+    notices[0].buttons.get('Undo')!();
+    await settle();
+    expect(notices[1].buttons.size).toBe(0);
+    expect(recentChanges()[0].stale).toBe(true);
+    await undoRecent(recentChanges()[0].id);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(writes).toHaveLength(1);
+});
 
 it('refuses Undo during a second move, then retries the original journal entry exactly once', async () => {
     const {renderer, texts, writes, journal, paths: [first, second]} = queueFixture();

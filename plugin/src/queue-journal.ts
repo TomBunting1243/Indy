@@ -1,3 +1,4 @@
+import {QueueMoveInProgress} from './queue-move-in-progress';
 import {NoteFeedback} from './undo-feedback';
 import {editorsAgree, NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {orderMedium, orderValue, selectionSnapshot, type OrderField, type OrderPin, type OrderScope} from './base-order';
@@ -509,7 +510,7 @@ export class QueueJournal {
     }
 
     async undo(id: string): Promise<void> {
-        if (this.#pending) throw Error('move pending');
+        if (this.#pending) throw new QueueMoveInProgress();
         const entries = this.#journal.get(id);
         if (!entries) throw Error('Undo unavailable');
         this.#pending = true;

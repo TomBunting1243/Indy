@@ -1,3 +1,5 @@
+import {QueueMoveInProgress} from './queue-move-in-progress';
+export {QueueMoveInProgress};
 import {toastMessage, undoFailure as writerUndoFailure} from './undo-feedback';
 export {toastMessage} from './undo-feedback';
 import {libraryMotionReduced, onLibraryMotionChange} from './motion-preference';
@@ -149,12 +151,6 @@ export function recentChanges(): readonly RecentChange[] {return changes.slice()
 export function onRecentChanges(fn: () => void): () => void {listeners.add(fn); return () => {listeners.delete(fn);};}
 let session = 0;
 export function clearRecentChanges(): void {session++; changes = []; current?.hide(); changed();}
-
-/** Raised only before starting a queue restore, while another move owns the queue. */
-export class QueueMoveInProgress extends Error {
-    readonly retryableUndo = true;
-    constructor() {super('A queue move is in progress. Try Undo again when it finishes.');}
-}
 
 function undoFailure(error: unknown, label?: string): string {
     return error instanceof QueueMoveInProgress ? error.message : writerUndoFailure(error, label);
