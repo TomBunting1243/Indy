@@ -42,6 +42,15 @@ function pageUndo(app: App, file: TFile, path: string, content: string, session:
     };
 }
 
+// The scanner exposes each opener and hides the contents of fenced examples.
+// Count all Library blocks, even when only a strict top-level declaration can own a page.
+function inspectLibraryFences(body: string, visit: (line: string, start: number) => void) {
+    const opener = /^ {0,3}(?:(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]{1,4}) {0,3})*(?:\x60{3,}|~{3,})[ \t]*library(?:[ \t]|$)/u;
+    inspectMarkdown(body, (line, start, hidden) => {
+        if (!hidden && opener.test(line)) visit(line, start);
+    }, {standaloneDollar:true, standaloneDetailsClose:true});
+}
+
 export function matchesLibraryPage(text: string, page: LibraryPage): boolean {
     try {
         let body = text.replace(/^\uFEFF/u, '').replace(/\r\n/gu, '\n');
@@ -52,9 +61,9 @@ export function matchesLibraryPage(text: string, page: LibraryPage): boolean {
             body = parsed.body;
         }
         let count = 0, matched = false;
-        inspectMarkdown(body, (line, start, hidden) => {
-            if (hidden || line !== '```library') return;
+        inspectLibraryFences(body, (line, start) => {
             count++;
+            if (line !== '```library') return;
             const view = page === 'Highlights'
                 ? parseLibraryDirective(/^```library\n([\s\S]*?)\n[ \t]{0,3}```+[ \t]*(?=\n|$)/u.exec(body.slice(start))?.[1] ?? '')
                 : /^```library\nview (?:Resources\/Views\/)?([\w-]+)(?:\/view\.js)?(?:[ \t]+([^\n]*))?\n```(?=\n|$)/u.exec(body.slice(start));
@@ -62,33 +71,37 @@ export function matchesLibraryPage(text: string, page: LibraryPage): boolean {
             const args = parseHubInput(view[2] || '{}');
             matched = !!args && typeof args === 'object' && !Array.isArray(args)
                 && (typeof page !== 'number' || ('year' in args && args.year === page));
-        }, {standaloneDollar:true, standaloneDetailsClose:true});
+        });
         return count === 1 && matched;
     } catch {return false;}
 }
 
 async function createPage(app: App, name: string, path: string, page: LibraryPage, active: () => boolean, session: () => boolean): Promise<TFile | null> {
     const {vault} = app;
-    const hasAlias = () => {
+    const hasAlias = (includeHome = false) => {
         const files = vault.getAllLoadedFiles?.() ?? vault.getMarkdownFiles();
-        return hasHubAlias(files, path) || page === 'Highlights' && hasHubAlias(files, legacyHighlightsPath);
+        return hasHubAlias(files, path) || page === 'Highlights' && hasHubAlias(files, legacyHighlightsPath)
+            || includeHome && hasHubAlias(files, HOME_PATH);
+    };
+    const guardFile = (file: TFile, expected: string) => {
+        const {mtime, ctime, size} = file.stat;
+        return () => file.path === expected && vault.getFileByPath(expected) === file
+            && file.stat.mtime === mtime && file.stat.ctime === ctime && file.stat.size === size;
     };
     if (page === 'Highlights' && hasAlias()) throw new Error('Library: ambiguous page path');
     // The former path is read-only. Personal notes there do not own the Highlights destination.
     const legacyFile = () => page === 'Highlights' ? vault.getFileByPath(legacyHighlightsPath) : null;
-    const isLegacyPage = async (file: TFile) => {
-        const {mtime, size} = file.stat;
+    const isLegacyPage = async (file: TFile, current = guardFile(file, legacyHighlightsPath)) => {
         const text = await vault.read(file);
         if (!active()) return false;
-        if (file.path !== legacyHighlightsPath || legacyFile() !== file || file.stat.mtime !== mtime || file.stat.size !== size) {
-            throw new Error('Library: page changed');
-        }
+        if (!current()) throw new Error('Library: page changed');
         if (matchesLibraryPage(text, 'Highlights')) return true;
         // A callout can render a block without establishing ownership of the entire note.
-        const unquoted = text.replace(/^[ \t]*>[ \t>]*/gmu, '');
-        for (const candidate of unquoted.matchAll(/(?:\x60{3,}|~{3,})[ \t]*library[ \t]*\r?\n\s*view\s+(\S+)/gu)) {
-            if (dashboardViewName(candidate[1]) === 'library-highlights') throw new Error('Library: ambiguous page');
-        }
+        const unquoted = text.replace(/^\uFEFF/u, '').replace(/^[ \t]*>[ \t>]*/gmu, '');
+        inspectLibraryFences(unquoted, (line, start) => {
+            const candidate = /^\s*view\s+(\S+)/u.exec(unquoted.slice(start + line.length));
+            if (candidate && dashboardViewName(candidate[1]) === 'library-highlights') throw new Error('Library: ambiguous page');
+        });
         return false;
     };
     const prior = legacyFile();
@@ -117,23 +130,29 @@ async function createPage(app: App, name: string, path: string, page: LibraryPag
     try {
         if (!active()) return null;
         const occupied = await vault.adapter.exists(path);
-        if (!active()) return null;
-        const legacyOnDisk = page === 'Highlights' && !occupied && await vault.adapter.exists(legacyHighlightsPath);
-        if (!active() || !await verified() || !active()) return null;
+        if (!active() || !home) return null;
+        const homeCurrent = guardFile(home, HOME_PATH);
+        if (!await verified() || !active()) return null;
         // Sync may have supplied either page while the confirmation was open.
-        const homeMtime = home?.stat.mtime;
+        const legacyOnDisk = page === 'Highlights' && !occupied && await vault.adapter.exists(legacyHighlightsPath);
+        if (!active()) return null;
         const legacy = occupied ? null : legacyFile();
-        const reuse = legacy && await isLegacyPage(legacy);
+        const legacyCurrent = legacy ? guardFile(legacy, legacyHighlightsPath) : () => !legacyFile();
+        const reuse = legacy && await isLegacyPage(legacy, legacyCurrent);
+        if (!active()) return null;
+        // A file may reach disk before the vault index. Do not await another read before create.
+        const taken = occupied || await vault.adapter.exists(path);
         if (!active()) return null;
         const existing = vault.getFileByPath(path);
         if (existing) return existing;
-        if (occupied || vault.getAbstractFileByPath(path) || hasAlias()) {
+        if (taken || vault.getAbstractFileByPath(path) || hasAlias(true)) {
             new Notice(`Another note already uses this path. ${path}`);
             return null;
         }
+        if (!legacyCurrent()) throw new Error('Library: page changed');
         if (reuse) return legacy;
         if (legacyOnDisk && !vault.getAbstractFileByPath(legacyHighlightsPath)) throw new Error('Library: page unavailable');
-        if (legacy && (vault.getFileByPath(HOME_PATH) !== home || home?.stat.mtime !== homeMtime)) return null;
+        if (!homeCurrent()) return null;
         try {created = await vault.create(path, bytes);}
         catch (error) {
             const winner = vault.getFileByPath(path);

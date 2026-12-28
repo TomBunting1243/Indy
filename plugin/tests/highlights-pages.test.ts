@@ -142,6 +142,34 @@ it('keeps Reviews and annual page ownership strict', () => {
     }
 });
 
+it.each(['~~~library', '````library', '  ~~~~ library  ', '> ````library', '- ~~~library'])
+('refuses mixed page ownership with a second visible %s block', async opener => {
+    const marker = /[~`]+/u.exec(opener)![0];
+    const indent = opener.startsWith('>') ? '> ' : opener.startsWith('-') ? '  ' : '';
+    const second = opener + '\n' + indent + 'view library-reviews {}\n' + indent + marker + '\n';
+    for (const target of [path, legacy]) {
+        const m = createPageApp(), text = block('library-margins') + second;
+        m.addFile(target, text);
+        await open(m);
+        expect(m.opened).toEqual([]);
+        expect(m.writes).toEqual([]);
+        expect(m.texts.get(target)).toBe(text);
+        expect(confirmAction).not.toHaveBeenCalled();
+    }
+    expect(matchesLibraryPage(second + block('library-highlights'), 'Highlights')).toBe(false);
+});
+
+it('ignores literal fenced examples when identifying or ruling out a saved page', async () => {
+    const examples = '`````markdown\n' + block('library-margins') + '~~~library\nview library-reviews {}\n~~~\n`````\n';
+    expect(matchesLibraryPage(examples + oldPage.slice(1), 'Highlights')).toBe(true);
+    const m = createPageApp();
+    m.addFile(legacy, examples);
+    await open(m);
+    expect(m.opened.map(o => o.file.path)).toEqual([path]);
+    expect(m.texts.get(legacy)).toBe(examples);
+    expect(m.writes.map(write => write.path)).toEqual([path]);
+});
+
 it.each([oldPage + block('library-reviews'), block('library-margins').replace('{}', '[]'), block('library-margins').replace('{}', '{"x":1,"x":2}')])
 ('refuses to duplicate an ambiguous old page', async text => {
     const m = createPageApp();
@@ -296,6 +324,53 @@ it.each([path, legacy])('refuses creation if %s exists on disk but has not loade
     await open(m);
     expect(m.opened).toEqual([]);
     expect(m.writes).toEqual([]);
+    expect(toast).not.toHaveBeenCalled();
+});
+
+it.each([['Library/Library.md', path], [legacy, path], ['Library/Library.md', legacy]])
+('protects a disk-only arrival during the final read of %s before creating at %s', async (reading, arriving) => {
+    const m = createPageApp(), paused = deferred<void>(), resume = deferred<void>();
+    if (reading === legacy) m.addFile(legacy, 'My notes');
+    const read = m.raw.vault.read;
+    vi.spyOn(m.raw.vault, 'read').mockImplementation(async file => {
+        const text = await read(file);
+        if (vi.mocked(confirmAction).mock.calls.length && file.path === reading) {
+            paused.resolve();
+            await resume.promise;
+        }
+        return text;
+    });
+    vi.spyOn(m.raw.vault.adapter, 'exists').mockImplementation(async candidate => m.texts.has(candidate));
+    const action = open(m);
+    await paused.promise;
+    m.texts.set(arriving, 'New writing\r\n');
+    resume.resolve();
+    await action;
+    expect(m.writes).toEqual([]);
+    expect(m.opened).toEqual([]);
+    expect(m.texts.get(arriving)).toBe('New writing\r\n');
+    expect(toast).not.toHaveBeenCalled();
+});
+
+it.each(['Home changed', 'legacy replaced', 'legacy changed', 'alias arrived', 'session ended', 'Highlights synced'])
+('revalidates state across the last disk check when %s', async change => {
+    const m = createPageApp(), file = m.addFile(legacy, 'My notes');
+    const home = m.raw.vault.getFileByPath('Library/Library.md')!;
+    const read = vi.spyOn(m.raw.vault, 'read');
+    vi.spyOn(m.raw.vault.adapter, 'exists').mockImplementation(async candidate => {
+        if (candidate === path && read.mock.calls.at(-1)?.[0] === file) {
+            if (change === 'Home changed') home.stat.size++;
+            if (change === 'legacy replaced') m.addFile(legacy, oldPage);
+            if (change === 'legacy changed') file.stat.ctime++;
+            if (change === 'alias arrived') m.addFile(path.toLowerCase(), 'My writing');
+            if (change === 'session ended') reload(m);
+            if (change === 'Highlights synced') m.addFile(path, oldPage);
+        }
+        return m.files.has(candidate);
+    });
+    await open(m);
+    expect(m.writes).toEqual([]);
+    expect(m.opened.map(o => o.file.path)).toEqual(change === 'Highlights synced' ? [path] : []);
     expect(toast).not.toHaveBeenCalled();
 });
 
