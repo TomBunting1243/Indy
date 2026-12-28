@@ -9,11 +9,12 @@ Use the Node.js version in [plugin/.nvmrc](plugin/.nvmrc) and npm. Run the follo
 ```sh
 cd plugin
 npm ci
-npm run typecheck
 npm run lint
 npm test
 npm run build
 ```
+
+The build runs the TypeScript check before bundling. For a type check on its own, run `npm run typecheck`.
 
 The production build writes `main.js`, `manifest.json` and `styles.css` to `plugin/dist/`. Keep those three files together. The manifest in `dist` records hashes for the script and stylesheet. Copying a source manifest into a built installation breaks that check.
 

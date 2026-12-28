@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {TheaterWatchFlow, readTheaterRevision, type RevisionValue} from '../src/theater-flow';
 import type {MovieLogDraft} from '../src/production-bridge-movie';

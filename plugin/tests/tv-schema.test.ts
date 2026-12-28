@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
 import {normalizeTvLink, tvEpisodeCode, tvIdentity, tvNoteKind} from '../src/tv-schema';
 
