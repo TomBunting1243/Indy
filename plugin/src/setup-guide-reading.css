@@ -1,3 +1,18 @@
+.ls-workflow .ls-practice-sheet .setting-item.ls-reading-page .setting-item-info {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+}
+
+.ls-workflow .ls-practice-sheet .setting-item.ls-reading-page .setting-item-description {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.ls-workflow .ls-practice-sheet .setting-item.ls-reading-page .setting-item-control {
+    min-width: min(5rem, 100%);
+}
+
 .ls-workflow .ls-reading-episode .library-finish-art {
     display: none;
 }

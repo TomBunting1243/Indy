@@ -44,7 +44,7 @@ function progress(parent: HTMLElement, ctx: GuideContext) {
         heading: 'Update progress', labelFields: true, quickDates: false,
         image: item.manual ? '' : guideThumbnails.book, icon: 'book-open', meta: item.creator,
         groups: [[
-            {key: 'page', name: 'Current page', type: 'number', min: 0, ...(pages ? {max: pages} : {}), step: 1,
+            {key: 'page', name: 'Current page', cls: 'ls-reading-page', type: 'number', min: 0, ...(pages ? {max: pages} : {}), step: 1,
                 value: page, desc: description(), onChange: (value: string, setting) => {
                     page = value.trim() ? Number(value) : NaN;
                     setting.setDesc(description());

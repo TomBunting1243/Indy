@@ -5,6 +5,7 @@ import {statusToneOf} from './status-tone';
 import {createGuideWatch} from './setup-guide-playing';
 import {practicePicker, type PracticePicker, type PracticeStep} from './setup-guide-add-picker';
 import {guideBase, guideFolder, guideRecord, type GuideAdd, type GuideContext, type GuideExample, type GuideMedium} from './setup-guide-model';
+import {guideStatusPatch} from './setup-guide-status';
 
 const media = {
     movie: {title: 'Add movie', label: 'Movies', icon: 'film', source: 'tmdb', provider: 'TMDB', initial: 'Queue',
@@ -65,11 +66,9 @@ function quickNote(parent: HTMLElement, ctx: GuideContext, id: string) {
 }
 
 function manualRow(ctx: GuideContext): GuideExample {
-    const {items, add} = ctx.state;
-    let count = 1;
-    while (items.some(row => row.id === 'manual-' + count)) count++;
+    const {add} = ctx.state;
     return {
-        id: add.manualId ?? 'manual-' + count, medium: add.medium, manual: true, title: add.manualTitle.trim(),
+        id: add.manualId ?? ctx.nextManualId(), medium: add.medium, manual: true, title: add.manualTitle.trim(),
         inLibrary: false, creator: '', year: 0, status: 'Backlog', local: false, images: [], log: [],
         episode: 0, page: 0, minutes: 0, poster: '',
     };
@@ -173,7 +172,8 @@ export function mountGuideAdd(parent: HTMLElement, ctx: GuideContext): void {
         }
         const status = displayStatus(add.destination, medium);
         const verb = !row.inLibrary ? 'Added' : status === row.status ? 'Updated' : 'Moved';
-        ctx.add({...record, inLibrary: true, status}, verb + ' ' + guideBase(row) + (verb === 'Updated' ? '' : ' to ' + status));
+        ctx.add({...record, inLibrary: true, ...guideStatusPatch(row, status)},
+            verb + ' ' + guideBase(row) + (verb === 'Updated' ? '' : ' to ' + status));
     }
 
     if (manual) {

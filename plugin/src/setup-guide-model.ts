@@ -29,6 +29,7 @@ export interface GuideExample {
 }
 
 export interface GuideWatchDraft {
+    readonly title: string;
     date: string;
     mode: string;
     name: string;
@@ -79,6 +80,7 @@ export interface GuideContext {
     example: Readonly<GuideExample>;
     go(view: GuideView, id?: string, exercise?: {add?: GuideAdd; search?: string}): void;
     back(): void;
+    nextManualId(): string;
     save(patch: Partial<GuideExample>, message: string): void;
     add(item: GuideExample, message: string): void;
     undo(): void;

@@ -22,11 +22,14 @@ export function createGuideWatch(ctx: GuideContext, item: Readonly<GuideExample>
     const title = rewatch ? 'Log rewatch' : 'Log watch';
     const today = guideToday();
     const initial: GuideWatchDraft = {
+        title: item.title,
         date: today, mode: '', name: '', theater: '', grade: rewatch ? '' : item.grade ?? '',
         favorite: Boolean(item.favorite), review: '', notes: '', later: false,
     };
     const drafts = adding ? (ctx.state.add.watchDrafts ??= {}) : undefined;
-    const d = drafts ? (drafts[item.id] ??= initial) : initial;
+    const pending = drafts?.[item.id];
+    const d = pending?.title === item.title ? pending : initial;
+    if (drafts) drafts[item.id] = d;
     const error = () => {
         if (!validReleaseDay(d.date, today)) return 'Choose a valid date on or before today.';
         if (d.mode === 'Service or format' && !serviceName(d.name)) return d.name.trim() ? 'Use a name without links, brackets or vertical bars.' : 'Enter a name.';
@@ -62,7 +65,7 @@ export function createGuideWatch(ctx: GuideContext, item: Readonly<GuideExample>
             screen.setError(message);
             if (!picker) screen.setPrimary(primaryText, !message);
         };
-        function bind<K extends keyof GuideWatchDraft>(key: K) {
+        function bind<K extends Exclude<keyof GuideWatchDraft, 'title'>>(key: K) {
             return (value: GuideWatchDraft[K]) => {
                 if (ctx.signal.aborted || !screen.root.isConnected || screen.root.closest('[hidden], [inert]')) return;
                 d[key] = value;
