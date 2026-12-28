@@ -2,7 +2,9 @@ import {createRequire} from 'node:module';
 import type {TvImportResult} from '../src/list-add-tv';
 import {webcrypto} from 'node:crypto';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createMockApp, MarkdownView, Notice, TFolder, TFile} from './obsidian-mock';
+import * as obsidian from 'obsidian';
+import {createBundledAddServices} from '../src/bundled-add-media';
+import {createMockApp, installObsidianDom, MarkdownView, Notice, TFolder, TFile} from './obsidian-mock';
 import {bindCreationPosterReader, creationPosterPeers, stageCreationPoster} from '../src/creation-poster';
 import {createTvScopedImportPort} from '../src/list-add-tv';
 import {splitMediaFrontmatter} from '../src/media-frontmatter';
@@ -178,6 +180,63 @@ it.each(['isolated','Canvas','changed JPEG'] as const)('keeps the exact image re
     }
     expect(f.files.has(season)).toBe(mode==='changed JPEG');
 });
+it.each(['native','legacy','dirty','replaced','changed JPEG','late edit','shared'] as const)
+('offers TV Retry Undo only for a verified remaining season and poster (%s)',async mode=>{
+    installObsidianDom();
+    const f=fixture(), season=f.directory+'/Season 1.md';
+    const title=await f.add(), file=await f.port.writer.create(season,'Season.');
+    await f.port.writer.verifyCommit();
+    const [image]=f.binary.keys(), original=vi.mocked(f.app.fileManager.trashFile).getMockImplementation()!;
+    const trash=vi.spyOn(f.app.fileManager,'trashFile').mockImplementationOnce(async target=>{
+        expect(target).toBe(file);
+        if(mode==='dirty')sourceEditor(f,file,()=> 'Unsaved');
+        if(mode==='replaced')f.addFile(season,'Season.');
+        if(mode==='changed JPEG')f.binary.set(image,Uint8Array.of(255,216,8,2,3,255,217).buffer);
+        throw Error('trash busy');
+    }).mockImplementation(original);
+    const host=document.body.appendChild(document.createElement('div'));
+    class Receipt {
+        constructor(message:string|DocumentFragment) {host.replaceChildren(message);}
+        hide() {host.replaceChildren();}
+        addButton(label:string,run:()=>void) {
+            const button=host.appendChild(document.createElement('button'));
+            button.textContent=label;button.onclick=()=>{this.hide();run();};
+        }
+    }
+    const prior=Object.getOwnPropertyDescriptor(DocumentFragment.prototype,'createDiv');
+    if(mode==='legacy') {
+        Reflect.deleteProperty(Receipt.prototype,'addButton');
+        Object.defineProperty(DocumentFragment.prototype,'createDiv',{value:HTMLElement.prototype.createDiv,configurable:true});
+    }
+    Object.assign(f.raw.metadataCache,{on:f.raw.vault.on,offref:f.raw.vault.offref});
+    const service=createBundledAddServices(f.app,{...obsidian,Notice:Receipt} as unknown as typeof obsidian);
+    const action=(text:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
+    try {
+        service.queue.enqueue({label:'TV',quiet:true,run:()=>({files:[title],undo:f.port.writer.undo})});
+        await vi.waitFor(()=>expect(action('Undo')).toBeDefined());
+        action('Undo')!.click();
+        await vi.waitFor(()=>expect(host.textContent).toContain("Couldn't undo"));
+        expect(f.files.has(season)).toBe(true);expect(f.binary.has(image)).toBe(true);
+        const retry=action('Retry Undo');
+        if(mode==='dirty'||mode==='replaced'||mode==='changed JPEG') {
+            expect(retry).toBeUndefined();return;
+        }
+        expect(f.files.has(f.path)).toBe(false);expect(retry).toBeDefined();
+        if(mode==='late edit')sourceEditor(f,file,()=> 'New edit');
+        if(mode==='shared')f.addFile('Shared.canvas',image);
+        retry!.click();
+        await vi.waitFor(()=>expect(host.textContent).toContain(mode==='late edit'?"Couldn't undo":'Undid TV'));
+        expect(action('Retry Undo')).toBeUndefined();
+        expect(f.files.has(season)).toBe(mode==='late edit');
+        expect(f.binary.has(image)).toBe(mode==='late edit'||mode==='shared');
+        expect(trash.mock.calls.filter(([target])=>target===title)).toHaveLength(1);
+    } finally {
+        service.dispose();host.remove();
+        if(prior)Object.defineProperty(DocumentFragment.prototype,'createDiv',prior);
+        else Reflect.deleteProperty(DocumentFragment.prototype,'createDiv');
+    }
+});
+
 it('never substitutes a detached file object with the same path during the series create acknowledgement',async()=>{
     const f=fixture(), create=f.raw.vault.create;
     vi.spyOn(f.raw.vault,'create').mockImplementation(async(p,after)=>{

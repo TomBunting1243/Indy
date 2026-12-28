@@ -299,7 +299,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         changes.set(path, change);
     }
 
-    async function reverse(change: NoteChange, recheck?: () => void): Promise<void> {
+    async function reverse(change: NoteChange, recheck?: () => void): Promise<'trashFailed' | void> {
         const {path, file, before, after} = change;
         if (await read(file, path) !== after || !sameFile(file, path) || !editorsAgree(app,file,after)) throw retained(path);
         if (before === undefined) {
@@ -308,6 +308,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
             recheck?.();
             try {await moveToTrash(app, file);}
             catch (error) {
+                if (vault.getAbstractFileByPath(path) === file && await vault.adapter.exists(path)) return 'trashFailed';
                 if (vault.getAbstractFileByPath(path) || await vault.adapter.exists(path)) throw error;
                 changes.delete(path);
                 return;
@@ -352,8 +353,8 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                     || file.stat.size !== stat.size || !editorsAgree(app,file,after)) throw retained(path);
             }
         };
-        if (guardPeers && notes.length) {
-            for (const {file, path, after} of notes) if (await read(file, path) !== after || !editorsAgree(app,file,after)) throw retained(path);
+        const preflight = async (remaining: NoteChange[]) => {
+            for (const {file, path, after} of remaining) if (await read(file, path) !== after || !editorsAgree(app,file,after)) throw retained(path);
             const verifiedImages: Array<() => void> = [];
             for (const [path, poster] of posters) {
                 try {verifiedImages.push(await poster.verify(changes.get(path)?.file,true));}
@@ -363,13 +364,18 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                 }
             }
             for (const verify of verifiedImages) verify();
-        }
+        };
+        if (guardPeers && notes.length) await preflight(notes);
         const failed = [...uncertain];
+        let failedTrash = 0;
         for (const change of notes) {
             try {
                 const poster = posters.get(change.path);
                 const verifiedImage = await poster?.verify(change.file,true);
-                await reverse(change, () => {recheckNotes(); verifiedImage?.();});
+                if (await reverse(change, () => {recheckNotes(); verifiedImage?.();}) === 'trashFailed') {
+                    failedTrash++;
+                    failed.push(change.path);
+                }
             }
             catch {
                 // expected: an unverified reversal must report the affected path and retain its receipt.
@@ -377,7 +383,20 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
             }
         }
         // A later retry must still own every JPEG until *all* note reversals finish.
-        if (failed.length && posters.size) throw incomplete(retainedPaths());
+        if (failed.length && posters.size) {
+            const error = incomplete(retainedPaths());
+            // Only rejected trash calls with acknowledged, still-owned notes qualify.
+            // The queue retries this journal, which preflights the remainder again.
+            if (!rollback && failedTrash === failed.length && failedTrash === changes.size) {
+                try {
+                    await preflight([...changes.values()]);
+                    checkOriginal();
+                    recheckNotes();
+                } catch {throw error;}
+                throw Object.assign(error, {retryableUndo: true});
+            }
+            throw error;
+        }
         for (const [notePath, poster] of posters) {
             try {
                 if (uncertain.has(notePath) || changes.has(notePath)) throw retained(notePath);
