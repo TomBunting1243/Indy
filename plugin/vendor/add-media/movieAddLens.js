@@ -1,3 +1,4 @@
+const tmdbCreditSource = require("./tmdb-credit-source");
 const { searchProblem, addProblem } = require("./JackMediaServices");
 /*
  * movieAddLens — Add Movie sheet.
@@ -274,8 +275,8 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             const genres = providerGenres.length ? providerGenres : named(fm.Genres ?? existing?.genres);
             const genre = genres.slice(0, 2).join(", ");
             const rating = !local && tmdbScore(movie);
-            const meta = [directors[0], runtime, genre, rating].filter(Boolean).join(" · ");
-            const metaShort = directors[0] || runtime || genres[0] || rating || "";
+            const meta = [movie.creditLabel, directors[0], runtime, genre, rating].filter(Boolean).join(" · ");
+            const metaShort = movie.creditLabel || directors[0] || runtime || genres[0] || rating || "";
             const status = word(existing?.status || fm.Status), grade = word(ratingOf(fm));
             const badge = [status, grade].filter(Boolean).join(" · ");
             const title = cleanTitle(word(movie.title)) || word(movie.original_title);
@@ -964,7 +965,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         const openManual = (current) => {
             if (!scoped || current.step || current.busy || onlineAdds || pausedSearch || !current.modalEl.isConnected || current.modalEl.inert) return;
             const picker = current.picker;
-            const query = printedTitle(picker.input.value, Lens, tmdbSchema);
+            const query = printedTitle((picker.manualInput ?? picker.input.value), Lens, tmdbSchema);
             const initial = Schemas.parseMediaLink(query) ? "" : query;
             // A destination choice does not turn a suggestion into an edited title.
             // Personal details for an old suggestion must not follow a different film.
@@ -1234,7 +1235,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 if (rows.length === 1 && !paneMode() && !(preserveExistingStatus && playlistNames.length)) {
                     return { text: "Details…", enabled: !pendingMovie(rows[0]), run: () => { if (!pendingMovie(rows[0])) openDetails(current, rows[0]); } };
                 }
-                return scoped && current.source === "tmdb" && !manualOffer
+                return scoped && current.source === "tmdb" && (!manualOffer || current.picker?.hasCreditMatches)
                     ? { text: "Add without lookup", enabled: !current.busy && !onlineAdds, run: () => openManual(current) } : null;
             },
             swipe: {
@@ -1258,6 +1259,9 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     placeholder: () => "Search TMDB",
                     preview,
                     previewControls: paneControls,
+                    ...(scoped && !options.enableBulkSelection && !preserveExistingStatus && {
+                        creditSearch: tmdbCreditSource("movie", tp, scoped, () => !closed && !pausedSearch && sheet, annotate)
+                    }),
                     remote: {
                         delay: 260,
                         pageSize: 20,

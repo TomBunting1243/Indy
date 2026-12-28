@@ -1,3 +1,4 @@
+import type {SearchCredit} from './search-credits';
 import {playlistDestinationRole, playlistTarget} from './playlist-target';
 import {isScopedBookNote, isScopedBookPath} from './book-folder-scope';
 import {freezeCacheGraph, freezeCachedResults, type DeepReadonly} from './readonly-cache';
@@ -18,7 +19,7 @@ import {premiseProperty,premiseText,researchText} from './page-records';
 export type {Episode, SeasonProgress, ShowProgress} from './tv-model';
 
 export type Frontmatter = Record<string, unknown>;
-export interface MediaRow {playlists?: string[]; file: TFile; frontmatter: Frontmatter; title: string; year: unknown; status?: unknown;}
+export interface MediaRow {bodyCredits?: readonly SearchCredit[]; playlists?: string[]; file: TFile; frontmatter: Frontmatter; title: string; year: unknown; status?: unknown;}
 export interface ReaderDocument {id: string | number; title: string; summary: string; author: string; site: string; saved: string; words: number; tags: string[]; location: string; url?: string; source?: string;}
 export interface ReaderSnapshot {at?: string; docs: ReaderDocument[];}
 export interface ReadwiseRow {kind: 'book' | 'article' | 'podcast' | 'reader'; file?: TFile; doc?: ReaderDocument; title: string; summary: string; authors: string[]; site: string; topics: string[]; tags: string[]; date: string; year: number | null; minutes: number | null; favorite: boolean; linked: boolean; where: string;}
@@ -28,6 +29,11 @@ export interface ReadwiseMatchPage {total: number; counts: Record<string, number
 export interface ResearchRequest {note: TFile; fm: Frontmatter;}
 export interface ResearchState {source: TFile; requests: ResearchRequest[]; request: ResearchRequest | null; status: string | null; dossier: {date: string; items: number} | null;}
 const SLICE_MS = 8;
+interface CreditState {
+    dirty: Set<string>;
+    results: Map<string, readonly SearchCredit[]>;
+    requested: boolean;
+}
 export type MovieIndexScope = MediaFolder;
 type ResolvedFolder = Extract<MediaFolder, {folder: TFolder}>;
 type FolderStates = Partial<Record<Medium, ResolvedFolder | null>>;
@@ -128,6 +134,9 @@ export class LibraryIndex {
     private pendingMedia: Record<Medium, Set<string>> = {movie: new Set(), tv: new Set(), book: new Set(), game: new Set()};
     private byMedium = new Map<Medium, Map<string, MediaRow>>();
     private readwiseFiles = new Map<string, ReadwiseRow>();
+    private credits = new Map<Medium, CreditState>();
+    private creditJobs = new Map<Medium, CreditState>();
+    private creditVersion = 0;
     private rowLists = new Map<Medium, MediaRow[]>();
     private readwiseList: ReadwiseRow[] | null = null;
     private readwiseMatchesCache = new Map<string, ReadwiseMatch[]>();
@@ -189,7 +198,11 @@ export class LibraryIndex {
         // Body-only changes invalidate derived TV/dossier caches without re-indexing stale metadata.
         this.watch(app.vault, app.vault.on('modify', file => {
             if (!(file instanceof TFile) || !this.admitsPath(file.path)) return;
-            if (file.extension === 'md') this.invalidate([file.path]);
+            if (file.extension === 'md') {
+                const record = this.records.get(file.path);
+                if (record?.file === file && record.medium) this.dirtyCredits(record.medium, file.path);
+                this.invalidate([file.path]);
+            }
         }));
         this.watch(app.vault, app.vault.on('delete', file => this.change(file, file.path, true)));
         this.watch(app.vault, app.vault.on('rename', (file, oldPath) => this.change(file, oldPath)));
@@ -295,6 +308,11 @@ export class LibraryIndex {
             const next = scope === undefined ? undefined : this.currentFolder(scope);
             if (previous === next || (previous && next && previous.folder === next.folder && previous.path === next.path)) continue;
             this.mediaFolders[medium] = next;
+            // Each selection owns a distinct state, including a switch away and back.
+            if (this.credits.has(medium)) {
+                this.credits.set(medium, {dirty: new Set(), results: new Map(), requested: false});
+                this.creditVersion++;
+            }
             if (medium === 'movie') this.movieScopeVersion++;
             for (const folder of [previous, next]) {
                 const root = folder === undefined ? FOLDERS[medium] : folder?.path;
@@ -402,6 +420,8 @@ export class LibraryIndex {
     }
     private setMedia(path: string, record: IndexedFile, media: ClassifiedMedia) {
         if (record.medium) {
+            const credits = this.credits.get(record.medium);
+            if (credits?.results.delete(path) || credits?.dirty.delete(path)) this.creditVersion++;
             this.byMedium.get(record.medium)?.delete(path);
             this.rowLists.delete(record.medium);
         }
@@ -411,6 +431,7 @@ export class LibraryIndex {
             let rows = this.byMedium.get(media.medium);
             if (!rows) this.byMedium.set(media.medium, rows = new Map<string, MediaRow>());
             rows.set(path, media.row);
+            this.dirtyCredits(media.medium, path);
             this.rowLists.delete(media.medium);
         }
     }
@@ -552,6 +573,68 @@ export class LibraryIndex {
         }
         return [...names];
     }
+    get searchCreditsRevision(): number { return this.creditVersion; }
+    isSearchCreditsPending(medium: Medium): boolean {
+        const state = this.credits.get(medium);
+        return !!state && !!this.scopedFolderPath(medium) && (state.dirty.size > 0 || this.creditJobs.get(medium) === state);
+    }
+    private dirtyCredits(medium: Medium, path: string) {
+        const state = this.credits.get(medium);
+        if (!state || state.dirty.has(path)) return;
+        state.results.delete(path);
+        state.dirty.add(path);
+        this.rowLists.delete(medium);
+        this.creditVersion++;
+    }
+    /** Only a caller with a search demand starts work. Warm calls never scan the roster. */
+    ensureSearchCredits(medium: Medium): void {
+        if (!this.isReady || (medium !== 'tv' && medium !== 'movie') || !this.scopedFolderPath(medium)) return;
+        let state = this.credits.get(medium);
+        if (!state) {
+            state = {dirty: new Set(this.byMedium.get(medium)?.keys()), results: new Map(), requested: false};
+            this.credits.set(medium, state);
+        }
+        if (!state.dirty.size) return;
+        if (this.creditJobs.has(medium)) { state.requested = true; return; }
+        this.creditJobs.set(medium, state);
+        const batch = state.dirty;
+        state.dirty = new Set();
+        state.requested = false;
+        void this.buildCredits(medium, state, batch);
+    }
+    private async buildCredits(medium: 'tv' | 'movie', state: CreditState, batch: Set<string>) {
+        try {
+            const {scanCredits} = await import('./search-credit-body');
+            if (this.credits.get(medium) !== state) return;
+            await scanCredits(medium, batch, {
+                current: () => this.credits.get(medium) === state,
+                row: path => state.dirty.has(path) ? undefined : this.byMedium.get(medium)?.get(path),
+                member: file => this.isScopedMember(medium, file),
+                metadata: this.app.metadataCache,
+                frontmatter: file => this.rawFrontmatter(file),
+                read: file => this.readAdmittedText(file),
+                results: state.results,
+                now: this.options.now ?? (() => performance.now()),
+                sliceMs: SLICE_MS, yieldSlice: () => this.nextSlice(),
+            });
+        } catch {
+            // If the optional module or scheduler fails, settle this batch with metadata only.
+        } finally {
+            this.creditJobs.delete(medium);
+            const current = this.credits.get(medium);
+            if (current === state) {
+                this.creditVersion++;
+                this.rowLists.delete(medium);
+                this.notify([...batch]);
+            }
+            if (current?.requested) this.ensureSearchCredits(medium);
+        }
+    }
+    private creditFields(medium: Medium, row: MediaRow) {
+        const credits = this.credits.get(medium)?.results.get(row.file.path);
+        return credits && this.byMedium.get(medium)?.get(row.file.path) === row && this.isScopedMember(medium, row.file)
+            ? {bodyCredits: credits.map(credit => ({...credit}))} : {};
+    }
     /** Invalidated synchronously, before the batched changed event. */
     watchRowList(medium: Medium) {
         const list = this.rowLists.get(medium);
@@ -569,7 +652,7 @@ export class LibraryIndex {
         const directory = (root ?? FOLDERS[medium]) + '/Playlists';
         // Movie projections may themselves be arrays/objects. Reuse the defensive
         // metadata values so these fields cannot leak the index's internal snapshot.
-        return rows.map((row, i) => ({...row, frontmatter: frontmatter[i],
+        return rows.map((row, i) => ({...row, frontmatter: frontmatter[i], ...this.creditFields(medium, row),
             ...((medium === 'tv' || medium === 'game') && row.frontmatter.Playlists != null
                 ? {playlists: this.playlistNames(row, medium, directory)} : {}),
             ...(medium === 'movie' ? {year: frontmatter[i].Year ?? '', status: frontmatter[i].Status} : {})}));
@@ -740,6 +823,7 @@ export class LibraryIndex {
         this.refs.forEach(({owner, ref}) => owner.offref(ref)); this.refs = [];
         this.canceledSlices.forEach(cancel => cancel()); this.canceledSlices.clear(); this.finishReady();
         for (const paths of Object.values(this.pendingMedia)) paths.clear();
+        this.credits.clear(); this.creditJobs.clear();
         this.cache.clear(); this.records.clear(); this.byMedium.clear(); this.readwiseFiles.clear(); this.unsearched.clear(); this.rowLists.clear(); this.readwiseList = null; this.readwiseSearch.clear(); this.readwiseWords.clear(); this.readwiseTopics.clear(); this.readwiseMatchesCache.clear(); this.readwiseCounts = new WeakMap(); this.readwiseTreeOrder = undefined; this.readwiseDateOrder = undefined; this.batchListeners.clear(); this.flushing?.(); this.flushing = null; this.pending.clear(); this.byFolder.clear();
     }
 }

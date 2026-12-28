@@ -30,6 +30,8 @@ export interface LibraryLensDeps {
     unchanged?: () => (() => boolean) | undefined;
     folder?(): string | null | undefined;
     folderRevision?(): number | undefined;
+    ensureCredits?(): void;
+    creditsPending?(): boolean;
     pending?(verifiedPlaylist?: TFile): boolean;
     active?(): boolean;
     canOpen?(file: TFile): boolean;
@@ -76,6 +78,7 @@ function baseWarning<R>(def: MediaDef, lens: Lens, schema: Schema<R>, folder: st
     }
     details.push('This Base reads stored note properties directly.');
     if (lens.text) details.push('Each word must appear in the title or other stored properties. Accents and links can change matches.');
+    if (lens.text && (def.key === 'movie' || def.key === 'tv')) summary.push('Bases skip names that appear only in the Credits section.');
     if (lens.group) summary.push('This Base leaves out grouping.');
     const filters = new Set<string>();
     for (const token of lens.tokens ?? []) {
@@ -157,9 +160,11 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
     let builder: LensBuilderModal | null = null;
     let retired = false;
     let rowCount = rows.length;
+    let searchingCredits = false;
+    const pending = (created?: TFile) => deps.pending?.(created) === true || (searchingCredits && deps.creditsPending?.() === true);
     const progress = (shown: number) => {
         if (deps.folder?.() === null) return 'Folder unavailable';
-        if (deps.pending?.()) return shown ? `${shown.toLocaleString()} so far` : 'Indexing…';
+        if (pending()) return shown ? `${shown.toLocaleString()} so far` : 'Indexing…';
         return '';
     };
     const picker = mountPicker<MediaRow>(host, {
@@ -170,6 +175,11 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         facets: def.facets, flags: def.flags,
         lens: args.lens ? {...parse(stringValue(args.lens), schema), ...(args.sort ? {sort: stringValue(args.sort)} : {})} : undefined,
         rows,
+        beforeCompute: lens => {
+            searchingCredits = !!lens.text && (def.key === 'movie' || def.key === 'tv')
+                && (!args.medium || args.medium === def.key) && deps.folder?.() !== null;
+            if (searchingCredits) deps.ensureCredits?.();
+        },
         countLabel: (shown, total) => progress(shown) || (shown === total ? total.toLocaleString() : `${shown.toLocaleString()} of ${total.toLocaleString()}`),
         placeholder: lens => lens.tokens.length ? `Filter ${def.noun[1]}` : mobile || progress(0) ? `Search ${def.noun[1]}` : libraryPlaceholder(def, rowCount),
         item: row => {const item = libraryItem(def, row, f => deps.cover(f)), thumbs = deps.thumbnails, width = thumbs?.width(120) ?? 360, source = thumbs?.supported ? deps.coverFile?.(row.file) ?? null : null; if (source && thumbs) {item.thumbKnown = thumbs.known(source, width); item.thumb = () => thumbs.get(source, width);}
@@ -183,7 +193,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         saved: deps.saved, separateSaveAction: true,
         empty: ({lens, total, clear, clearSearch}) => {
             if (deps.folder?.() === null) return {icon: 'folder-x', title: `Choose a folder for ${def.noun[1]} in Library settings`};
-            if (deps.pending?.()) return {icon: 'clock', title: `Still indexing ${def.noun[1]}…`};
+            if (pending()) return {icon: 'clock', title: `Still indexing ${def.noun[1]}…`};
             if (!total) return {icon: def.icon, title: `No ${def.noun[1]} in this folder yet`};
             const recovery = lens.tokens.length ? {text: 'Clear filters', onClick: clear} : {text: 'Clear search', onClick: clearSearch};
             return {icon: 'search-x', title: `No ${def.noun[1]} match`, actions: [recovery]};
@@ -337,7 +347,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                 const {signal: reviewSignal} = this.playlistReview;
                 offerPlaylist({app, signal: reviewSignal, medium: def.key, read: deps.read, active: () => deps.active?.() !== false,
                     rows: picker.items, name: state.name.trim() || suggestLensName(def, lens, schema),
-                    pending: created => deps.pending?.(created) === true, unchanged: deps.unchanged,
+                    pending, unchanged: deps.unchanged,
                     current: () => !reviewSignal.aborted && ownsBuilder() && !this.writing && destination.value() === 'playlist' && chosen === deps.folder?.()
                         && version === deps.folderRevision?.() && query === JSON.stringify(picker.lens),
                     results: baseline => run(snapshotRows(deps.rows(), baseline), lens, schema).groups.flatMap(([, group]) => group),

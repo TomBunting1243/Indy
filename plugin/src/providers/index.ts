@@ -148,7 +148,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
         oauthFlight = {identity,promise}; try {return await promise;} finally {if (oauthFlight?.promise === promise) oauthFlight = null;}
     }
     const gameFields = 'id,name,summary,storyline,first_release_date,rating,total_rating,cover.image_id,cover.url,genres.name,platforms.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,websites.url,websites.category';
-    async function igdbQuery<T>(endpoint: 'games' | 'external_games', identity: string, body: string, decode: (items: IgdbQueryRow[]) => T): Promise<T> {
+    async function igdbQuery<T>(endpoint: 'games' | 'external_games' | 'companies', identity: string, body: string, decode: (items: IgdbQueryRow[]) => T): Promise<T> {
         active('igdb'); const clientId = key(keys,'igdb','jack-library-igdb-client-id'), clientSecret = key(keys,'igdb','jack-library-igdb-client-secret'), token = await igdbToken(clientId,clientSecret);
         try {
             return await checked({provider:'igdb',identity,url:'https://api.igdb.com/v4/' + endpoint,method:'POST',headers:{'Client-ID':clientId,Authorization:'Bearer ' + token,'Content-Type':'text/plain'},body,secrets:[clientId,clientSecret,token]}, raw => {
@@ -169,7 +169,42 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
             return result as IgdbGame[];
         });
     }
+    type IgdbDeveloper = {id: number; name: string; developed: number[]};
     const igdb = {
+        async developers(name: string, current: () => boolean = () => true): Promise<IgdbDeveloper[]> {
+            const term = input('igdb', name);
+            const invalid = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+            if ([...term].length < 2 || invalid.test(name)) throw new ProviderError('igdb', 'input');
+            // Published titles can belong to other studios. Request only developed games.
+            const quoted = JSON.stringify(term), key = term.toLowerCase();
+            const lookup = (pattern: string) => igdbQuery('companies', 'developers:' + pattern,
+                `fields id,name,developed; where name ~ ${pattern} & developed != null; limit 20;`, result => {
+                    if (result.length > 20) throw new ProviderError('igdb', 'payload');
+                    return result.map(row => {
+                        const {id, name} = row, {developed} = object('igdb', row);
+                        if (typeof name !== 'string' || !name.trim() || invalid.test(name)
+                            || !Array.isArray(developed) || !developed.every((game): game is number => typeof game === 'number' && Number.isSafeInteger(game) && game > 0))
+                            throw new ProviderError('igdb', 'payload');
+                        return {id, name: name.trim(), developed: [...new Set(developed)]};
+                    });
+                });
+            // Only raw pages are shared. A stale picker must not trigger the next lookup.
+            if (!current()) return [];
+            const broad = await lookup(`*${quoted}*`);
+            if (!current()) return [];
+            // A full page can hide another studio with the same name, even if one is visible.
+            const exact = (studio: IgdbDeveloper) => studio.name.toLowerCase() === key;
+            let extra: IgdbDeveloper[] = [];
+            if (broad.length === 20) {
+                extra = (await lookup(quoted)).filter(exact);
+                if (!current()) return [];
+            }
+            const choices = new Map<number, IgdbDeveloper>();
+            for (const studio of [...extra, ...broad.filter(exact), ...broad]) {
+                if (studio.developed.length && studio.name.toLowerCase().includes(key) && !choices.has(studio.id)) choices.set(studio.id, studio);
+            }
+            return [...choices.values()].slice(0, 20);
+        },
         async art(id: number): Promise<{cover: string; artworks: string[]}> {
             positive('igdb', id);
             return igdbQuery('games', `art:${id}`, `fields cover.image_id,artworks.image_id; where id = ${id}; limit 1;`, result => {

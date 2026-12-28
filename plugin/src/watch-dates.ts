@@ -1,4 +1,4 @@
-import {monthDate} from './display-format';
+import {monthDate} from './display-format.ts';
 
 /** Current queue position and download availability are independent of viewing history.
  * Dates and service counts can describe the same watches. Never sum the sources. */

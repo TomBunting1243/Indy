@@ -2,14 +2,14 @@ import {verifiedHub, isHubContent, HOME_PATH, isReservedHubPath} from './hub-own
 import {App, MarkdownView, Menu, Notice, setIcon, type Plugin} from 'obsidian';
 import {reportError} from './error-report';
 import type {HubSection} from './hub-sections';
-import {MEDIA} from './dashboard-definitions';
+import {NAVIGATION} from './dashboard-navigation';
 import type {LibraryIndex} from './lens-index';
 import type {Medium} from './media-lens-schemas';
 
 type Counts = Pick<LibraryIndex, 'isReady' | 'rows'>;
 interface LibraryDestination {id: string; name: string; label: string; path: string; icon: string; medium?: Medium;}
 const media = (medium: Medium, id: string, name: string): LibraryDestination => {
-    const {label, hubNote: path, icon} = MEDIA[medium];
+    const {label, hubNote: path, icon} = NAVIGATION[medium];
     return {id, name, label, path, icon, medium};
 };
 
@@ -21,7 +21,7 @@ export const MEDIA_LIBRARIES: readonly LibraryDestination[] = [
     media('game', 'open-games', 'Open Games'),
 ];
 export function hubDefinition(medium: Medium) {
-    const {key,hubNote,statuses} = MEDIA[medium];
+    const {key,hubNote,statuses} = NAVIGATION[medium];
     return {key,hubNote,statuses};
 }
 export const COMPANION_NOTES = {
@@ -76,7 +76,7 @@ async function openDestination(app: App, path: string, section: HubSection | und
             return;
         }
         const {offerHubNote} = await import('./library-hub-note');
-        const statuses = hub.medium ? MEDIA[hub.medium].statuses : [];
+        const statuses = hub.medium ? NAVIGATION[hub.medium].statuses : [];
         if (mayCreate()) file = await offerHubNote(app, {...hub, statuses}, mayCreate, hubOptions.receiptActive);
         if (!file) return;
     }

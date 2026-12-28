@@ -114,12 +114,13 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
 
         // Placeholders render on every keystroke; count the library once.
         const counts = {};
+        const credits = new WeakMap();
         const igdbItem = (game) => ({
             title: game.name,
             year: year(game),
-            meta: [(game.platforms || []).map((platform) => platform.abbreviation || platform.name).filter(Boolean).slice(0, 4).join(", "), (game.genres || []).map((genre) => genre.name).slice(0, 2).join(", "), game.total_rating_count >= 5 ? `★ ${Math.round(game.total_rating)}` : ""].filter(Boolean).join(" · "),
+            meta: [credits.get(game), (game.platforms || []).map((platform) => platform.abbreviation || platform.name).filter(Boolean).slice(0, 4).join(", "), (game.genres || []).map((genre) => genre.name).slice(0, 2).join(", "), game.total_rating_count >= 5 ? `★ ${Math.round(game.total_rating)}` : ""].filter(Boolean).join(" · "),
             platforms: (game.platforms || []).map(platform => platform.abbreviation || platform.name).filter(Boolean).join(", "),
-            metaShort: game.total_rating_count >= 5 ? `★ ${Math.round(game.total_rating)}` : "",
+            metaShort: credits.get(game) || (game.total_rating_count >= 5 ? `★ ${Math.round(game.total_rating)}` : ""),
             cover: game.cover?.image_id && !sheet?.step ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : "",
             icon: "gamepad-2",
             badge: game.existingStatus,
@@ -352,7 +353,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                 render(body) {
                     const field = form.section(body, "Title").createDiv({ cls: "jp-field" });
                     input = field.createEl("input", { cls: "jp-input", attr: { type: "text", "aria-label": "Title", autocomplete: "off" } });
-                    const query = printedTitle(picker.input.value, Lens, igdbSchema);
+                    const query = printedTitle((picker.manualInput ?? picker.input.value), Lens, igdbSchema);
                     const plainTitle = !Schemas.parseMediaLink(query)
                         && !/^(?:[a-z][a-z\d+.-]*:\/\/|www\.)/iu.test(query);
                     input.value = manualTitle ?? (plainTitle ? query : "");
@@ -407,6 +408,59 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
 
         /* Links and lists: IGDB and Steam links, or a list of titles. */
         const fields = "fields id,name,first_release_date,cover.image_id,genres.name,platforms.abbreviation,platforms.name,total_rating,total_rating_count,category,game_type,slug;";
+        // Keep each company's developed IDs with its immutable choice on this sheet.
+        const studios = new WeakSet();
+        const positive = id => Number.isSafeInteger(id) && id > 0;
+        const label = text => typeof text === "string" && text.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text);
+        const invalid = () => new Error("Invalid IGDB result");
+        const creditSearch = {
+            kind: "game",
+            async lookup(text, current) {
+                const provider = igdbProvider("developers");
+                const rows = current ? await provider.developers(text, current) : await provider.developers(text);
+                return rows.map(({ id, name, developed }) => {
+                    if (!positive(id) || !label(name) || !Array.isArray(developed) || !developed.length || !developed.every(positive)) throw invalid();
+                    const count = developed.length;
+                    const detail = `${count} ${count === 1 ? "game" : "games"} developed · IGDB #${id}`;
+                    const choice = Object.freeze({ id, name, detail, developed: Object.freeze([...developed]) });
+                    studios.add(choice);
+                    return choice;
+                });
+            },
+            async titles(choice) {
+                if (!studios.has(choice)) throw invalid();
+                const current = sheet, picker = current.picker;
+                const live = async () => await waitForSearch(current) && current.picker === picker;
+                if (!await live()) return [];
+                const ids = new Set(choice.developed.slice(0, 100));
+                let rows;
+                try {
+                    rows = await igdb(`${fields} where id = (${[...ids].join(",")}); limit 100;`);
+                } catch (error) {
+                    if (!await live()) return [];
+                    throw error;
+                }
+                if (!await live()) return [];
+                // Project display fields only. Provider data must never select a local file or manual writer.
+                const games = rows.map(({ id, name, cover, genres, platforms, first_release_date, total_rating, total_rating_count, category, game_type, slug }) => {
+                    if (!ids.delete(id) || !label(name)
+                        || (cover !== undefined && (typeof cover?.image_id !== "string" || !/^[\w-]+$/u.test(cover.image_id)))
+                        || (slug !== undefined && (typeof slug !== "string" || !/^[a-zA-Z0-9-]+$/u.test(slug)))
+                        || (genres !== undefined && (!Array.isArray(genres) || !genres.every(g => label(g?.name))))
+                        || (platforms !== undefined && (!Array.isArray(platforms) || !platforms.every(p => label(p?.name) && (p.abbreviation === undefined || label(p.abbreviation)))))
+                        || (first_release_date !== undefined && (!Number.isSafeInteger(first_release_date) || Math.abs(first_release_date) > 8640000000000))
+                        || (total_rating_count >= 5 && total_rating === undefined)
+                        || (total_rating !== undefined && (!Number.isFinite(total_rating) || total_rating < 0 || total_rating > 100))
+                        || ![total_rating_count, category, game_type].every(n => n === undefined || Number.isSafeInteger(n) && n >= 0)) throw invalid();
+                    return { id, name, first_release_date, total_rating, total_rating_count, category, game_type, slug,
+                        cover: cover && { image_id: cover.image_id }, genres: genres?.map(g => ({ name: g.name })),
+                        platforms: platforms?.map(p => ({ name: p.name, abbreviation: p.abbreviation })) };
+                });
+                const results = annotate(games);
+                for (const row of results) credits.set(row, `Developed by ${choice.name}`);
+                return results;
+            }
+        };
         // Only a unique provider match can preselect a pasted link. A Steam app ID
         // identifies the external row, not the IGDB game used for the second lookup.
         const linkedGame = (rows, matches) => {
@@ -527,6 +581,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                 igdb: {
                     label: "IGDB",
                     schema: igdbSchema,
+                    ...(manualAvailable ? { creditSearch } : {}),
                     facets: ["genre", "platform", "kind", "decade", "library"],
                     flags: ["new"],
                     placeholder: () => "Search IGDB",

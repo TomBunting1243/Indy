@@ -182,11 +182,16 @@ export class SavedViews extends MobileModal {
         let restore: Entry | undefined;
         const detail = viewing && this.detail;
         const unavailable = viewing && plugin.index.scopedFolderPath(viewing.medium) === null;
-        const pending = viewing && !unavailable && (!plugin.index.isReady || plugin.index.isMediaPending(viewing.medium));
+        let searchingCredits = false;
+        const pendingIndex = (medium: Medium, created?: TFile) => !plugin.index.isReady || plugin.index.isMediaPending(medium, created)
+            || (searchingCredits && plugin.index.isSearchCreditsPending(medium));
         if (viewing) {
             this.changedTitles = new WeakSet();
             const {medium, lens} = viewing, definition = schema(medium);
-            const rows = unavailable ? [] : run<LibrarySchemaRow>(plugin.index.rows(medium), parse(lens, definition), definition).items as MediaRow[];
+            const parsed = parse(lens, definition);
+            searchingCredits = !unavailable && !!parsed.text && (medium === 'movie' || medium === 'tv');
+            if (searchingCredits) plugin.index.ensureSearchCredits(medium);
+            const rows = unavailable ? [] : run<LibrarySchemaRow>(plugin.index.rows(medium), parsed, definition).items as MediaRow[];
             for (const row of rows) {
                 const offer = captureHistory(plugin, medium, row, valid);
                 if (!offer) continue;
@@ -247,6 +252,7 @@ export class SavedViews extends MobileModal {
         if (viewing && unavailable) stateLine(root, {kind: 'failed', signal,
             text: 'The selected ' + MEDIA[viewing.medium].label + ' folder is unavailable. Check your Library settings.',
             action: {label: 'Try again', onClick: () => {if (current()) this.load(viewing);}}});
+        const pending = viewing && !unavailable && pendingIndex(viewing.medium);
         if (viewing && pending) root.createDiv({attr: {role: 'status'},
             text: 'Indexing ' + MEDIA[viewing.medium].label + '… Results may be incomplete.'});
         if (!entries.length && !detail) {
@@ -310,7 +316,7 @@ export class SavedViews extends MobileModal {
             };
             offerPlaylist({app, medium, name, rows, active: plugin.playlistActivity(), read: () => plugin.readMediaFolderRevision(),
                 filter: query ? {query, total: new Set(titles.map(row => row.file)).size} : undefined,
-                pending: created => !plugin.index.isReady || plugin.index.isMediaPending(medium, created),
+                pending: created => pendingIndex(medium, created),
                 unchanged: () => plugin.index.watchRowList(medium),
                 current: () => !failureReason(), failureReason,
                 results: baseline => {

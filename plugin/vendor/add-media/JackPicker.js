@@ -193,6 +193,13 @@ function JackPicker(options = undefined) {
         const inputName = field.createSpan({ cls: "library-visually-hidden", text: "Search and filter", attr: { id: `jp-search-${Math.random().toString(36).slice(2, 8)}` } });
         const input = field.createEl("input", { cls: "jp-input", attr: { type: "text", "aria-labelledby": inputName.id, autocomplete: "off", autocorrect: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "search" } });
         input.value = state.lens.text;
+        const credits = config.creditSearch;
+        let credit = config.creditSlot?.choice;
+        let snapshot, matchedAuthor, pinned = false, syncing = false;
+        const chooseCredit = choice => {
+            credit = choice;
+            if (config.creditSlot) config.creditSlot.choice = choice;
+        };
         const suggestEl = field.createDiv({ cls: "jp-suggest", attr: { role: "listbox" } });
         suggestEl.hidden = true;
         field.addEventListener("pointerdown", (event) => { if (event.target === field || event.target === tokensEl) { event.preventDefault(); input.focus(); } });
@@ -391,6 +398,7 @@ function JackPicker(options = undefined) {
             return out.slice(0, 11);
         };
         const rememberSearch = () => {
+            if (credit) return;
             const text = Lens.serialize(liveLens(), schema).trim();
             if (!text) return;
             const recents = (readPrefs(config.id).recent || []).filter((entry) => entry !== text);
@@ -401,7 +409,7 @@ function JackPicker(options = undefined) {
             const fragment = currentFragment();
             const facetValues = state.allFacets || {};
             const focused = doc.activeElement === input;
-            const showStarters = focused && !fragment && !input.value.trim() && (starters || state.startersOpen);
+            const showStarters = !credit && focused && !fragment && !input.value.trim() && (starters || state.startersOpen);
             state.startersOpen = showStarters;
             state.suggestions = !focused ? [] : fragment ? Lens.suggest(fragment, schema, facetValues, { limit: 7 }) : (showStarters ? starterSuggestions() : []);
             suggestEl.empty();
@@ -421,6 +429,8 @@ function JackPicker(options = undefined) {
             const entry = state.suggestions[index];
             if (!entry) return;
             if (entry.replaceAll != null) {
+                pinned = false;
+                chooseCredit(null);
                 const parsed = Lens.parse(entry.replaceAll, schema);
                 state.lens = { ...state.lens, tokens: parsed.tokens.map(canonical) };
                 input.value = parsed.text;
@@ -598,7 +608,7 @@ function JackPicker(options = undefined) {
                     update();
                 })));
             }
-            if (config.saved) {
+            if (config.saved && !credit) {
                 const currentText = Lens.serialize(liveLens(), schema).trim();
                 const existing = (config.saved.list() || []).find((entry) => entry.lens === currentText);
                 menu.addSeparator();
@@ -671,6 +681,7 @@ function JackPicker(options = undefined) {
                 layer.remove();
                 for (const el of suspended) el.removeAttribute("inert");
                 if (compact) root.classList.remove("is-peeking");
+                if (smart && !destroyed) syncCredit();
                 // Select/Deselect can replace the opener and change the footer height.
                 if (!compact) restore();
                 try { action?.(); } finally { if (compact) restore(); }
@@ -1022,10 +1033,15 @@ function JackPicker(options = undefined) {
             }
         };
 
-        const renderState = () => {
+        const renderState = (parent = results) => {
             const context = { lens: liveLens(), busy: state.busy, error: state.error, total: state.rows.length, clear: () => setLens({ tokens: [], text: Lens.parse(input.value, schema).text }), retry: () => update({ reload: true }) };
-            const spec = config.empty?.(context) || { icon: "search", title: "No matches" };
-            const box = results.createDiv({ cls: "jp-state" });
+            const spec = credit ? state.error
+                ? { title: "Credits unavailable", actions: [{text: "Retry", onClick: event => { if (event.currentTarget.isConnected && pickerActive()) context.retry(); }}] }
+                : state.rows.length
+                    ? { title: "No titles match these filters", actions: [{text: "Clear filters", onClick: () => setLens({tokens: [], text: ""})}] }
+                    : { title: "No credits found for " + credit.name }
+                : config.empty?.(context) || { icon: "search", title: "No matches" };
+            const box = parent.createDiv({ cls: "jp-state" });
             icon(box.createDiv({ cls: "jp-state-icon" }), spec.icon || "search");
             box.createDiv({ cls: "jp-state-title", text: spec.title });
             if (spec.actions?.length) {
@@ -1051,12 +1067,42 @@ function JackPicker(options = undefined) {
         const renderResults = ({ keepScroll = false } = {}) => {
             interrupt();
             const focused = container?.contains(doc.activeElement);
+            // A new credit group can push a focused card below the footer.
+            // Only follow a card the user had kept in view before the reorder.
+            const prior = keepScroll && snapshot?.rows.length && state.result.groups.length > 1
+                && state.active >= 0 && doc.activeElement === container && container.querySelector('[role="option"].is-active');
+            let follow = false;
+            if (prior && indexOf(prior) !== state.active) {
+                const card = prior.getBoundingClientRect(), viewport = results.getBoundingClientRect();
+                follow = card.top >= viewport.top && card.bottom <= viewport.bottom;
+            }
+            const waiting = snapshot?.pending && !state.error && !state.rows.length;
+            const host = smart && results.querySelector(waiting ? ":scope > .jp-credit.is-pending" : ":scope > .jp-credit:not(.is-pending)");
             const scrollTop = results.scrollTop;
             observer?.disconnect();
             // Clear the marker before detaching cached rows, even mid-animation.
             stopSettle?.();
             container = null;
-            results.empty();
+            if (host) {
+                for (const child of [...results.children]) if (child !== host) child.remove();
+            } else results.empty();
+            // A real hit hidden by filters still needs the ordinary Clear action.
+            const onlyChoices = Boolean(!credit && !state.busy && !state.error && !state.rows.length
+                && snapshot?.candidates.length && !snapshot.rows.length);
+            if (waiting) {
+                // An empty title page is provisional until the name lookup and
+                // any automatic credits resolve. Keep one live status in place.
+                const status = host?.firstChild || results.createDiv({cls: "jp-credit is-pending"})
+                    .createSpan({cls: "jp-credit-status", attr: {role: "status"}});
+                const game = credits.kind === "game";
+                const text = snapshot.exact ? (game ? "Loading games…" : "Loading credits…")
+                    : (game ? "Looking up developers…" : "Looking up people…");
+                if (status.textContent !== text) status.textContent = text;
+            } else if (snapshot) {
+                matchedAuthor = smart.paint(host || results.createDiv({cls: "jp-credit"}), snapshot, config.bookSearch
+                    ? {rows: state.rows, settled: !state.busy && !state.error && state.remoteKey != null}
+                    : undefined, onlyChoices);
+            }
             state.flat = [];
             state.rendered = 0;
             const items = state.result?.items || [];
@@ -1073,8 +1119,10 @@ function JackPicker(options = undefined) {
                 }
             }
             if (!items.length) {
-                if (state.busy) renderSkeleton();
-                else renderState();
+                if (!waiting && !onlyChoices) {
+                    if (state.busy) renderSkeleton();
+                    else renderState();
+                }
                 state.active = -1;
                 schedulePreview();
                 if (focused) input.focus({ preventScroll: true });
@@ -1094,12 +1142,15 @@ function JackPicker(options = undefined) {
                 if (state.active < 0) setActive(Math.max(0, items.findIndex(row => config.isSelected?.(row))), false);
             });
             appendChunk();
+            // A failed title request can coexist with usable credit matches.
+            if (state.error && !credit && snapshot?.rows.length) renderState(results.createDiv());
             while (keepScroll && state.rendered < state.flat.length && container.scrollHeight < scrollTop + results.clientHeight) appendChunk();
             if (keepScroll) results.scrollTop = scrollTop;
             if (state.active >= index) state.active = index - 1;
             while (state.active >= 0 && state.rendered < state.flat.length && !container.querySelector(`[data-index="${state.active}"]`)) appendChunk();
             highlight();
             if (focused) container.focus({ preventScroll: true });
+            if (follow) revealRecoveryFocus(root, container, live);
         };
 
         const itemEls = () => [...results.querySelectorAll("[data-index]")];
@@ -1554,10 +1605,13 @@ function JackPicker(options = undefined) {
 
         /* ---------------------------------------------- update loop */
         let remoteTimer = null;
-        const runRemote = (lens, reload) => {
+        const runRemote = (lens, reload, reuse) => {
             const remote = config.remote;
             if (!remote) return;
-            const key = remote.key(lens);
+            // The chosen object is a sheet-local key. All title text and
+            // facets narrow its one complete result set without another fetch.
+            const choice = credit;
+            const key = choice || remote.key(lens);
             if (key === state.remoteKey) {
                 if (!reload || key == null) return;
             } else {
@@ -1574,18 +1628,24 @@ function JackPicker(options = undefined) {
             state.loadingMore = false;
             win.clearTimeout(remoteTimer);
             if (key == null) { state.busy = false; state.error = null; return; }
+            if (reuse) {
+                state.rows = reuse;
+                state.error = null;
+                state.busy = false;
+                return;
+            }
             state.busy = true;
             state.error = null;
             renderBusy();
             remoteTimer = win.setTimeout(async () => {
                 /* cached requests resolve without the typing delay */
                 try {
-                    const rows = await remote.fetch(lens, 1);
+                    const rows = choice ? await credits.titles(choice) : await remote.fetch(lens, 1);
                     if (requestId !== state.requestId) return;
                     state.rows = rows || [];
                     recommended = firstPageRecommendation(state.rows);
                     state.page = 1;
-                    state.hasMore = Boolean(remote.pageSize && state.rows.length >= remote.pageSize);
+                    state.hasMore = Boolean(!choice && remote.pageSize && state.rows.length >= remote.pageSize);
                 } catch (error) {
                     if (requestId !== state.requestId) return;
                     state.rows = [];
@@ -1594,10 +1654,10 @@ function JackPicker(options = undefined) {
                     if (requestId === state.requestId) {
                         state.busy = false;
                         state.prepared = null;
-                        compute();
+                        compute({keepScroll: !!snapshot?.rows.length});
                     }
                 }
-            }, remote.cached?.(lens) ? 0 : (remote.delay ?? 280));
+            }, choice || remote.cached?.(lens) ? 0 : (remote.delay ?? 280));
         };
 
         // Next remote page, appended in place when the list's end scrolls in.
@@ -1640,22 +1700,36 @@ function JackPicker(options = undefined) {
         // without querying the source or disturbing the user's selection when the pane resizes.
         let sourceHint = "Search";
         const renderHint = () => {
-            input.placeholder = detail && config.compact && state.lens.tokens.length ? "Search" : sourceHint;
+            if (credits) {
+                inputName.textContent = credit ? "Filter titles" : credits.kind === "book"
+                    ? "Title, author or ISBN" : credits.kind === "game" ? "Title or developer" : "Title or person";
+                input.placeholder = config.compact && state.lens.tokens.length ? "" : inputName.textContent;
+            } else input.placeholder = detail && config.compact && state.lens.tokens.length ? "Search" : sourceHint;
         };
 
         const compute = ({ keepScroll = false } = {}) => {
             if (destroyed) return;
             const lens = liveLens();
+            const active = keepScroll && credits && state.result?.items[state.active];
+            // Keep the provider page independent of automatic matches. It alone
+            // owns the next-page cursor, ordinary order, retry and deduplication.
+            const rows = !credit && snapshot?.rows.length
+                ? require("./credit-match").mergeCreditRows(state.rows, snapshot.rows, lens.text, credits.kind)
+                : state.rows;
+            if (smart && state.preparedFor !== rows) {
+                state.preparedFor = rows;
+                state.prepared = null;
+            }
             if (config.bookSearch) {
                 // Preserve provider order and the row indices used by preview and selection.
                 const groups = state.rows.length ? [[state.rows[0].source === "googleBooks" ? "Google Books search results" : "Open Library", state.rows]] : [];
                 state.result = { items: state.rows, groups, facets: {}, total: state.rows.length };
             } else {
-                if (!state.prepared) state.prepared = Lens.prepare(state.rows, resultsSchema);
+                if (!state.prepared) state.prepared = Lens.prepare(rows, resultsSchema);
                 const facetKeys = [...(config.facets || []), ...(config.flags || [])];
-                // Remote rows already answer the text; filter them by tokens only.
-                const filterLens = config.remote ? { ...lens, text: "" } : lens;
-                state.result = Lens.run(state.rows, filterLens, resultsSchema, { prepared: state.prepared, facets: facetKeys });
+                // Ordinary remote searches already answer the text. Credits still need title filtering.
+                const filterLens = config.remote && !credit ? { ...lens, text: "" } : lens;
+                state.result = Lens.run(rows, filterLens, resultsSchema, { prepared: state.prepared, facets: facetKeys });
             }
             if (recommended) {
                 const { items, groups } = state.result;
@@ -1681,9 +1755,15 @@ function JackPicker(options = undefined) {
                     }
                 }
             }
+            // Displayed groups own option indices, including the keyboard
+            // cursor and preview. Keep the provider page in its original order.
+            if (credits && state.result.groups.length > 1) {
+                state.result.items = state.result.groups.flatMap(([, entries]) => entries);
+            }
+            if (active) state.active = state.result.items.findIndex(row => row === active || (active.id != null && row.id === active.id));
             if (peekRow && !state.result.items.includes(peekRow) && config.checkedPreview?.() !== peekRow) closePeek();
             state.allFacets = state.result.facets;
-            root.toggleClass("has-results", state.rows.length > 0 || awaiting());
+            root.toggleClass("has-results", rows.length > 0 || awaiting());
             sourceHint = config.placeholder?.(lens) || "Search";
             renderHint();
             renderBusy();
@@ -1695,15 +1775,66 @@ function JackPicker(options = undefined) {
             config.onLensChange?.(lens);
         };
 
-        const update = ({ reload = false } = {}) => {
+        // Keep the name lookup separate from the title debounce. A change
+        // published by either provider can repaint, but never trigger the other.
+        const live = () => !destroyed && pickerActive() && !naming && !closePeek;
+        const smart = credits && require("./credit-search")({
+            source: credits, win, isLive: live,
+            onChange(next) {
+                snapshot = next;
+                if (!syncing && live()) compute({keepScroll: true});
+            },
+            choose(choice) {
+                if (!live()) return;
+                const reuse = snapshot.exact === choice && !snapshot.pending && !snapshot.error ? snapshot.rows : undefined;
+                const lens = liveLens();
+                config.creditSlot.previous = lens;
+                chooseCredit(choice);
+                state.lens = {...lens, text: "", tokens: [...lens.tokens]};
+                input.value = "";
+                update({reuse});
+                input.focus({preventScroll: true});
+            },
+            clearChoice() {
+                if (!live() || !credit) return;
+                chooseCredit(null);
+                setLens(config.creditSlot.previous);
+                input.focus({preventScroll: true});
+            },
+            applyAuthor(name) {
+                if (!live()) return;
+                const tokens = liveLens().tokens.filter(token => token.key !== "author" || token.negate);
+                tokens.push({key: "author", op: "is", negate: false, values: [name]});
+                setLens({text: "", tokens});
+            }
+        });
+        const syncCredit = lens => {
+            if (!smart || destroyed) return;
+            lens ??= liveLens();
+            // liveLens deliberately omits unfinished filter fragments, which
+            // must not expose a partial query to a second provider endpoint.
+            const raw = input.value;
+            const eligible = !pinned && !credit && !hint && !recommended && live() && !!lens.text
+                && !lens.tokens.some(token => token.key === "author" && !token.negate)
+                && !/[/:]/u.test(lens.text) && !/[\r\n]|:\/\/|www\./iu.test(raw)
+                && (raw.match(/"/gu) || []).length % 2 === 0
+                && Lens.parse(raw, schema).text === lens.text;
+            syncing = true;
+            try { smart.update({text: lens.text, eligible, chosen: credit}); }
+            finally { syncing = false; }
+        };
+        const update = ({ reload = false, reuse } = {}) => {
             state.active = -1;
-            if ((hint || recommended) && !initialSearch(liveLens())) retireRecommendation();
-            if (config.remote) runRemote(liveLens(), reload);
+            const lens = liveLens();
+            if ((hint || recommended) && !initialSearch(lens)) retireRecommendation();
+            syncCredit(lens);
+            if (config.remote) runRemote(lens, reload, reuse);
             compute();
         };
 
         /* ---------------------------------------------- keyboard */
         input.addEventListener("input", () => {
+            pinned = false;
             retireRecommendation();
             state.startersOpen = false;
             if (/\s$/u.test(input.value) && commitTyped()) { /* token committed */ }
@@ -1729,6 +1860,11 @@ function JackPicker(options = undefined) {
             const intent = /\n\s*\S/u.test(trimmed) || /^(https?:\/\/|www\.)/iu.test(trimmed) || /^(97[89])?\d{9}[\dX]$/iu.test(trimmed.replace(/[-\s]/gu, ""));
             if (!intent) return;
             event.preventDefault();
+            if (smart) {
+                pinned = true;
+                syncCredit();
+                compute({keepScroll: true});
+            }
             config.onPaste(text);
         });
         input.addEventListener("blur", () => win.setTimeout(() => {
@@ -1771,13 +1907,14 @@ function JackPicker(options = undefined) {
                 commitTyped();
                 if (config.compact) input.blur();
                 const pending = state.busy;
-                update({ reload: true });
+                update({ reload: !credit });
                 if (!pending && state.result?.items.length === 1) pick(state.result.items[0]);
             }
         });
         // Dragging the results puts the keyboard away, including after narrowing.
         results.addEventListener("touchstart", () => { if (config.compact && doc.activeElement === input) input.blur(); }, { passive: true });
         results.addEventListener("keydown", (event) => {
+            if (smart && event.target.closest(".jp-credit, .jp-state-actions")) return;
             const total = state.result?.items.length || 0;
             if (!total) return;
             const step = columns();
@@ -1868,6 +2005,13 @@ function JackPicker(options = undefined) {
             root,
             input,
             get lens() { return liveLens(); },
+            get hasCreditMatches() { return Boolean(credit || (!state.error && snapshot?.candidates.length)); },
+            get manualInput() {
+                const nameMatch = snapshot?.candidates.some(choice => Lens.fold(choice.name) === Lens.fold(snapshot.key));
+                return credit || snapshot?.exact || nameMatch || matchedAuthor ? "" : input.value;
+            },
+            suspendCredit() { if (snapshot?.pending) syncCredit(); },
+            syncCredit,
             get searchRevision() { return state.requestId; },
             get items() { return state.result?.items || []; },
             setRows(rows) {
@@ -1925,6 +2069,8 @@ function JackPicker(options = undefined) {
             pin(rows, { text = "", error = null } = {}) {
                 retireRecommendation();
                 win.clearTimeout(remoteTimer);
+                chooseCredit(null);
+                pinned = true;
                 state.error = error;
                 input.value = text;
                 state.lens = { ...state.lens, tokens: [] };
@@ -1935,6 +2081,7 @@ function JackPicker(options = undefined) {
                 state.busy = false;
                 state.remoteKey = config.remote ? config.remote.key(liveLens()) : null;
                 state.requestId += 1;
+                syncCredit();
                 compute();
             },
             peek,
@@ -1952,6 +2099,8 @@ function JackPicker(options = undefined) {
             focus() { input.focus(); },
             destroy() {
                 destroyed = true;
+                smart?.destroy();
+                state.requestId++;
                 retireRecommendation();
                 stopSettle?.();
                 closePeek?.();
@@ -2136,6 +2285,7 @@ function JackPicker(options = undefined) {
                 this.edits = new Map();
                 this.receipts = new Map();
                 this.savedResults = new Map();
+                this.creditSlots = new Map();
                 this.source = spec.source || Object.keys(spec.sources)[0];
                 this.destination = spec.destination || spec.destinations?.[0] || "";
                 this.lensBySource = Object.fromEntries(Object.entries(spec.sources).map(([key, source]) => [key, source.lens || { text: spec.initialSearch || "", tokens: [] }]));
@@ -2456,6 +2606,7 @@ function JackPicker(options = undefined) {
                 this.contentEl.empty();
                 const sourceKey = this.source;
                 const source = spec.sources[sourceKey];
+                if (source.creditSearch && !this.creditSlots.has(sourceKey)) this.creditSlots.set(sourceKey, {});
                 const sheet = this;
                 const savedStatus = source.remote && spec.resultKey
                     ? row => this.savedStatus(sourceKey, row) : undefined;
@@ -2468,6 +2619,7 @@ function JackPicker(options = undefined) {
                     singular: one,
                     schema: source.schema,
                     bookSearch: source.bookSearch,
+                    creditSearch: source.creditSearch, creditSlot: this.creditSlots.get(sourceKey),
                     title: spec.title,
                     titleMenu: spec.titleMenu,
                     resultsName: `${source.label} · ${many}`,
@@ -2560,16 +2712,24 @@ function JackPicker(options = undefined) {
                 this.clearGuidance();
                 this.refusedSaved = null;
                 this.picker.root.hidden = true;
+                this.picker.suspendCredit();
                 this.step?.close();
                 const api = showStep(this.contentEl, {
                     obsidian, compact: this.compact, ...stepSpec,
                     onBack: () => {
                         if (this.step !== api || this.retired || !api.root.isConnected || api.root.closest("[inert]")) return;
+                        // Manual Movie and Game steps release their inert picker
+                        // in onBack. Wait for that same picker to be live again.
+                        const suspended = spec.sources[this.source].creditSearch && this.picker.root.closest("[inert]") && this.picker;
                         this.closeStep();
                         stepSpec.onBack?.();
                         const root = this.picker?.root;
                         // A Back callback may open a replacement step or move focus itself.
                         if (this.step || this.retired || !root?.isConnected || root.closest("[hidden],[inert]")) return;
+                        if (suspended === this.picker) {
+                            suspended.syncCredit();
+                            suspended.refresh();
+                        }
                         const doc = root.ownerDocument;
                         if (doc.activeElement === doc.body) {
                             root.querySelector('.jp-results > [role="listbox"][aria-activedescendant]')?.focus({preventScroll: true});
@@ -2585,6 +2745,7 @@ function JackPicker(options = undefined) {
                 this.step?.close();
                 this.step = null;
                 this.picker.root.hidden = false;
+                if (!this.picker.root.closest("[inert]")) this.picker.syncCredit();
                 this.placeReceipts();
                 this.picker.refresh();
                 if (this.selected.size) this.picker.refreshPreview?.();

@@ -45,7 +45,7 @@ export interface DashboardApi {
     props: {frontmatter(file: TFile | null): Frontmatter};
     images: {display(raw: unknown, role?: ImageRole, from?: string): string; local?(raw: unknown, from?: string): TFile | null};
 }
-export interface DashboardIndex extends Partial<Pick<LibraryIndex, 'watchRowList' | 'scopedFolderPath' | 'on' | 'isScopedMember' | 'mediaScopeRevision'>> {
+export interface DashboardIndex extends Partial<Pick<LibraryIndex, 'watchRowList' | 'scopedFolderPath' | 'on' | 'isScopedMember' | 'mediaScopeRevision' | 'ensureSearchCredits' | 'isSearchCreditsPending'>> {
     isMediaPending?(medium: Medium, verifiedPlaylist?: TFile): boolean;
     ready: Promise<void>; rows(medium: Medium): MediaRow[]; premiseOf(file: TFile): Promise<string>;
 }
@@ -329,7 +329,11 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             await renderLensWidget(root, lensArgs, {
                 app, rows, shelf, quickSheet: deps.quickSheet,
                 canOpen: target => (!shelf || generation === index.mediaScopeRevision) && canOpen(key, target),
-                pending: () => index.isMediaPending?.(key) === true,
+                pending: text => {
+                    const credits = !!text && (key === 'movie' || key === 'tv') && (!args.medium || args.medium === key);
+                    if (credits) index.ensureSearchCredits?.(key);
+                    return index.isMediaPending?.(key) === true || (credits && index.isSearchCreditsPending?.(key) === true);
+                },
                 unavailable: () => index.scopedFolderPath?.(key) === null,
             }, () => mine === paint && active());
         };
@@ -360,6 +364,8 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
     if (unloaded) return;
     renderLibraryLens(root, file, def, args, {app, scope, rows: () => index.rows(def.key), cover, coverFile: createCoverFiles(app, api), thumbnails: deps.thumbnails, premise: f => index.premiseOf(f), runtimeText, saved: store.for(def.sheet), opened: deps.opened,
         active: () => deps.active?.() !== false,
+        ensureCredits: () => index.ensureSearchCredits?.(def.key),
+        creditsPending: () => index.isSearchCreditsPending?.(def.key) === true,
         pending: created => index.isMediaPending?.(def.key, created) === true,
         folder: () => index.scopedFolderPath?.(def.key), folderRevision: () => index.mediaScopeRevision,
         read: deps.readBookFolders, unchanged: () => index.watchRowList?.(def.key),

@@ -112,3 +112,189 @@ it('keeps scoped completions inside the current index even with a legacy preview
     expect(h.query('@he').suggestions).toHaveLength(0);
     h.view.dispose();
 });
+
+describe('plain credit search', () => {
+    it('keeps the full studio name and reason for a scalar Developer containing a comma', () => {
+        const h = fixture([entry('Example', 1, 'game', {Developer: 'A, Inc.'})]);
+        try {
+            expect(h.view.searchAll('A Inc')).toMatchObject([{row: {title: 'Example'}, credit: {role: 'Developer', name: 'A, Inc.'}}]);
+        } finally {h.view.dispose();}
+    });
+
+    it('ranks every title tier first, then returns each matching note once and keeps terms together', () => {
+        const h = fixture([
+            entry('Beyond', 20, 'movie', {Director: 'Someone Else', Starring: ['One', 'Two', 'Three', 'José Silva', 'José Silva']}),
+            entry('Across', 30, 'movie', {Director: 'José Santos', Starring: ['Maria Silva']}),
+            entry('About Jose Silva', 3), entry('Jose Silva Story', 2), entry('Jose Silva', 1, 'movie', {Director: 'José Silva'}),
+            entry('Series', 10, 'tv', {'Created By': 'José Silva'}),
+        ]);
+        try {
+            const hits = h.view.searchAll('jose silva');
+            expect(hits.map(hit => hit.row.title)).toEqual(['Jose Silva', 'Jose Silva Story', 'About Jose Silva', 'Beyond', 'Series']);
+            expect(hits.slice(0, 3).every(hit => !hit.credit)).toBe(true);
+            expect(hits[3].credit).toEqual({role: 'Starring', name: 'José Silva'});
+            expect(h.view.searchAll('sil jo', 1, 'tv').map(hit => hit.row.title)).toEqual(['Series']);
+            expect(h.view.searchAll('jose silva', 3)).toEqual(hits.slice(0, 3));
+        } finally {h.view.dispose();}
+    });
+
+    it('matches short words, initials and prefixes without broad single-letter or two-letter queries', () => {
+        const h = fixture([
+            entry('Alpha', 1, 'book', {Author: 'J. K. Rowling'}),
+            entry('Beta', 2, 'movie', {Starring: ['Jet Li']}),
+            entry('Gamma', 3, 'movie', {Director: 'Li Na'}),
+            entry('Delta', 4, 'movie', {Director: 'Lily Jones'}),
+        ]);
+        try {
+            const titles = (query: string) => h.view.searchAll(query).map(hit => hit.row.title);
+            expect(titles('J. K. Row')).toEqual(['Alpha']);
+            expect(titles('Jet Li')).toEqual(['Beta']);
+            expect(titles('Li Na')).toEqual(['Gamma']);
+            expect(titles('Li')).toEqual(['Gamma', 'Beta']);
+            expect(titles('Lil')).toEqual(['Delta']);
+            expect(titles('L')).toEqual([]);
+        } finally {h.view.dispose();}
+    });
+
+    it.each([
+        ['movie', 'Director', 'Directed by'], ['movie', 'Writer', 'Written by'], ['movie', 'Starring', 'Starring'],
+        ['tv', 'Created By', 'Created by'], ['book', 'Author', 'By'], ['game', 'Developer', 'Developed by'],
+    ] as const)('shows a text-only %s %s reason only on credit search rows', (medium, role, label) => {
+        const h = fixture([entry('Example', 1, medium, {Director: 'Someone Else', [role]: 'Alex <b>Sample</b>'})]);
+        try {
+            const render = (hit: LibraryEditorSuggestion, art: 'search' | 'cover') => {
+                const el = document.createElement('div');
+                h.view.renderSuggestion(hit, el, art);
+                return el.querySelector('.library-editor-suggest-meta')!;
+            };
+            const [hit] = h.view.searchAll('alex');
+            const meta = render(hit, 'search');
+            expect(meta.textContent).toContain(' · ' + label + ' Alex <b>Sample</b>');
+            expect(meta.querySelector('b')).toBeNull();
+            expect(meta.textContent).not.toContain('Someone Else');
+            expect(render(h.view.searchAll('example')[0], 'search').textContent).not.toContain(label + ' Alex');
+            expect(render(h.view.searchAll('kind:' + medium)[0], 'search').textContent).not.toContain(label + ' Alex');
+            const {suggestions, e, t} = h.query('@alex');
+            expect(render(suggestions[0], 'cover').textContent).not.toContain('Alex');
+            h.view.selectSuggestion(suggestions[0], new KeyboardEvent('keydown', {key: 'Enter'}));
+            expect(e.replaceRange).toHaveBeenCalledWith(libraryLink(hit.row), t.start, t.end);
+        } finally {h.view.dispose();}
+    });
+
+    it('rebuilds credits after a media change and keeps each result reason independent', () => {
+        const film = entry('Example', 1, 'movie', {Writer: 'Ada Brown', Director: 'Terry Green'});
+        const h = fixture([film]);
+        try {
+            const [first] = h.view.searchAll('brown');
+            expect(h.view.searchAll('green')[0].credit?.name).toBe('Terry Green');
+            expect(first.credit?.name).toBe('Ada Brown');
+            film.row.frontmatter.Writer = 'Mia Black';
+            h.changed(['Journal.md']);
+            expect(h.view.searchAll('black')).toEqual([]);
+            h.changed();
+            expect(h.view.searchAll('brown')).toEqual([]);
+            expect(h.view.searchAll('black')[0].credit?.name).toBe('Mia Black');
+        } finally {h.view.dispose();}
+    });
+});
+
+describe('on-demand saved credits', () => {
+    it.each([['tv', '李', '李安'], ['movie', 'J. K.', 'J. K. Simmons']] as const)(
+        'requests short kind:%s text %s on a cold index and returns the same hits after warming',
+        (medium, text, name) => {
+            const item = entry('Example', 1, medium), h = fixture([item]);
+            const query = 'kind:' + medium + ' ' + text;
+            let ready = false;
+            const ensureSearchCredits = vi.fn();
+            Object.assign(h.index, {ensureSearchCredits, isSearchCreditsPending: (key: string) => key === medium && !ready});
+            const titles = () => h.view.searchAll(query).map(hit => hit.row.title);
+            const refresh = vi.fn(titles);
+            const stop = h.view.watchLibraryScope(refresh, () => query);
+            try {
+                expect(h.view.searchAll(text)).toEqual([]);
+                expect(ensureSearchCredits).not.toHaveBeenCalled();
+                expect(titles()).toEqual([]);
+                expect(ensureSearchCredits.mock.calls).toEqual([[medium]]);
+                expect(h.view.searchPending(query)).toBe(true);
+                Object.assign(item.row, {bodyCredits: [{role: 'Starring', name}]});
+                ready = true;
+                h.changed();
+                expect(refresh).toHaveLastReturnedWith(['Example']);
+                expect(h.view.searchPending(query)).toBe(false);
+                expect(titles()).toEqual(['Example']);
+            } finally {stop(); h.view.dispose();}
+        });
+
+    it('refreshes the latest query on first and last settlement without losing immediate hits', () => {
+        const film = entry('North'), series = entry('East', 1, 'tv');
+        const h = fixture([film, series, entry('Taylor'), entry('West', 1, 'movie', {Director: 'Taylor Hill'})]);
+        const started = new Set<string>(), pending = new Set<string>();
+        let revision = 0, query = '';
+        Object.assign(h.index, {
+            ensureSearchCredits(medium: string) {
+                if (started.has(medium)) return;
+                started.add(medium);
+                pending.add(medium);
+            },
+            isSearchCreditsPending: (medium: string) => pending.has(medium),
+        });
+        Object.defineProperty(h.index, 'searchCreditsRevision', {get: () => revision});
+        const titles = () => h.view.searchAll(query).map(hit => hit.row.title);
+        const refresh = vi.fn(() => titles());
+        const stop = h.view.watchLibraryScope(refresh, () => query);
+        try {
+            h.view.prime();
+            expect(started.size).toBe(0);
+            query = 'tay';
+            expect(titles()).toEqual(['Taylor', 'West']);
+            query = 'taylor';
+            expect(titles()).toEqual(['Taylor', 'West']);
+            expect([...started]).toEqual(['movie', 'tv']);
+            expect(h.view.searchPending(query)).toBe(true);
+            expect(h.view.searchPending('kind:movie year:2020')).toBe(false);
+            expect(h.view.searchPending('kind:book Taylor')).toBe(false);
+            Object.assign(film.row, {bodyCredits: [{role: 'Starring', name: 'Taylor Lane'}]});
+            pending.delete('movie');
+            revision++;
+            h.changed([]);
+            expect(refresh).toHaveBeenCalledWith(false);
+            expect(refresh).toHaveLastReturnedWith(['Taylor', 'North', 'West']);
+            expect(h.view.searchPending('kind:movie Taylor')).toBe(false);
+            expect(h.view.searchPending(query)).toBe(true);
+            query = 'lane';
+            pending.delete('tv');
+            revision++;
+            h.changed([]);
+            expect(refresh).toHaveLastReturnedWith(['North']);
+            expect(h.view.searchPending(query)).toBe(false);
+            h.changed([]);
+            expect(refresh).toHaveBeenCalledTimes(2);
+            Object.assign(film.row, {bodyCredits: []});
+            h.changed([film.row.file.path]);
+            expect(refresh).toHaveLastReturnedWith([]);
+            expect(refresh).toHaveBeenCalledTimes(3);
+        } finally {stop(); h.view.dispose();}
+    });
+
+    it('only requests eligible media for searchable text, never for idle, editor links or filter-only queries', () => {
+        const h = fixture([entry('North'), entry('East', 1, 'tv')]);
+        const ensureSearchCredits = vi.fn();
+        Object.assign(h.index, {ensureSearchCredits});
+        try {
+            h.view.prime();
+            h.query('@north');
+            for (const query of ['', ' ', 'A', 'J. K.', 'kind:tv', 'kind:movie year:2020', 'kind:book,game Alex']) h.view.searchAll(query);
+            h.view.searchAll('Alex', 20, 'book');
+            h.view.searchAll('kind:movie Alex', 20, 'tv');
+            expect(ensureSearchCredits).not.toHaveBeenCalled();
+            h.view.searchAll('kind:tv Alex');
+            h.view.searchAll('Li', 20, 'movie');
+            h.view.searchAll('kind:movie year:2020 Alex');
+            expect(ensureSearchCredits.mock.calls).toEqual([['tv'], ['movie'], ['movie']]);
+            Object.assign(h.index, {scopedFolderPath: (medium: string) => medium === 'movie' ? null : 'Library/TV'});
+            h.view.searchAll('Alex');
+            expect(ensureSearchCredits).toHaveBeenCalledTimes(4);
+            expect(ensureSearchCredits).toHaveBeenLastCalledWith('tv');
+        } finally {h.view.dispose();}
+    });
+});

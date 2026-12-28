@@ -9,8 +9,8 @@ import {TFile, TFolder, type App, type TAbstractFile} from 'obsidian';
 import {captureTvImportScope, consistentTvNumbers, scopedTvLink, tvImportSeriesIdentity, type TvImportScope} from './tv-import-scope';
 import {tvIdentity} from './tv-schema';
 import {resolveProperty} from './props';
-import {pathKey, type MediaFolderRevision} from './media-folders';
-import {seriesFileBase} from './tv-render';
+import type {MediaFolderRevision} from './media-folders';
+import {conflictsWithTvTitle} from './tv-title-conflict';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {reserveCreationPaths} from './creation-lease';
 import type {TemplaterCompat, TemplaterContext} from './templater-compat';
@@ -24,12 +24,7 @@ interface NoteChange {file: TFile; path: string; before?: string; after: string;
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const retained = (path: string) => new Error(`Library: newer edits or an unverified write prevent Undo · ${path}`);
 
-/** A title can block creation, never identify a note to edit. Provider filenames add a year. */
-export function conflictsWithTvTitle(note: {file: TFile; fm: Record<string, unknown>}, basename: string): boolean {
-    const key = pathKey(seriesFileBase(basename));
-    return [note.file.basename, note.fm.Title, note.fm.title].some(value =>
-        (typeof value === 'string' || typeof value === 'number') && pathKey(seriesFileBase(String(value))) === key);
-}
+export {conflictsWithTvTitle};
 
 export function nextTvQueuePosition(notes: readonly {fm: Record<string, unknown>}[]): number {
     let max = 0;

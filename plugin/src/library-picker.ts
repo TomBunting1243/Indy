@@ -39,6 +39,7 @@ export interface PickerConfig<R extends object> {
     app: App; schema: Schema<R>; id: string; title: string;
     inline?: boolean; compact?: boolean; view?: View; multi?: boolean;
     facets?: string[]; flags?: string[]; lens?: Lens; rows: R[];
+    beforeCompute?(lens: Lens): void;
     placeholder?(lens: Lens): string;
     item(row: R): PickerItem;
     preview?: ((row: R) => Promise<PickerPreview | null>) | null;
@@ -819,6 +820,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const compute = ({keepScroll = false} = {}) => {
         if (destroyed) return;
         const lens = liveLens();
+        config.beforeCompute?.(lens);
         if (!state.prepared) state.prepared = prepare(state.rows, schema);
         const activeRow = state.result?.items[state.active];
         state.result = run(state.rows, lens, schema, {prepared: state.prepared, facets: [...(config.facets || []), ...(config.flags || [])]});

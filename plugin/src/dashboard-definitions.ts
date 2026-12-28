@@ -2,8 +2,9 @@ import type {HubAction} from './native-hub-actions';
 import type {Medium} from './media-lens-schemas';
 import {MEDIA_NOUNS} from './dashboard-media-core';
 import {LEGACY_MEDIA_FOLDERS} from './media-folders';
+import {NAVIGATION, type StatusDef} from './dashboard-navigation';
 
-export interface StatusDef {status: string; label: string; heading: string; tone: string;}
+export type {StatusDef} from './dashboard-navigation';
 export interface BaseField {positive?: boolean; prop?: string; expr?: string; kind: 'enum' | 'text' | 'decade' | 'number' | 'bool' | 'flag';}
 export interface MediaDef {
     key: Medium; label: string; noun: [string, string]; icon: string; folder: string; sheet: string; hubNote: string;
@@ -13,18 +14,17 @@ export interface MediaDef {
     base: {scope: string[]; fields: Record<string, BaseField>; order: string[]; sorts: Record<string, [string, string]>};
 }
 
+function dashboard(key: Medium, details: Omit<MediaDef, 'key' | 'label' | 'noun' | 'icon' | 'folder' | 'hubNote' | 'statuses'>): MediaDef {
+    const {label, icon, hubNote, statuses} = NAVIGATION[key];
+    const {sheet, facets, flags, ...actions} = details;
+    return {key, label, noun: MEDIA_NOUNS[key], icon, folder: LEGACY_MEDIA_FOLDERS[key], sheet, hubNote, facets, flags, statuses, ...actions};
+}
+
 export const WATCHED_EXPR = 'Status == "Completed"';
 export const MEDIA: Record<Medium, MediaDef> = {
-    movie: {
-        key: 'movie', label: 'Movies', noun: MEDIA_NOUNS.movie, icon: 'film', folder: LEGACY_MEDIA_FOLDERS.movie,
-        sheet: 'movie-add:local', hubNote: 'Library/Movies/Movies.md',
+    movie: dashboard('movie', {
+        sheet: 'movie-add:local',
         facets: ['status', 'genre', 'decade', 'director', 'grade', 'playlist'], flags: ['favorite', 'watched', 'oscar'],
-        statuses: [
-            {status: 'Queue', label: 'Queue', heading: 'Queue', tone: 'blue'},
-            {status: 'Backlog', label: 'Backlog', heading: 'Backlog', tone: 'orange'},
-            {status: 'Index', label: 'Index', heading: 'Index', tone: 'purple'},
-            {status: 'Completed', label: 'Watched', heading: 'Watched', tone: 'green'},
-        ],
         addTemplate: 'Resources/Templates/Lens Preview/Lens - Add Media.md',
         statusAddCommands: {
             Queue: {id: 'add-movie-to-queue'}, Backlog: {id: 'add-movie-to-backlog'},
@@ -44,18 +44,10 @@ export const MEDIA: Record<Medium, MediaDef> = {
             order: ['file.name', 'Year', 'Director', 'Rating', 'Status'],
             sorts: {'': ['file.ctime', 'DESC'], title: ['file.name', 'ASC'], year: ['Year', 'DESC'], grade: ['Rating', 'ASC'], rt: ['Rotten Tomatoes', 'DESC'], runtime: ['Runtime', 'ASC']},
         },
-    },
-    tv: {
-        key: 'tv', label: 'TV', noun: MEDIA_NOUNS.tv, icon: 'tv', folder: LEGACY_MEDIA_FOLDERS.tv,
-        sheet: 'tv-add:local', hubNote: 'Library/TV/TV.md',
+    }),
+    tv: dashboard('tv', {
+        sheet: 'tv-add:local',
         facets: ['status', 'genre', 'network', 'decade', 'airing', 'grade', 'playlist'], flags: ['favorite'],
-        statuses: [
-            {status: 'Watching', label: 'Watching', heading: 'Watching', tone: 'green'},
-            {status: 'Queue', label: 'Queue', heading: 'Queue', tone: 'blue'},
-            {status: 'Backlog', label: 'Backlog', heading: 'Backlog', tone: 'orange'},
-            {status: 'Index', label: 'Index', heading: 'Index', tone: 'purple'},
-            {status: 'Completed', label: 'Finished', heading: 'Finished', tone: 'green'},
-        ],
         addTemplate: 'Resources/Templates/Lens Preview/Lens - Add TV.md',
         create: [['New playlist', 'playlist', 'list-plus']],
         sync: [['Sync release dates', 'lifecycle', 'calendar-sync']],
@@ -69,19 +61,10 @@ export const MEDIA: Record<Medium, MediaDef> = {
             order: ['file.name', 'Network', 'Status'],
             sorts: {'': ['file.ctime', 'DESC'], title: ['file.name', 'ASC'], seasons: ['Total Seasons', 'DESC']},
         },
-    },
-    book: {
-        key: 'book', label: 'Books', noun: MEDIA_NOUNS.book, icon: 'book-open', folder: LEGACY_MEDIA_FOLDERS.book,
-        sheet: 'book-add:local', hubNote: 'Library/Books/Books.md',
+    }),
+    book: dashboard('book', {
+        sheet: 'book-add:local',
         facets: ['status', 'author', 'genre', 'decade', 'playlist'], flags: ['favorite', 'started', 'reviewed', 'highlights'],
-        statuses: [
-            {status: 'Reading', label: 'Reading', heading: 'Reading', tone: 'green'},
-            {status: 'Queue', label: 'Queue', heading: 'Queue', tone: 'blue'},
-            {status: 'Backlog', label: 'Backlog', heading: 'Backlog', tone: 'orange'},
-            {status: 'Wishlist', label: 'Wishlist', heading: 'Wishlist', tone: 'orange'},
-            {status: 'Index', label: 'Index', heading: 'Index', tone: 'purple'},
-            {status: 'Completed', label: 'Finished', heading: 'Finished', tone: 'green'},
-        ],
         addTemplate: 'Resources/Templates/Lens Preview/Lens - Add Book.md',
         create: [['New playlist', 'playlist', 'list-plus']],
         sync: [],
@@ -96,19 +79,10 @@ export const MEDIA: Record<Medium, MediaDef> = {
             order: ['file.name', 'Author', 'Publish Year', 'Status', 'Progress'],
             sorts: {'': ['file.ctime', 'DESC'], title: ['file.name', 'ASC'], author: ['Author', 'ASC'], year: ['Publish Year', 'DESC'], pages: ['Pages', 'ASC']},
         },
-    },
-    game: {
-        key: 'game', label: 'Games', noun: MEDIA_NOUNS.game, icon: 'gamepad-2', folder: LEGACY_MEDIA_FOLDERS.game,
-        sheet: 'game-add:local', hubNote: 'Library/Video Games/Video Games.md',
+    }),
+    game: dashboard('game', {
+        sheet: 'game-add:local',
         facets: ['status', 'platform', 'genre', 'franchise', 'decade', 'mode', 'playlist'], flags: ['favorite', 'started', 'steam'],
-        statuses: [
-            {status: 'In Progress', label: 'Playing', heading: 'Playing', tone: 'green'},
-            {status: 'Queue', label: 'Queue', heading: 'Queue', tone: 'blue'},
-            {status: 'Backlog', label: 'Backlog', heading: 'Backlog', tone: 'orange'},
-            {status: 'Wishlist', label: 'Wishlist', heading: 'Wishlist', tone: 'orange'},
-            {status: 'Index', label: 'Index', heading: 'Index', tone: 'purple'},
-            {status: 'Completed', label: 'Finished', heading: 'Finished', tone: 'green'},
-        ],
         addTemplate: 'Resources/Templates/Lens Preview/Lens - Add Game.md',
         create: [['New playlist', 'playlist', 'list-plus']],
         sync: [['Sync release dates', 'lifecycle', 'calendar-sync']],
@@ -123,5 +97,5 @@ export const MEDIA: Record<Medium, MediaDef> = {
             order: ['file.name', 'Release Year', 'Primary Platform', 'Status', 'Rating'],
             sorts: {'': ['file.ctime', 'DESC'], title: ['file.name', 'ASC'], year: ['Release Year', 'DESC'], rating: ['IGDB Rating', 'DESC'], length: ['HLTB Main', 'ASC']},
         },
-    },
+    }),
 };

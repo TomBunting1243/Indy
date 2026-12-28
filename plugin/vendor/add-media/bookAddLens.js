@@ -423,7 +423,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                 render(body) {
                     const field = form.section(body, "Title").createDiv({ cls: "jp-field" });
                     input = field.createEl("input", { cls: "jp-input", attr: { type: "text", "aria-label": "Title", autocomplete: "off" } });
-                    input.value = manualTitle ?? manualBookTitle(picker.input.value.trim(), Lens, legacySearch, Schemas);
+                    input.value = manualTitle ?? manualBookTitle((picker.manualInput ?? picker.input.value).trim(), Lens, legacySearch, Schemas);
                     input.addEventListener("input", remember);
                     if ("manualTitleMatches" in tp.user) {
                         matches = tp.user.manualTitleMatches?.({medium: "book", folderPath: scope.folderPath, check: scope.check})
@@ -698,6 +698,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                 search: {
                     label: "Search",
                     bookSearch: true,
+                    ...(!playlist ? {creditSearch: {kind: "book"}} : {}),
                     schema: searchSchema,
                     view: "list",
                     placeholder: () => "Title, author or ISBN",
