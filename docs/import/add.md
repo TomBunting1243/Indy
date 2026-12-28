@@ -44,15 +44,15 @@ Saved searches are separate for each medium and source. If Library finds an olde
 
 ### Find titles by a person or studio
 
-Type a name in the same box you use for a title. For example, try `Greta Gerwig` in **Add movie**. When TMDB finds one exact name, films she directed, wrote or appeared in can show up alongside title matches. If several people share that name, use their credits to pick the right one. You can also enter part of a name and choose a match.
+Type `Nolan` in **Add movie**. If Christopher Nolan is the first person shown, his films appear alongside matching titles as you type. Select his name to see just his films, or open **More people** to choose someone else. If several people share the same full name, check their credits and choose one.
 
-- **Movies and TV.** Each search stays in its own collection. A film or show appears once even if the person has several roles. TV results depend on the credits TMDB lists. Guest appearances and creators can be missing.
-- **Games.** Enter a studio name in **Add game**. Library checks the games IGDB credits to the developer. A publishing credit alone doesn’t count. For large studios the results cover the first 100 game IDs supplied by IGDB.
+- **Movies and TV.** Each search stays in its own collection. A film or show appears once even if the person has several roles. Check the label under the title. **Story** and **Screenplay** are separate credits. TV results depend on the credits TMDB lists. Guest appearances and creators can be missing.
+- **Games.** Try `Supergiant` in **Add game** to find games developed by Supergiant Games. A publishing credit alone doesn’t count. For large studios the results cover the first 100 game IDs supplied by IGDB.
 - **Books.** Enter an author’s name in **Add book**. To narrow a broad search, use `author:"Ursula K. Le Guin"`. Authors with the same name can share results.
 
 Choose a person or developer to focus on their titles, then type to narrow the list. Remove the name to return to the original search. That choice lasts while the sheet is open. You can save the original text search or a book’s author filter.
 
-In the TMDB and IGDB catalogs, a pause in typing can send the same words to the service to look up people or developers. An exact match can also request their credits. Select a title to preview it and use the usual Add button to save it. For a local search across the notes you already have, use [Library: Search](../search/search.md#find-titles-by-name).
+After a pause, Library can send your search to TMDB or IGDB to look up people or developers. It can also request credits for one matching name, even when you’ve typed only part of it. Select a title to preview it and use the usual Add button to save it. For a local search across the notes you already have, use [Library: Search](../search/search.md#find-titles-by-name).
 
 ### Catalog controls
 

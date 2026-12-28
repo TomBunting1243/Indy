@@ -59,7 +59,8 @@ const tv = {id: 14, name: 'Paper House', first_air_date: '2025-01-12', vote_aver
 const game = {id: 32, name: 'Paper City', game_type: 2, genres: [{name: 'Puzzle'}], total_rating_count: 5, total_rating: 83.7};
 const cast = [{name: 'Kit Walsh'}, {name: 'Erin Moon'}, {name: 'Jon Park'}];
 
-async function open(medium: 'movie' | 'tv' | 'game' | 'book', compact = false, library = false, releaseDate = movie.release_date) {
+async function open(medium: 'movie' | 'tv' | 'game' | 'book', compact = false, library = false, releaseDate = movie.release_date,
+    crew = [{job: 'Director', name: 'Kenji Arata'}, {job: 'Writer', name: 'Jo Bell'}]) {
     installObsidianDom();
     vi.useFakeTimers();
     const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'appendText');
@@ -75,7 +76,7 @@ async function open(medium: 'movie' | 'tv' | 'game' | 'book', compact = false, l
     const selection = () => ({revision: 1, selection: {version: 1 as const, paths}});
     Object.assign(m.raw.vault, {configDir: '.obsidian', getFolderByPath: (path: string) => m.files.get(path) ?? null});
     Object.assign(m.raw.metadataCache, {on: m.raw.vault.on, offref: m.raw.vault.offref,
-        getFirstLinkpathDest: (name: string) => name === 'Kit Walsh' ? {path: 'People/Kit Walsh.md'} : null});
+        getFirstLinkpathDest: (name: string) => ['Kit Walsh', 'Christopher Nolan'].includes(name) ? {path: 'People/' + name + '.md'} : null});
     if (library) {
         const file = m.addFile(paths.movie + '/Paper Moons.md', 'Private text');
         file.parent?.children.push(file);
@@ -92,7 +93,7 @@ async function open(medium: 'movie' | 'tv' | 'game' | 'book', compact = false, l
             release_date: releaseDate, release_dates: {results: [{iso_3166_1: 'US', release_dates: [{release_date: '1998-01-15', type: 3}]}]},
             production_countries: [{name: 'Ireland'}], spoken_languages: [{english_name: 'English'}],
             revenue: 26000000, budget: 2000000,
-            credits: {cast, crew: [{job: 'Director', name: 'Kenji Arata'}, {job: 'Writer', name: 'Jo Bell'}]}};
+            credits: {cast, crew}};
         if (endpoint === 'search/tv') return {results: [tv]};
         if (endpoint === 'tv/14') return {id: 14, created_by: [{name: 'Robin Day'}], number_of_seasons: 2, number_of_episodes: 18,
             networks: [{name: 'North Pictures'}], status: 'Returning Series', credits: {cast}};
@@ -175,9 +176,27 @@ it('uses only cached Library film facts and keeps a personal grade separate from
     expect(header()).toContain('Rotten Tomatoes 91%');
     expect(header()).toContain('With Kit Walsh');
     expect(document.querySelector('.jp-record')?.textContent).toBe('In library · Watched · A-');
-    expect(document.querySelector('details')?.textContent).toContain('Jo Bell');
+    expect(document.querySelector('details')?.textContent).toContain('Writing creditsJo Bell');
     expect(document.querySelector('.jp-aside')?.textContent).not.toMatch(/Private text|Secret text/u);
     expect(calls()).toEqual([0, 0, 0]);
+});
+
+it('keeps linked story credits separate from screenplay and other writing jobs in compact Preview', async () => {
+    await open('movie', true, false, movie.release_date, [
+        {job: 'Story', name: 'David S. Goyer'}, {job: 'Story', name: 'Christopher Nolan'},
+        {job: 'Screenplay', name: 'David S. Goyer'}, {job: 'Story', name: 'Christopher Nolan'},
+        {job: 'Teleplay', name: 'Anne Lee'}, {job: 'Writer', name: 'Jo Bell'},
+    ]);
+    options()[0].click();
+    document.querySelector<HTMLButtonElement>('.jp-show-detail')!.click();
+    await settle();
+    const dialog = document.querySelector('.jp-peek[role=dialog]')!;
+    const rows = [...dialog.querySelectorAll('.jp-peek-fact')];
+    expect(rows.map(row => row.textContent)).toEqual(expect.arrayContaining([
+        'ScreenplayDavid S. Goyer', 'StoryDavid S. Goyer, Christopher Nolan', 'TeleplayAnne Lee', 'WriterJo Bell',
+    ]));
+    expect(rows.find(row => row.textContent?.startsWith('Story'))?.querySelector('a.internal-link')?.textContent).toBe('Christopher Nolan');
+    expect(dialog.textContent).not.toContain('Written by');
 });
 
 it('debounces mouse movement, follows keyboard focus and keeps the checked film and draft', async () => {
@@ -292,7 +311,7 @@ it('reflows the same checked movie and draft across tall, short and Watched layo
     size(true);
     expect(header()).not.toContain('With ');
     expect(aside.querySelector('.jp-peek-body > .jp-peek-facts a.internal-link')?.textContent).toBe('Kit Walsh');
-    expect(aside.querySelector('.jp-peek-body > .jp-peek-facts')?.textContent).toContain('Written byJo Bell');
+    expect(aside.querySelector('.jp-peek-body > .jp-peek-facts')?.textContent).toContain('WriterJo Bell');
     const source = aside.querySelector<HTMLAnchorElement>('.jp-peek-body > .jp-peek-links a')!;
     expect(source.textContent).toBe('TMDB');
     source.addEventListener('click', event => event.preventDefault(), {once: true});

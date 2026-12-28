@@ -22,7 +22,7 @@ export type SuggestionIndex = Pick<LibraryIndex, 'rows' | 'on'> & Partial<Pick<L
 type SearchMatch = IndexedSuggestionRow & {credit?: SearchCredit};
 type LinkSuggestion = SearchMatch & {kind: 'link'; parentFolder?: string};
 const CREDIT_LABEL: Record<SearchCredit['role'], string> = {
-    Director: 'Directed by', Writer: 'Written by', Starring: 'Starring', 'Created By': 'Created by', Author: 'By', Developer: 'Developed by',
+    Director: 'Directed by', Writer: 'Writing credit ·', Starring: 'Cast ·', 'Created By': 'Created by', Author: 'By', Developer: 'Developed by',
 };
 export type LibraryEditorSuggestion = LinkSuggestion | {kind: 'lens'; suggestion: Suggestion; json: boolean};
 export interface LibrarySuggestTrigger extends EditorSuggestTriggerInfo {kind: 'link' | 'lens'; medium?: Medium; json?: boolean;}
@@ -532,8 +532,11 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         meta.createSpan({cls: `library-editor-suggest-status is-${word ? statusTone(word) : 'muted'}`, text: displayStatus(word, medium) || 'No status'});
         if (art === 'search') {
             if (medium === 'movie') el.addClass('library-search-film');
-            if (value.credit) meta.append(` · ${CREDIT_LABEL[value.credit.role]} ${value.credit.name}`);
-            else if (medium === 'movie') {
+            if (value.credit) {
+                const {role, name} = value.credit;
+                const label = medium === 'tv' && role === 'Director' ? 'Director ·' : CREDIT_LABEL[role];
+                meta.append(` · ${label} ${name}`);
+            } else if (medium === 'movie') {
                 const director = names(row.frontmatter.Director)[0];
                 if (director && director !== '[object Object]') meta.append(' · ' + director);
             }

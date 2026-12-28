@@ -35,12 +35,35 @@ it('keeps only the requested medium, combines repeated jobs once and ranks by po
     const credits = person([movie, tv, {...movie, id: 8, popularity: 23, title: 'Spring'}],
         ['Director', 'Story', 'Screenplay', 'Writer', 'Creator'].map(job => ({...movie, job})));
     expect(tmdbCreditTitles(credits, 'movie')).toEqual([
-        {id: 8, title: 'Spring', release_date: movie.release_date, popularity: 23, creditLabel: 'Starring Jo Bell'},
-        {id: 7, title: 'Summer', release_date: movie.release_date, creditLabel: 'Jo Bell · Cast, director, writer'},
+        {id: 8, title: 'Spring', release_date: movie.release_date, popularity: 23, creditLabel: 'Cast · Jo Bell'},
+        {id: 7, title: 'Summer', release_date: movie.release_date, creditLabel: 'Jo Bell · Cast, director, writer, screenplay, story'},
     ]);
     expect(tmdbCreditTitles(credits, 'tv')).toEqual([
         {id: 7, name: 'Winter', first_air_date: tv.first_air_date, creditLabel: 'Cast · Jo Bell'},
     ]);
+});
+
+it.each([
+    ['Christopher Nolan', 'Story', 'Story · Christopher Nolan'],
+    ['David S. Goyer', 'Screenplay', 'Screenplay · David S. Goyer'],
+    ['Zack Snyder', 'Director', 'Directed by Zack Snyder'],
+])('reports only the supplied Man of Steel job for %s', (name, job, label) => {
+    const film = {...movie, title: 'Man of Steel'};
+    const credits = person([], [{...film, job}, {...film, job: 'Producer'}, {...film, job}]);
+    expect(tmdbCreditTitles({...credits, name}, 'movie').map(row => row.creditLabel)).toEqual([label]);
+});
+
+it('keeps late jobs beyond the initial results and ignores unsupported crew labels', () => {
+    const films = Array.from({length: 101}, (_, i) => ({...movie, id: i + 1, job: 'Story'}));
+    const crew = ['Screenplay', 'Director', 'Story', 'Cast', 'Creator', 'toString', ['Writer']].map(job => ({...films[100], job}));
+    const rows = tmdbCreditTitles(person([], [...films, ...crew]), 'movie');
+    expect(rows.map(row => row.id)).toEqual(films.map(film => film.id));
+    expect(rows[100].creditLabel).toBe('Jo Bell · Director, screenplay, story');
+});
+
+it('does not assume a starring role for cameos, self or archive footage', () => {
+    const cast = ['Guest', 'Self', 'Self (archive footage)'].map((character, id) => ({...movie, id: id + 1, character, order: 99}));
+    expect(tmdbCreditTitles(person(cast), 'movie').map(row => row.creditLabel)).toEqual(cast.map(() => 'Cast · Jo Bell'));
 });
 
 it('shows the name once and orders roles independently of the provider order', () => {
@@ -56,14 +79,14 @@ it('identifies TV jobs without inferring creators, directors or series regulars 
         {...tv, id: 11, department: 'Writing', job: 'Executive Producer'}, {...tv, id: 12, job: 'Assistant Director'},
         {...tv, id: 13, job: 'Producer'},
     ]), 'tv');
-    expect(rows.map(row => row.creditLabel)).toEqual(['Cast · Jo Bell', 'Created by Jo Bell', 'Written by Jo Bell', 'Directed by Jo Bell']);
+    expect(rows.map(row => row.creditLabel)).toEqual(['Cast · Jo Bell', 'Created by Jo Bell', 'Writer · Jo Bell', 'Director · Jo Bell']);
 });
 
 it('includes explicit Teleplay and merges it with other writing credits on the same title', () => {
     const rows = tmdbCreditTitles(person([], [
         {...tv, job: 'Teleplay'}, {...tv, id: 8, job: 'Teleplay'}, {...tv, id: 8, job: 'Story'},
     ]), 'tv');
-    expect(rows.map(row => [row.id, row.creditLabel])).toEqual([[7, 'Written by Jo Bell'], [8, 'Written by Jo Bell']]);
+    expect(rows.map(row => [row.id, row.creditLabel])).toEqual([[7, 'Teleplay · Jo Bell'], [8, 'Jo Bell · Teleplay, story']]);
 });
 
 it('projects only safe catalogue data and leaves local ownership and preview evidence to Add', () => {
@@ -83,7 +106,7 @@ it('rejects adult and invalid identities and discards malformed optional metadat
             backdrop_path: {}, genre_ids: [null, -1, 7], origin_country: 'US', vote_average: 22, vote_count: 45,
             popularity: Infinity, original_language: [], runtime: 98}];
     expect(tmdbCreditTitles(person(cast), 'movie')).toEqual([
-        {id: 9, title: 'Summer', creditLabel: 'Starring Jo Bell', genre_ids: [7], runtime: 98},
+        {id: 9, title: 'Summer', creditLabel: 'Cast · Jo Bell', genre_ids: [7], runtime: 98},
     ]);
     const adult = {...person([movie]), adult: true};
     expect(tmdbCreditTitles(adult, 'movie')).toEqual([]);

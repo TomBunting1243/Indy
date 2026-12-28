@@ -162,7 +162,7 @@ The **Library** source in Add uses the collection fields above. Catalog sources 
 
 ### TMDB and IGDB
 
-Enter a person’s name in the movie or TV catalog, or a developer in the game catalog. A unique full name can bring up credited titles alongside ordinary title results. For a partial name or a choice of namesakes, pick a match in the results. You can combine a name with a filter, such as `Greta Gerwig year:2023`. See [Find titles by a person or studio](../import/add.md#find-titles-by-a-person-or-studio).
+Enter a person’s name in the movie or TV catalog, or a developer in the game catalog. A unique full name, a whole word of at least three letters or the first four letters of a word can bring up the top match’s work alongside title results. If several matches share that full name, choose one. You can combine a name with a filter, such as `Gerwig year:2023`. See [Find titles by a person or studio](../import/add.md#find-titles-by-a-person-or-studio).
 
 | Source | Fields and aliases | Meaning |
 | --- | --- | --- |

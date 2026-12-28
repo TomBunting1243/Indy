@@ -1076,7 +1076,8 @@ function JackPicker(options = undefined) {
                 const card = prior.getBoundingClientRect(), viewport = results.getBoundingClientRect();
                 follow = card.top >= viewport.top && card.bottom <= viewport.bottom;
             }
-            const waiting = snapshot?.pending && !state.error && !state.rows.length;
+            // With alternatives, let the user switch while the first credit request runs.
+            const waiting = snapshot?.pending && !state.error && !state.rows.length && snapshot.candidates.length < 2;
             const host = smart && results.querySelector(waiting ? ":scope > .jp-credit.is-pending" : ":scope > .jp-credit:not(.is-pending)");
             const scrollTop = results.scrollTop;
             observer?.disconnect();
@@ -1095,7 +1096,7 @@ function JackPicker(options = undefined) {
                 const status = host?.firstChild || results.createDiv({cls: "jp-credit is-pending"})
                     .createSpan({cls: "jp-credit-status", attr: {role: "status"}});
                 const game = credits.kind === "game";
-                const text = snapshot.exact ? (game ? "Loading games…" : "Loading credits…")
+                const text = snapshot.automatic ? (game ? "Loading games…" : "Loading credits…")
                     : (game ? "Looking up developers…" : "Looking up people…");
                 if (status.textContent !== text) status.textContent = text;
             } else if (snapshot) {
@@ -1786,7 +1787,7 @@ function JackPicker(options = undefined) {
             },
             choose(choice) {
                 if (!live()) return;
-                const reuse = snapshot.exact === choice && !snapshot.pending && !snapshot.error ? snapshot.rows : undefined;
+                const reuse = snapshot.automatic === choice && !snapshot.pending && !snapshot.error ? snapshot.rows : undefined;
                 const lens = liveLens();
                 config.creditSlot.previous = lens;
                 chooseCredit(choice);
@@ -2007,8 +2008,9 @@ function JackPicker(options = undefined) {
             get lens() { return liveLens(); },
             get hasCreditMatches() { return Boolean(credit || (!state.error && snapshot?.candidates.length)); },
             get manualInput() {
-                const nameMatch = snapshot?.candidates.some(choice => Lens.fold(choice.name) === Lens.fold(snapshot.key));
-                return credit || snapshot?.exact || nameMatch || matchedAuthor ? "" : input.value;
+                const nameMatch = snapshot?.candidates.some(choice => Lens.fold(choice.name) === Lens.fold(snapshot.key)
+                    || require("./credit-match").exactCreditChoice([choice], snapshot.key));
+                return credit || nameMatch || matchedAuthor ? "" : input.value;
             },
             suspendCredit() { if (snapshot?.pending) syncCredit(); },
             syncCredit,

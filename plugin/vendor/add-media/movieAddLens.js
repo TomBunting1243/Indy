@@ -295,7 +295,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             const fm = existing?.frontmatter || {};
             if (movie.file || !movie.id) {
                 return {
-                    facts: [["Status", statusOf(existing)], ["Grade", ratingOf(fm)], ["Watched", fm["Date Completed"]], ["Runtime", hm(fm.Runtime)], ["Director", named(fm.Director).map(linked)], ["Written by", named(fm.Writer)]],
+                    facts: [["Status", statusOf(existing)], ["Grade", ratingOf(fm)], ["Watched", fm["Date Completed"]], ["Runtime", hm(fm.Runtime)], ["Director", named(fm.Director).map(linked)], ["Writing credits", named(fm.Writer).map(linked)]],
                     reception: score100("Rotten Tomatoes", fm["Rotten Tomatoes"]),
                     overview: word(fm.FullPlot),
                     people: named(fm.Starring).map(linked),
@@ -307,14 +307,14 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             const release = selectRelease(movie, data);
             const crew = data?.credits?.crew || [];
             const directors = crew.filter((person) => person.job === "Director").map((person) => person.name);
-            const writers = [...new Set(crew.filter((person) => ["Screenplay", "Writer", "Story"].includes(person.job)).map((person) => person.name))].slice(0, 3);
+            const writers = job => [...new Set(crew.filter(person => person.job === job).map(person => word(person.name)).filter(Boolean))].slice(0, 3).map(linked);
             const imdb = data?.external_ids?.imdb_id || data?.imdb_id;
             const gross = money(data?.revenue);
             return {
                 facts: [
                     ["In library", statusOf(existing)],
                     ["Directed by", directors.map(linked)],
-                    ["Written by", writers.map(linked)],
+                    ...["Screenplay", "Story", "Teleplay", "Writer"].map(job => [job, writers(job)]),
                     ["Released", dateText(release.date)],
                     ["Runtime", hm(data?.runtime)],
                     ["Genres", (data?.genres || []).map(genre => word(genre.name)).filter(Boolean).join(", ")],

@@ -19,13 +19,13 @@ describe('TV show search credits', () => {
                 crew: [{job: 'Producer', name: 'Producer Name'}, {job: 'Director', name: 'Anna Smith', id: 1234},
                     {job: 'Writer', name: 'Jean-Luc O’Neil'}, {job: 'Screenplay', name: 'J. Smith', id: 456},
                     {job: 'Story', name: 'J. Smith'}, {job: 'Story', name: 'Zoë'},
-                    {job: 'Creator', name: 'A. Lee'}],
+                    {job: 'Teleplay', name: 'Kai Green'}, {job: 'Creator', name: 'A. Lee'}],
             }},
         });
         expect(tvSearchCredits('\uFEFF' + text.replaceAll('\n', '\r\n'))).toEqual([
             anna, {name: '李明', role: 'Starring'}, {name: 'Anna Smith', role: 'Director'},
             {name: 'Jean-Luc O’Neil', role: 'Writer'}, {name: 'J. Smith', role: 'Writer'},
-            {name: 'Zoë', role: 'Writer'}, {name: 'A. Lee', role: 'Created By'},
+            {name: 'Zoë', role: 'Writer'}, {name: 'Kai Green', role: 'Writer'}, {name: 'A. Lee', role: 'Created By'},
         ]);
     });
 

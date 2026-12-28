@@ -25,20 +25,21 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-async function open(state: 'settled' | 'pending' | 'unique') {
+async function open(state: 'settled' | 'pending' | 'unique' | 'partial') {
     installObsidianDom();
     Object.defineProperty(HTMLElement.prototype, 'appendText', {configurable: true, value: HTMLElement.prototype.append});
     vi.stubGlobal('localStorage', {getItem: () => null, setItem: vi.fn()});
     vi.useFakeTimers();
-    const name = 'Morgan Lee';
+    const name = state === 'partial' ? 'Christopher Nolan' : 'Morgan Lee';
+    const query = state === 'partial' ? 'Nolan' : name;
     const actor = {id: 11, name, known_for_department: 'Acting'};
     const writer = {id: 12, name, known_for_department: 'Writing'};
     const show = {id: 41, name: 'Northern Lights', first_air_date: '2020-01-01', media_type: 'tv', adult: false};
     const other = {...show, id: 42, name: 'Southern Cross'};
-    const searchPeople = vi.fn(async () => state === 'unique' ? [writer] : [actor, writer]);
+    const searchPeople = vi.fn(async () => state === 'unique' ? [writer] : state === 'partial' ? [writer, {...actor, name: 'Nolan Smith'}] : [actor, writer]);
     const person = vi.fn(async () => ({...writer, combined_credits: {
         cast: [{...show, character: 'Guest'}, {id: 43, media_type: 'movie', title: 'Film'}],
-        crew: [{...show, job: 'Writer'}, {...other, job: 'Writer'}],
+        crew: [{...show, job: 'Writer'}, {...other, job: state === 'partial' ? 'Story' : 'Writer'}],
     }}));
     let release!: () => void;
     const pending = new Promise<void>(done => {release = done;});
@@ -69,16 +70,16 @@ async function open(state: 'settled' | 'pending' | 'unique') {
         input.dispatchEvent(new Event('input', {bubbles: true}));
         await vi.advanceTimersByTimeAsync(elapsed);
     };
-    await type('Morg', 120);
-    await type('Morgan', 120);
-    await type(name, 499);
-    expect(request).toHaveBeenCalledWith('search/tv', expect.objectContaining({query: name}));
+    await type(query.slice(0, 2), 120);
+    await type(query.slice(0, 4), 120);
+    await type(query, 499);
+    expect(request).toHaveBeenCalledWith('search/tv', expect.objectContaining({query}));
     expect(searchPeople).not.toHaveBeenCalled();
     expect(root.querySelector('.jp-credit-action, .jp-credit-input')).toBeNull();
     if (state === 'pending') expect(rows()).toHaveLength(0);
     else expect(rows()[0]?.textContent).toContain('A title match');
     await vi.advanceTimersByTimeAsync(1);
-    expect(searchPeople).toHaveBeenCalledExactlyOnceWith(name);
+    expect(searchPeople).toHaveBeenCalledExactlyOnceWith(query);
     return {root, rows, type, name, writer, show, other, release, sheet, request, searchPeople, person, enqueue};
 }
 
@@ -93,7 +94,21 @@ it('mixes unique exact TV credits into the same title results once per show ID',
     for (const title of ['A title match', show.name, other.name]) {
         expect(rows().filter(row => row.textContent?.includes(title))).toHaveLength(1);
     }
-    expect(rows().find(row => row.textContent?.includes(other.name))?.textContent).toContain('Written by ' + name);
+    expect(rows().find(row => row.textContent?.includes(other.name))?.textContent).toContain('Writer · ' + name);
+    expect(sheet.selectedRows()).toEqual([]);
+    expect(enqueue).not.toHaveBeenCalled();
+});
+
+it('mixes the leading surname match’s TV jobs while keeping other choices available', async () => {
+    const {root, rows, name, writer, show, other, sheet, person, enqueue} = await open('partial');
+    expect(person).toHaveBeenCalledExactlyOnceWith(writer.id);
+    expect(sheet.picker.input.value).toBe('Nolan');
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0].textContent).toContain('A title match');
+    expect(rows().find(row => row.textContent?.includes(show.name))?.textContent).toContain(name + ' · Cast, writer');
+    expect(rows().find(row => row.textContent?.includes(other.name))?.textContent).toContain('Story · ' + name);
+    root.querySelector<HTMLButtonElement>('.jp-credit-more')!.click();
+    expect([...root.querySelectorAll('.jp-credit-name')].map(el => el.textContent)).toEqual([name, 'Nolan Smith']);
     expect(sheet.selectedRows()).toEqual([]);
     expect(enqueue).not.toHaveBeenCalled();
 });
@@ -123,7 +138,7 @@ it.each(['settled', 'pending'] as const)('keeps the chosen namesake’s TV credi
     await type('Southern');
     expect(rows()).toHaveLength(1);
     expect(rows()[0].textContent).toContain(other.name);
-    expect(rows()[0].textContent).toContain('Written by ' + name);
+    expect(rows()[0].textContent).toContain('Writer · ' + name);
     expect(request.mock.calls.map(([endpoint]) => endpoint)).toEqual(['genre/tv/list', 'search/tv']);
     expect(searchPeople).toHaveBeenCalledTimes(1);
     expect(person).toHaveBeenCalledTimes(1);

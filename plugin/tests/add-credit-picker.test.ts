@@ -90,6 +90,62 @@ it('keeps one search box, protects the ordinary hit, and reuses automatic result
     expect(f.sheet.picker.items).toHaveLength(3);
 });
 
+it.each([
+    ['movie', 'Nolan', 'Christopher Nolan', 'Jonathan Nolan'],
+    ['tv', 'Nolan', 'Jonathan Nolan', 'Christopher Nolan'],
+    ['game', 'Superg', 'Supergiant Games', 'Supermassive Games']
+])('mixes %s titles for the first matching name without a click and reuses them on selection', async (kind, query, name, other) => {
+    const f = setup(kind);
+    const first = {...f.choice, name};
+    f.lookup.mockResolvedValueOnce([first, {...f.choice, id: 8, name: other}]);
+    const input = f.type(query);
+    await flush();
+    expect(f.button('.jp-credit-choice').textContent).toContain(name);
+    expect(f.sheet.picker.items.map((row: {title: string}) => row.title)).toEqual(['Regular', 'North', 'South']);
+    expect(input.value).toBe(query);
+    expect(f.sheet.picker.manualInput).toBe(query);
+    expect(f.button('.jp-credit-remove')).toBeNull();
+    f.button('.jp-credit-choice').click();
+    await flush();
+    expect(f.sheet.picker.items).toHaveLength(2);
+    expect(f.sheet.picker.manualInput).toBe('');
+    expect(f.titles).toHaveBeenCalledOnce();
+    expect(f.titles.mock.calls[0][0]).toBe(first);
+    f.button('.jp-credit-remove').click();
+    expect(input.value).toBe(query);
+});
+
+it.each(['empty', 'mixed'])('can switch while partial credits load and ignores the late rows (%s)', async mode => {
+    const f = setup('tv');
+    const other = {...f.choice, id: 8, name: 'Morgan Jones'};
+    f.lookup.mockResolvedValueOnce([f.choice, other]);
+    if (mode === 'empty') f.fetch.mockResolvedValueOnce([]);
+    let finish!: (rows: {id: number; title: string}[]) => void;
+    f.titles.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+    f.type('Morgan');
+    await flush();
+    expect(f.titles).toHaveBeenCalledOnce();
+    expect(f.button('.jp-credit-choice').disabled).toBe(true);
+    if (mode === 'mixed') f.button('.jp-credit-more').click();
+    else expect(f.button('.jp-credit-status').textContent).toBe('Loading credits…');
+    f.root.querySelectorAll<HTMLButtonElement>('.jp-credit-choice')[1].click();
+    await flush();
+    expect(f.titles.mock.calls[1][0]).toBe(other);
+    finish([{id: 10, title: 'Stale'}]);
+    await flush();
+    expect(f.button('.jp-credit-remove').textContent).toContain(other.name);
+    expect(f.sheet.picker.items).toEqual([{id: 2, title: 'North'}, {id: 3, title: 'South'}]);
+});
+
+it('keeps a normalized full name out of Manual even when punctuation differs', async () => {
+    const f = setup();
+    f.lookup.mockResolvedValueOnce([{...f.choice, name: 'Morgan O’Neill'}]);
+    f.type("Morgan O'Neill");
+    await flush();
+    expect(f.titles).toHaveBeenCalledOnce();
+    expect(f.sheet.picker.manualInput).toBe('');
+});
+
 it.each(['edit', 'step', 'close', 'pin', 'switch'])('discards stale candidate results after %s', async action => {
     const f = setup();
     let resolve!: (rows: typeof f.choice[]) => void;
