@@ -189,7 +189,11 @@ async function manualAdd() {
     const failed = vi.fn();
     registerLibraryMediaCommands(plugin, () => controller, () => true, async () => {}, failed);
     try {
+        const execution = vi.spyOn(controller, 'run');
         expect(run(false)).toBe(true);
+        expect(execution).toHaveBeenCalledExactlyOnceWith('add-movie');
+        await execution.mock.results[0].value;
+        expect(controller.canRun('add-movie')).toBe(true);
         await vi.waitFor(() => expect(document.querySelector('.jp-actions .jp-secondary')).toBeTruthy());
         expect(failed).not.toHaveBeenCalled();
         const manual = get('.jp-actions .jp-secondary');
@@ -217,7 +221,7 @@ async function manualAdd() {
 
 async function open(f: ReturnType<typeof fixture>) {
     const done = openMovieFolderLogSheet(f.app, f.file, f.scope, f.alive);
-    await vi.waitFor(() => expect(document.querySelector('.library-finish-modal')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.library-finish-modal')).toBeTruthy(), {interval: 5});
     const modal = get<HTMLElement>('.library-finish-modal');
     return {done, modal, close: get('.library-finish-modal .modal-close-button'), save: get('.library-finish-actions .mod-cta'),
         grade: get<HTMLSelectElement>('.library-finish [data-field=Grade] select'), date: get<HTMLInputElement>('.library-finish input[type=date]'),
@@ -227,7 +231,7 @@ async function undo() {
     const control = get('.library-toast-action');
     expect(control.textContent).toBe('Undo');
     control.click();
-    await vi.waitFor(() => expect(get('.library-toast-label').textContent).toBe('Undone'));
+    await vi.waitFor(() => expect(get('.library-toast-label').textContent).toBe('Undone'), {interval: 5});
 }
 
 describe('selected Movie log sheet', () => {
@@ -605,7 +609,7 @@ async function raisedFolderSheet(f: ReturnType<typeof fixture>, ownerName?: 'wra
         return finish(owner, api, spec);
     });
     const done = openMovieFolderLogSheet(f.app, f.file, f.scope, f.alive);
-    await vi.waitFor(() => expect(document.querySelector('.library-finish-modal')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.library-finish-modal')).toBeTruthy(), {interval: 5});
     expect(render).toHaveBeenCalledOnce();
     render.mockRestore();
     const modal = get<HTMLElement>('.modal.library-finish-modal');

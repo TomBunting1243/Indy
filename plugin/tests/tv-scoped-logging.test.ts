@@ -176,7 +176,7 @@ function fixture(enabled = true, useDefault = false, legacyGrade = false, flat =
     const actions = bridge.actions({} as never, season as unknown as TFile);
     const open = async () => {
         const closed = actions.tv('season-mark', season as unknown as TFile);
-        await vi.waitFor(() => expect(document.querySelector('.library-tv-native')).toBeTruthy());
+        await vi.waitFor(() => expect(document.querySelector('.library-tv-native')).toBeTruthy(), {interval: 5});
         return {closed};
     };
     const submit = () => {
@@ -191,7 +191,8 @@ function fixture(enabled = true, useDefault = false, legacyGrade = false, flat =
         }
         modal.querySelector<HTMLButtonElement>('.mod-cta')!.click();
     };
-    const error = (message: string) => vi.waitFor(() => expect(document.querySelector('.library-finish-error')?.textContent).toContain(message));
+    const error = (message: string) => vi.waitFor(() =>
+        expect(document.querySelector('.library-finish-error')?.textContent).toContain(message), {interval: 5});
     const model = createTvModel(f.app);
     const plugin = {runtimeReady: true, settings: {productionHeader: true}, tvLoggingBridge: bridge,
         headerDeps: () => ({actions: {}}), index: {episodesOf: model.episodesOf}} as unknown as LibraryPlugin;
@@ -275,8 +276,6 @@ describe('Season card actions are bound to the displayed season', () => {
             const f = fixture(true, canonical), {controls, target} = card(f);
             const list = vi.spyOn(f.app.vault, 'getMarkdownFiles');
             expect(controls.watched).toBeTypeOf('function');
-            expect(controls.favorite).toBeTypeOf('function');
-            expect(controls.rate).toBeTypeOf('function');
             expect(controls.reviewEpisode).toBeTypeOf('function');
             const favUndo = await controls.favorite!(target, true) as () => Promise<void>;
             const liked = f.texts.get(f.season.path)!;
@@ -354,7 +353,7 @@ describe('selected TV episode reviews from the actual controls', () => {
         return form();
     }
     async function form() {
-        await vi.waitFor(() => expect(document.querySelector('.library-tv-review textarea')).toBeTruthy());
+        await vi.waitFor(() => expect(document.querySelector('.library-tv-review textarea')).toBeTruthy(), {interval: 5});
         const sheet = document.querySelector<HTMLElement>('.library-tv-native')!;
         const prose = sheet.querySelector('textarea')!;
         const grade = sheet.querySelector('select')!;
@@ -456,7 +455,7 @@ describe('selected TV episode reviews from the actual controls', () => {
             const buttons = [...document.querySelectorAll<HTMLButtonElement>('.library-toast-action')];
             expect(buttons.map(b => b.textContent)).toEqual(['Undo', 'Review S1 E'+n]);
             return buttons[1];
-        });
+        }, {interval: 5});
         it.each(['show','season','first'] as const)('offers the just-watched episode even after a %s redraw', async from => {
             const pulse = vi.spyOn(feedback, 'pulseSavedReceipt');
             const f = fixture(), {primary,header} = await top(f,from);
@@ -671,7 +670,7 @@ describe('selected TV episode reviews from the actual controls', () => {
             const paths = () => f.writes.map(w => w.path);
             const failure = async () => {
                 const error = editor.sheet.querySelector<HTMLElement>('.library-finish-error')!;
-                await vi.waitFor(() => expect(error.textContent).toBeTruthy());
+                await vi.waitFor(() => expect(error.textContent).toBeTruthy(), {interval: 5});
                 expect(editor.sheet.isConnected).toBe(true);
                 expect(editor.prose.value).toBe(shown);
                 return error.textContent!;
@@ -1254,7 +1253,8 @@ describe('scoped TV logging', () => {
         let refused = false;
         void result.then(value => {refused = value instanceof Error;});
         await vi.waitFor(() => expect(refused || !!document.querySelector('.library-tv-native')).toBe(true));
-        if (!refused) f.submit();
+        expect(document.querySelector('.library-tv-native')).toBeNull();
+        expect(refused).toBe(true);
         const outcome = await result;
         expect.soft(f.writes.map(write => write.path)).toEqual([]);
         expect.soft(f.texts.get(f.first.path)).toBe(wrong);
@@ -1526,7 +1526,7 @@ async function clickUndo() {
         const undo = document.querySelector<HTMLButtonElement>('.library-toast-action');
         expect(undo?.textContent).toBe('Undo');
         return undo!;
-    });
+    }, {interval: 5});
     button.click();
 }
 
@@ -2164,7 +2164,7 @@ describe('Season episode action picker', () => {
             const button = [...document.querySelectorAll<HTMLButtonElement>('[data-prompt] button')].find(b => b.textContent === label);
             expect(button).toBeTruthy();
             return button!;
-        });
+        }, {interval: 5});
         item.click();
     };
     async function open(f: ReturnType<typeof fixture>, current = () => true) {

@@ -1,8 +1,9 @@
+// @vitest-environment node
 import {describe,it,expect} from 'vitest';
 import {watchDates} from '../src/watch-dates';
 import {buildTimelineModel} from '../src/bases-timeline';
 import {finishes,yearStats,filmHours,monthBars,type HomeRows} from '../src/home-model';
-import {createMockApp} from './obsidian-mock';
+import {TFile} from './obsidian-mock';
 import type {LibraryBaseEntry} from '../src/bases-model';
 
 describe('film watch history',()=>{
@@ -28,7 +29,7 @@ describe('film watch history',()=>{
         ['2026-03-17','2025-04-01','2026-03-17'],
     ])('feeds the same events to Home and the configured Watched timeline: %j',(...history)=>{
         const fm={'Date Completed':'2026-03-17',Rewatches:history,Runtime:120};
-        const file=createMockApp().addFile('Film.md','');
+        const file=new TFile('Film.md');
         const row={file,title:'Film',frontmatter:fm};
         const rows={movie:[row],tv:[],book:[],game:[]} as unknown as HomeRows;
         const entry={file,title:'Film',medium:'movie',properties:fm} as unknown as LibraryBaseEntry;

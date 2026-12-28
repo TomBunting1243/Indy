@@ -4,6 +4,7 @@ import {splitMediaFrontmatter} from './media-frontmatter';
 import type {DashboardApi, DashboardDeps} from './dashboard-views';
 import type {Medium} from './media-lens-schemas';
 import {beginFolio} from './dashboard-hub';
+import {button} from './kit/button';
 import {glyph, hiddenLabel, live} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
 import {openLibraryPage} from './library-pages';
@@ -11,7 +12,7 @@ import {ProductionEdits} from './production-edits';
 import {displayDate, displayGrade} from './display-format';
 import {quickNoteCalloutOf} from './note-callouts';
 import {arrive} from './tv-page-widgets';
-import {archivePick, bookFinished, byYear, filtered, previewText, documentReview, reviewText, type ReviewEntry, type ReviewFilter} from './reviews-model';
+import {archiveEligible, archivePick, bookFinished, byYear, filtered, previewText, documentReview, reviewText, type ReviewEntry, type ReviewFilter} from './reviews-model';
 
 interface Cached {file: TFile; kind: string; mtime: number; size: number; entry: ReviewEntry | null; quick: ReviewEntry | null;}
 const cache = new Map<string, Cached>();
@@ -26,7 +27,7 @@ interface ReviewsDeps {collection: ReviewScope; app: App; api: DashboardApi; sco
 export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps): {ready: Promise<void>; refresh(paths: string[]): void} {
     const {app, api, scope, collection} = deps;
     if (cacheApp !== app) {cache.clear(); cacheApp = app;}
-    let disposed = false, loading = true, arrived = false, archive: ReviewEntry | null = null, revision = 0;
+    let disposed = false, loading = true, refreshing = false, arrived = false, archiveFile: TFile | null = null, revision = 0;
     let paintScope: Component | null = null;
     const entries = new Map<string, Cached>(), unreadable = new Set<string>();
     const filter: ReviewFilter = {medium: '', grade: '', year: '', query: '', small: false};
@@ -105,7 +106,8 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
             clampFrame = 0; const items = [...clampJobs]; clampJobs.clear(); flushClamps(items);
         });
     };
-    function row(parent: HTMLElement, entry: ReviewEntry, fromArchive = false): HTMLElement | null {
+    function row(parent: HTMLElement, entry: ReviewEntry, archiveScope?: Component): HTMLElement | null {
+        const fromArchive = Boolean(archiveScope);
         const file = app.vault.getFileByPath(entry.path);
         if (!file || !paintScope || entries.get(entry.path)?.file !== file) return null;
         const key = JSON.stringify([entry.path, entry.small, fromArchive]), cached = rowCache.get(key);
@@ -126,23 +128,61 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         const expand = copy.createEl('button', {cls: 'lhm-clear lrv-expand', text: 'Read all', attr: {type: 'button', 'aria-expanded': 'false'}});
         let expanded = false, rendering = 0;
         expand.addEventListener('click', () => {
-            if (disposed || file.path !== entry.path || collection.kind(file) !== entry.kind) return;
+            if (disposed || !results.contains(item) || file.path !== entry.path || collection.kind(file) !== entry.kind) return;
             expanded = !expanded; const mine = ++rendering;
             expand.setText(expanded ? 'Show less' : 'Read all'); expand.setAttribute('aria-expanded', String(expanded));
             prose.toggleClass('is-clamped', !expanded); prose.empty();
             if (expanded) {
                 const rendered = prose.createDiv({cls: 'lrv-markdown'});
                 rendered.remove();
-                void MarkdownRenderer.render(app, entry.text, rendered, file.path, paintScope!).then(() => {
-                    if (!disposed && mine === rendering && expanded) prose.replaceChildren(rendered);
-                }).catch(error => {if (!disposed && mine === rendering) prose.setText(String(error));});
+                const current = () => !disposed && mine === rendering && expanded && results.contains(item);
+                void MarkdownRenderer.render(app, entry.text, rendered, file.path, archiveScope ?? paintScope!).then(() => {
+                    if (current()) prose.replaceChildren(rendered);
+                }).catch(error => {if (current()) prose.setText(String(error));});
             } else prose.setText(previewText(entry.text));
         });
         clampChecks.set(item, {measure: () => !disposed && item.isConnected && !expanded ? prose.scrollHeight <= prose.clientHeight + 1 : null,
             apply: hidden => {if (expand.hidden !== hidden) expand.hidden = hidden;}});
-        rowCache.set(key, {entry, item});
+        if (archiveScope) archiveScope.register(() => {rendering++; clampJobs.delete(item);});
+        else rowCache.set(key, {entry, item});
         queueClamp(item);
         return item;
+    }
+    function spotlight(ordered: ReviewEntry[], owner: Component) {
+        // The first three full reviews already lead the year list, even when short.
+        const choices = ordered.slice(3).filter(archiveEligible);
+        const current = choices.find(entry => entries.get(entry.path)?.file === archiveFile) ?? archivePick(choices, Math.random);
+        if (!current) {archiveFile = null; return;}
+        const card = results.createDiv({cls: 'fp-card lhm-section lrv-archive'});
+        const heading = card.createDiv({cls: 'lhm-head lhm-review-head library-kit'});
+        heading.createDiv({cls: 'lhm-title', text: 'From your archive'});
+        const list = card.createDiv({cls: 'lhm-list'});
+        let featured: Component | undefined;
+        owner.register(() => featured?.unload());
+        const show = (entry: ReviewEntry) => {
+            const cached = entries.get(entry.path);
+            if (!cached || cached.entry !== entry || collection.kind(cached.file) !== entry.kind) return false;
+            const next = new Component();
+            next.load();
+            const item = row(list, entry, next);
+            if (!item) {next.unload(); return false;}
+            featured?.unload();
+            featured = next;
+            list.replaceChildren(item);
+            archiveFile = cached.file;
+            return true;
+        };
+        if (!show(current)) {card.remove(); return;}
+        if (choices.length < 2) return;
+        const announcement = card.createSpan({cls: 'library-visually-hidden', attr: {role: 'status', 'aria-live': 'polite'}});
+        const controller = new root.ownerDocument.defaultView!.AbortController();
+        owner.register(() => controller.abort());
+        const another = button(heading, {kind: 'link', label: 'Another review', signal: controller.signal, onClick: () => {
+            if (disposed || refreshing || !root.contains(card) || isFiltered()) return;
+            const next = archivePick(choices.filter(entry => entries.get(entry.path)?.file !== archiveFile), Math.random);
+            if (next && show(next)) announcement.setText(next.title);
+        }});
+        another.addClass('lhm-clear', 'lrv-another');
     }
     async function draw(): Promise<void> {
         if (disposed) return;
@@ -153,7 +193,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         const measuring: Promise<void>[] = [];
         const all = allEntries(), selected = filtered(all, filter), total = filtered(all, {...filter, medium: '', grade: '', year: '', query: ''}).length;
         const filtersStarted = root.win.performance.now();
-        count.setText(`${isFiltered() ? `${selected.length} of ${total}` : total}${loading ? '…' : ''} review${(isFiltered() ? selected.length : total) === 1 ? '' : 's'}${unreadable.size ? ` · ${unreadable.size} couldn’t be read` : ''}`);
+        count.setText(`${isFiltered() ? `${selected.length} of ${total}` : total}${loading ? '…' : ''} review${total === 1 ? '' : 's'}${unreadable.size ? ` · ${unreadable.size} couldn’t be read` : ''}`);
         controls.hidden = !loading && all.length === 0;
         updateOptions(media, 'Media', (Object.keys(mediaNames) as Medium[]).filter(key => all.some(entry => entry.medium === key)).map(key => [key, mediaNames[key]]), filter.medium);
         updateOptions(grade, 'Grade', grades.filter(key => all.some(entry => entry.grade === key)).map(key => [key, displayGrade(key)]), filter.grade);
@@ -162,12 +202,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         // Keep cached nodes detached from discarded cards, including rows excluded by this filter.
         for (const value of rowCache.values()) value.item.remove();
         results.empty();
-        if (!loading && !archive) archive = archivePick(all, Math.random);
-        if (archive && !isFiltered()) {
-            const card = results.createDiv({cls: 'fp-card lhm-section lrv-archive'});
-            card.createDiv({cls: 'lhm-head'}).createDiv({cls: 'lhm-title', text: 'From your archive'});
-            row(card.createDiv({cls: 'lhm-list'}), archive, true);
-        }
+        if (!loading && !refreshing && !isFiltered()) spotlight(selected, paintScope);
         if (!selected.length) {
             const hidden = !filter.small && filtered(all, {...filter, small: true}).length > 0;
             const message = !all.length ? 'No reviews yet' : hidden
@@ -312,13 +347,15 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
     const refresh = (paths: string[]) => {
         tail = tail.then(async () => {
             if (disposed) return;
-            for (const path of new Set(paths)) {
-                for (const [key, value] of rowCache) if (value.entry.path === path) rowCache.delete(key);
-                cache.delete(path); const file = app.vault.getFileByPath(path);
-                entries.delete(path); unreadable.delete(path);
-                if (file && candidate(file)) await read(file);
-            }
-            if (archive) archive = allEntries().find(entry => entry.path === archive?.path && !entry.small) ?? null;
+            refreshing = true;
+            try {
+                for (const path of new Set(paths)) {
+                    for (const [key, value] of rowCache) if (value.entry.path === path) rowCache.delete(key);
+                    cache.delete(path); const file = app.vault.getFileByPath(path);
+                    entries.delete(path); unreadable.delete(path);
+                    if (file && candidate(file)) await read(file);
+                }
+            } finally {refreshing = false;}
             await draw();
         }).catch(error => deps.failed(error));
     };

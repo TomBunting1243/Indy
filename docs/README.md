@@ -22,18 +22,22 @@ Library requires **Obsidian 1.11.4** or later. Check your version under **Settin
 2. Create `.obsidian/plugins/jack-library/` inside your vault. Put the three files directly in that folder and restart Obsidian.
 3. In **Settings → Community plugins**, select **Turn on community plugins** if prompted, then enable **Library**.
 
-If Library is already installed, check **Settings → Library → About → Version**. Public Beta 1 is `1.0.0 · build 78ceb678`. If 1.0.0 shows another build, [reinstall Public Beta 1](setup/install.md#reinstall-public-beta-1). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
+If Library is already installed, check **Settings → Library → About → Version**. Public Beta 1 is `1.0.0 · build 78ceb678`. If you want Public Beta 1 and see another build of 1.0.0, [reinstall Public Beta 1](setup/install.md#reinstall-public-beta-1). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
 
 ## 2. Choose a media folder
 
-On a fresh installation, **Set up your library** opens when you enable Library. To reopen it, open the command palette with Command-P on macOS or Ctrl-P on Windows and Linux. On mobile, use **Command palette** in the ribbon menu. Run **Library: Set up collections**.
+**Public Beta 1** opens **Set up your library** on first enable.
+
+The **unreleased source build** opens **Add movie** for [offline practice](setup/folders.md#how-library-works). Try adding *Vertigo* without changing your vault. Choose **Skip to setup** before practicing or **Set up collections** after saving a sample. On a phone, tap **Set up**.
+
+To reopen setup, open the command palette with Command-P on macOS or Ctrl-P on Windows and Linux. On mobile, use **Command palette** in the ribbon menu. Run **Library: Set up collections**. In the source build, **Library: Open handbook** lets you practice again.
 
 ![Set up your library with standard collection folders and an option for Markdown only](images/setup-start.png)
 
 1. If setup shows the standard folders, **Movies**, **TV**, **Books** and **Games** start checked. Keep **Movies** selected for this tutorial. To set up just one collection, choose **Deselect all** and check that collection.
-2. For plain Markdown and properties, check **Markdown only for new media notes**. Automatic headers stay visible. Leave it unchecked for interactive notes.
+2. For plain Markdown and properties, check **Markdown only for new media notes** (**Markdown only** in the source build). Automatic headers stay visible. Leave it unchecked for interactive notes. In the source build, turn on **Download posters for new titles** to save supported images in an `Artwork` folder beside each note. Otherwise the note links to the online image.
 3. Choose **Set up 4 collections** or the count shown. Library creates the selected folders. For existing titles or different paths, use **Use existing or custom folders…** instead. If setup already shows **Use existing notes**, choose it. [Choose and preview your folders](setup/folders.md#choose-a-folder), then select **Save folders**.
-4. **Metadata services** shows the credentials for your collections. Select **How to get API keys** or follow [Connect a catalog](#4-connect-a-catalog) below. Select **Continue** with or without keys. Books alone skip this step.
+4. In Public Beta 1, use **Metadata services** to link catalog keys. In the source build, open **Catalog search → Link catalog keys** to see your options. Choose **Continue** to skip keys. Open Library works without one.
 5. For interactive notes, review the selected [Home and collection pages](setup/folders.md#home-and-collection-pages). Adjust the selection and choose **Create 5 pages** or the count shown, or choose **Skip pages**. On **Your library is ready**, choose **Done**, **Open** beside an existing page or **Add a title**. With Movies alone, choose **Add movie**.
 
 To add folders later, open **Settings → Library → Collections → Media folders**. Changing folders leaves existing titles in place. See [Media folders](setup/folders.md) for the controls available in each location.
@@ -56,7 +60,7 @@ Interactive notes are the default unless you selected Markdown only during setup
 
 For Movies or TV, sign in to [TMDB’s API settings](https://www.themoviedb.org/settings/api) and request an **API Key** for version 3. Use the shorter API key in Library. The **API Read Access Token** is a different credential.
 
-1. Use **Metadata services** in setup or open **Settings → Library → Metadata services**.
+1. Open **Settings → Library → Metadata services**. During setup, use **Metadata services** in Public Beta 1 or **Catalog search → Link catalog keys** in the source build.
 2. Beside **TMDB API key**, choose **Link…**. Select an existing secret or choose **Add secret**. For a new secret, in **ID**, enter `library-tmdb`. Paste the key into **Secret** and select **Save**.
 3. Check the status below **TMDB API key**. A stored key is available to Library on this device. The search in the next section checks whether TMDB accepts it.
 

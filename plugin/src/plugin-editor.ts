@@ -43,6 +43,24 @@ import {AutoHeader} from './auto-header';
 
 type LiveWidgetDeps = Parameters<typeof liveWidgets>[0];
 
+// The clicked header can belong to an inactive split. Guard the foreground
+// as it was at invocation, without requiring that split to be active.
+function historyHandoff(plugin: LibraryPlugin, button: HTMLButtonElement) {
+    const doc = button.ownerDocument, {workspace} = plugin.app;
+    const leaf = workspace.getMostRecentLeaf(), view = leaf?.view, file = workspace.getActiveFile();
+    const focus = doc.activeElement, pending = new AbortController();
+    const cancel = () => pending.abort();
+    for (const name of ['pointerdown', 'touchstart', 'keydown', 'wheel', 'focusin', 'visibilitychange']) {
+        doc.addEventListener(name, cancel, {capture: true, passive: true, signal: pending.signal});
+    }
+    doc.defaultView?.addEventListener('blur', cancel, {signal: pending.signal});
+    const current = () => !pending.signal.aborted && button.isConnected && button.ownerDocument === doc &&
+        !doc.hidden && doc.hasFocus() && doc.activeElement === focus &&
+        workspace.getMostRecentLeaf() === leaf && leaf?.view === view && workspace.getActiveFile() === file &&
+        !doc.querySelector('.modal:not([inert]), .prompt:not([inert]), dialog[open], [role="dialog"]:not([inert])');
+    return {cancel, current};
+}
+
 /** What onload hands the commands and editor registration. */
 export interface EditorContext {
     current: () => boolean;
@@ -97,16 +115,29 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
     }});
 
     let historyRequest = 0, closeHistory: (() => void) | undefined;
+    let pendingHistory: ReturnType<typeof historyHandoff> | undefined;
     const historyReady = () => current() && plugin.runtimeReady && !!plugin.librarySuggest && plugin.index.isReady;
-    const showHistory = (timeline = false) => {
+    const showHistory = (timeline = false, direct?: import('./page-header').HeaderHistory, invoker?: HTMLButtonElement) => {
         if (!historyReady()) return;
         const request = ++historyRequest;
         const active = () => request === historyRequest && historyReady();
         closeHistory?.();
         closeHistory = undefined;
+        pendingHistory?.cancel();
+        const handoff = pendingHistory = direct && invoker ? historyHandoff(plugin, invoker) : undefined;
         void import('./title-history').then(({openTitleHistory}) => {
-            if (active()) closeHistory = openTitleHistory(plugin, active, timeline);
-        }).catch(() => {if (active()) new obsidian.Notice('Couldn’t open title history. Try again.');});
+            if (!active()) return;
+            if (direct) {
+                if (!invoker || !direct.current() || !handoff?.current()) return;
+                handoff.cancel();
+                invoker.focus({preventScroll: true});
+                if (!active() || invoker.ownerDocument.activeElement !== invoker || !direct.current()) return;
+            }
+            closeHistory = openTitleHistory(plugin, active, timeline, direct);
+        }).catch(() => {if (active()) new obsidian.Notice('Couldn’t open title history. Try again.');}).finally(() => {
+            handoff?.cancel();
+            if (pendingHistory === handoff) pendingHistory = undefined;
+        });
     };
     const showTimeline = () => showHistory(true);
     let savedRequest = 0, closeSaved: (() => void) | undefined;
@@ -135,12 +166,17 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         if (!checking) showSaved();
         return true;
     }});
+    const showHeaderHistory: NonNullable<LibraryPlugin['showHeaderHistory']> = (target, invoker) => showHistory(false, target, invoker);
+    plugin.showHeaderHistory = showHeaderHistory;
     plugin.showTitleHistory = showHistory;
     plugin.showTimeline = showTimeline;
     plugin.register(() => {
         historyRequest++;
+        pendingHistory?.cancel();
+        pendingHistory = undefined;
         closeHistory?.();
         closeHistory = undefined;
+        if (plugin.showHeaderHistory === showHeaderHistory) plugin.showHeaderHistory = undefined;
         if (plugin.showTitleHistory === showHistory) plugin.showTitleHistory = undefined;
         if (plugin.showTimeline === showTimeline) plugin.showTimeline = undefined;
     });
@@ -156,6 +192,8 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
     }});
     plugin.addCommand({id: 'set-up-library', name: 'Set up collections', icon: 'library',
         callback: () => {if (current()) plugin.openLibrarySetup();}});
+    plugin.addCommand({id: 'open-handbook', name: 'Open handbook', icon: 'book-open',
+        callback: () => {if (current()) plugin.openLibraryHandbook();}});
     plugin.addCommand({
         id: 'checkup',
         name: 'Checkup',

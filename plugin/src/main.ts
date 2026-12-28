@@ -252,7 +252,7 @@ export default class LibraryPlugin extends Plugin {
                 const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
                 return api.images.display(fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url, 'cover', file.path);
             },
-            openAdd: (medium, title) => this.editorSurfaces.openAdd(medium, title)
+            openAdd: (medium, title, recommendation) => this.editorSurfaces.openAdd(medium, title, recommendation)
         };
     }
     readonly titleWikipedia = new HiddenStore({
@@ -327,6 +327,7 @@ export default class LibraryPlugin extends Plugin {
     private startupGeneration = 0;
     private recentSheet?: RecentChangesSheet;
     showTitleHistory?: () => void;
+    showHeaderHistory?: (target: import('./page-header').HeaderHistory, invoker: HTMLButtonElement) => void;
     showTimeline?: () => void;
     showSaved?: () => void;
     private priorRuntime = true;
@@ -611,7 +612,11 @@ export default class LibraryPlugin extends Plugin {
     openLibrarySetup(missing?: import('./media-lens-schemas').Medium): void {
         this.launchSetup(missing);
     }
-    private launchSetup(missing?: import('./media-lens-schemas').Medium, attempt?: Awaited<ReturnType<typeof reserveSetup>>): void {
+    openLibraryHandbook(): void {
+        this.launchSetup(undefined, 'handbook');
+    }
+    private launchSetup(missing?: import('./media-lens-schemas').Medium, entry?: 'handbook' | Awaited<ReturnType<typeof reserveSetup>>): void {
+        const attempt = entry === 'handbook' ? undefined : entry;
         if (this.disposed || this.librarySetup) return;
         const startup = this.startupGeneration;
         const alive = () => !this.disposed && startup === this.startupGeneration;
@@ -623,7 +628,7 @@ export default class LibraryPlugin extends Plugin {
             if (attempt && !await attempt.eligible()) {release(); return;}
             const doc = attempt ? enableDocument(this.app) : origin;
             if (!alive() || this.librarySetup !== owner || !doc.body.isConnected || doc.defaultView?.closed) {release(); return;}
-            owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt);
+            owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt, entry === 'handbook');
             attempt?.shown();
         }).catch(() => {
             if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice('Couldn’t open Library setup. Try again.');

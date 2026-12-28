@@ -1185,6 +1185,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             groups: [{ key: "month", label: "Month", get: (row) => Schemas.comingMonth(row.coming_date, Date.now()) }]
         };
         const comingItem = row => item(row, false);
+        if (options.initialRecommendation?.current?.() === false) return null;
         sheet = Picker.openSheet(app, {
             obsidian, Lens: pickerLens,
             id: "movie-add",
@@ -1194,6 +1195,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             compact: options.compact,
             source: String(options.initialMode || "tmdb").toLowerCase() === "local" ? "local" : "tmdb",
             initialSearch: options.initialSearch || "",
+            initialRecommendation: options.initialRecommendation,
             destinations: DESTINATIONS,
             idleSummary: (current) => current.source === "coming" ? comingSummary : "",
             onSource: (key, current) => {

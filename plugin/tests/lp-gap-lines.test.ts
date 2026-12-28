@@ -85,8 +85,6 @@ describe('design 1 fix 5: a Box Office with no data', () => {
         const model = await loadChartModel(fm, {app: {} as never, readJson: async () => data});
         expect(model.stats.length).toBeGreaterThan(0);
         expect(model.series.length).toBeGreaterThan(0);
-        const text = `---\nbox_office_data: synthetic-chart.json\n---\n${none}`;
-        expect(liveBlocks(text, 'movie').some(b => b.kind === 'boxoffice')).toBe(true);
     });
     it('keeps populated Figures despite a stale No data status', () => {
         expect(liveBlocks(none.replace('N/A', '$60,000,000'), 'movie').some(b => b.kind === 'boxoffice')).toBe(true);

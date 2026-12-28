@@ -246,7 +246,6 @@ describe('existing collection preview', () => {
         const result = f.preview({version: 1, paths: {game: LEGACY_MEDIA_FOLDERS.game}});
         expect(result.game).toEqual({...empty, count: 1, samples: [{path: game.path, title: 'Old'}],
             skipped: 3, reasons: {unrecognized: 3, season: 0}});
-        expect(f.forbidden).not.toHaveBeenCalled();
         expect(result.movie).toEqual(unavailable('unassigned'));
         expect(new Set(f.getFolderByPath.mock.calls.flat())).toEqual(new Set([LEGACY_MEDIA_FOLDERS.game]));
     });

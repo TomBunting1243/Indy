@@ -12,8 +12,11 @@ function fixture() {
     const getSecret = vi.fn((id: string) => values.get(id) ?? null);
     Object.assign(h.raw, {secretStorage: {getSecret}, loadLocalStorage: (key:string) => links.get(key),
         saveLocalStorage: (key:string, value:string) => links.set(key,value)});
+    let now = 0;
+    const gameStarts: number[] = [];
     const request = vi.fn(async ({url}:RequestUrlParam) => {
         const host = new URL(url).hostname;
+        if (host === 'api.igdb.com') gameStarts.push(now);
         const json = host === 'id.twitch.tv' ? {access_token:'fixture-token',expires_in:3600}
             : host === 'api.igdb.com' ? [] : host === 'openlibrary.org' ? {numFound:0,start:0,docs:[]}
             : {id:42};
@@ -21,9 +24,10 @@ function fixture() {
     });
     const keys = createKeys(h.app);
     const providers = createProviders(keys, () => ({cacheMinutes:{metadata:1}}), {
+        now: () => now, sleep: async (ms: number) => {now += ms;},
         request, cache:new MemoryProviderCache(), hash:async text=>createHash('sha256').update(text).digest('hex'),
     });
-    return {...h, values, links, getSecret, request, keys, providers};
+    return {...h, values, links, getSecret, request, gameStarts, keys, providers};
 }
 
 describe('Metadata provider secret routing', () => {
@@ -50,6 +54,7 @@ describe('Metadata provider secret routing', () => {
                 oauth.get('client_id'),oauth.get('client_secret')])
                 .toEqual(ids.map(id=>h.values.get(id)));
         }
+        expect(h.gameStarts).toEqual([0,250]);
         expect(h.writes).toEqual([]);
         h.providers.dispose();
         expect(h.links.get(oldLink)).toBe('old-link');

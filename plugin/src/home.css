@@ -77,9 +77,43 @@ body.show-inline-title .markdown-source-view.folio-hub .library-wrap .fp-hub-tit
 .library-home .lhm-bars.is-scrubbing .lhm-column.is-scrub .lhm-bar{opacity:1}
 .library-home .lhm-bars.is-scrubbing .lhm-column:not(.is-scrub) .lhm-month{color:var(--text-muted);font-weight:normal}
 .library-home .lhm-bars.is-scrubbing .lhm-column.is-scrub .lhm-month{color:var(--text-normal);font-weight:var(--font-semibold,600)}
-@container (max-width:519.98px){
-  .library-home .lhm-readout{display:grid;grid-template-rows:20px 18px;gap:2px;height:40px;min-height:0;align-items:baseline}
-  .library-home .lhm-readout-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+/* The native control covers the two-line readout only where month names are abbreviated to initials. */
+.library-home .lhm-month-field select.lhm-month-choice,
+.library-home .lhm-month-field .lhm-month-chevron { display: none; }
+@container (max-width:519.98px) {
+  /* The peak count sits one caption line and 2px above its bar, even without focus. */
+  .library-home .lhm-month-field + .lhm-bars { margin-block-start: calc(var(--fv-leading-caption, 16px) + 10px); }
+  .library-home .lhm-bars:not(.is-scrubbing):has([aria-pressed="true"])
+    .lhm-column.is-current:not([aria-pressed="true"]) :is(.lhm-month,.lhm-value) {
+    color: var(--text-muted);
+    font-weight: normal;
+  }
+  .library-home .lhm-month-field {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: var(--fv-space-2);
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-inline: 8px;
+    border-radius: var(--fd-radius-s, 6px);
+    &:has(select:focus-visible) { outline: 2px solid var(--lhm-link, var(--text-accent)); outline-offset: -2px; }
+    & .lhm-readout { display: grid; gap: 0; line-height: 1.4; overflow-wrap: anywhere; }
+    & .lhm-month-chevron { display: inline-flex; color: var(--lhm-link, var(--text-accent)); pointer-events: none; }
+    & select.lhm-month-choice {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+      font-size: 16px;
+    }
+  }
 }
 @media (hover:hover){
   .library-home .lhm-tile:hover{background:var(--background-modifier-hover)}
@@ -280,8 +314,39 @@ body.is-mobile .modal.library-mobile-sheet.library-waiting-sheet{top:var(--libra
 .library-reviews .lrv-reserve+.lrv-row{border-top:1px solid var(--background-modifier-border)}
 .library-reviews .library-review-grade{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:22px;padding:0 7px;border-radius:var(--folio-radius-s);background:var(--background-modifier-hover);font-size:var(--folio-type-12);font-weight:600}
 .library-reviews .lrv-empty{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* Reviews and Highlights share native switches. Reserve the full target without resizing the track. */
+body:is(.is-mobile,.is-phone) .library-reviews {
+  & .lrv-toggle { min-height: 44px; }
+  & .lrv-toggle > label.checkbox-container {
+    position: relative;
+    flex: none;
+    margin-inline: 2px;
+    overflow: visible;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: min(0px, 50% - 22px);
+      pointer-events: auto;
+      background: transparent;
+    }
+    & input[type="checkbox"] {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      margin: 0;
+    }
+  }
+  /* A 5px extension leaves 7px clear before the title and prose column. */
+  & .lrv-row.is-small > a.lrv-cover {
+    overflow: visible;
+    & > img { border-radius: inherit; }
+    &::before { content: ""; position: absolute; inset: 0 -5px; pointer-events: auto; }
+  }
+}
 @container (max-width:560px){
-  .library-reviews .lrv-filters input,.library-reviews .lrv-dropdowns select{font-size:16px;min-height:44px}
+  .library-reviews .lrv-filters input[type="search"],.library-reviews .lrv-dropdowns select{font-size:16px;min-height:44px}
   .library-reviews .lrv-prose.is-clamped{-webkit-line-clamp:4;line-clamp:4}
   .library-reviews .is-small .lrv-prose.is-clamped{-webkit-line-clamp:2;line-clamp:2}
   .library-reviews .is-archive .lrv-prose.is-clamped{-webkit-line-clamp:6;line-clamp:6}
@@ -450,6 +515,13 @@ body.is-mobile .modal.library-mobile-sheet.library-waiting-sheet{top:var(--libra
     padding-inline: var(--shelf-pad);
     scroll-padding-inline: var(--shelf-pad);
   }
+  /* Keep the row outline clear of the rounded corners without moving its contents. */
+  & .lhm-lists > .lhm-section > .lhm-list {
+    --lhm-list-bleed: calc(clamp(12px, 3cqi, 18px) - 6px);
+    margin-inline: calc(-1 * var(--lhm-list-bleed));
+    &:last-child { margin-block-end: calc(-1 * var(--lhm-list-bleed)); }
+    & > :is(a.lhm-row, .lhm-empty) { padding-inline: var(--lhm-list-bleed); }
+  }
   & .lhm-tiles > .lhm-tile + .lhm-tile { border-inline-start: 1px solid var(--lib-line); }
   @container (max-width:560px) {
     & .lhm-tiles > .lhm-tile:nth-child(odd) { border-inline-start: 0; }
@@ -480,6 +552,10 @@ body.is-mobile .modal.library-mobile-sheet.library-waiting-sheet{top:var(--libra
     & .lhm-tiles > .lhm-tile:nth-child(n+3) { border-top: 1px solid var(--background-modifier-border); }
   }
   & .lhm-section .lhm-flow { margin-inline: 0; padding-inline: 0; scroll-padding-inline: 0; }
+  & .lhm-lists > .lhm-section > .lhm-list {
+    margin-inline: 0;
+    & > :is(a.lhm-row, .lhm-empty) { padding-inline: 0; }
+  }
   & .lhm-tile-name { color: var(--lhm-link); }
   & .lhm-flow .fp-cover, & .lhm-thumb { box-shadow: var(--fv-material-edge); border-radius: var(--fv-radius-xs, 6px); }
   & .fp-actions :is(.lhm-view,button:not(.library-segment)), & .lhm-view button.library-segment::before {
@@ -492,5 +568,61 @@ body.is-mobile .modal.library-mobile-sheet.library-waiting-sheet{top:var(--libra
   & .lhm-view button.library-segment.is-on::before { background: var(--background-primary); }
   @media (hover:hover) {
     & .fp-actions button.lhm-log:hover { background: var(--interactive-hover); }
+  }
+}
+
+/* The two Home shelves reuse the cover links, context menus and compact thumbnails. */
+.library-home.library-ui .lhm-browse-shelf {
+  & > .lhm-flow:not(.is-compact-rows) {
+    &:has(> a.lhm-item:is(:focus-visible, body.library-keyboard :focus)) {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+    & > a.lhm-item:is(:focus-visible, body.library-keyboard :focus) {
+      outline: none;
+      & .fp-cover {
+        outline: 2px solid var(--lhm-link, var(--text-accent));
+        outline-offset: -2px;
+      }
+    }
+  }
+  & .lhm-head { flex-wrap: wrap; }
+  & .lhm-shelf-view { margin-inline-start: auto; display: flex; }
+  & .lhm-shelf-view .fd-seg__option { padding-inline: var(--fd-space-2); font-size: var(--fd-type-13); }
+  & .lhm-shelf-page {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fd-space-2);
+    margin-top: var(--fd-space-2);
+    color: var(--text-muted);
+    font-size: var(--fd-type-13);
+    font-variant-numeric: tabular-nums;
+  }
+  & .lhm-shelf-page button[hidden] { display: none; }
+  & .lhm-flow.is-compact-rows .lhm-item {
+    & > .fp-season-title {
+      display: block;
+      white-space: normal;
+      overflow: visible;
+      overflow-wrap: anywhere;
+      -webkit-line-clamp: unset;
+      line-clamp: unset;
+    }
+    & > :is(.lhm-identity, .fp-season-meta), & .fp-cover > .library-cover-signals { display: none; }
+    & .lhm-shelf-detail {
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-size: var(--folio-type-13);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.4;
+      color: var(--lhm-muted, var(--text-muted));
+    }
+  }
+  @container (max-width: 560px) {
+    & .lhm-shelf-view { --fd-segment-h: 44px; }
+    & .lhm-shelf-page button { min-height: 44px; }
   }
 }

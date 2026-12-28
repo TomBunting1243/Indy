@@ -113,3 +113,43 @@ body.show-inline-title .library-kit .mh-title { display: none; }
 .library-kit .mh-results .fd-row__lead .mh-row-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .library-kit .mh-results .fd-row__lead.has-art > .fd-icon { visibility: hidden; }
 .library-kit .mh-results .fd-row__lead.has-art::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--fd-border); }
+
+/* Collection notes, including individually arranged active and backlog blocks. */
+.fp-hub.library-ui .fp-flow-item > .fp-hub-progress {
+  color: var(--text-normal);
+  font-size: var(--folio-type-13);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fp-hub.library-ui .fp-hub-lengths { container: backlog-lengths / inline-size; }
+.fp-hub.library-ui .fp-hub-lengths > .fp-hub-segments {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--fd-space-2);
+  margin: 0;
+  padding-block: var(--fd-space-1) var(--fd-space-4);
+}
+.fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment {
+  min-width: 0;
+  padding: var(--fd-space-3) var(--fd-space-4);
+  border-radius: var(--fd-radius-l);
+  background: var(--fv-tone-tint);
+  overflow-wrap: anywhere;
+}
+.fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment:is(:hover,:active) { background: var(--fv-tone-tint-strong); }
+.fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment .fp-hub-label { color: var(--text-normal); }
+.fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment.is-blue .fp-hub-count { color: var(--fv-tone-ink); }
+.fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment.is-zero :is(.fp-hub-count,.fp-hub-label) { color: var(--text-muted); }
+.fp-hub.library-ui .fp-hub-lengths .fp-hub-threshold {
+  margin-top: var(--fd-space-1);
+  color: var(--text-muted);
+  font-size: var(--fd-type-13);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+@container backlog-lengths (max-width: 560px) {
+  .fp-hub.library-ui .fp-hub-lengths > .fp-hub-segments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fp-hub.library-ui .fp-hub-lengths button.fp-hub-segment { padding-inline: var(--fd-space-3); }
+}

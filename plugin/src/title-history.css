@@ -102,7 +102,7 @@
     line-height: 1.25;
     margin: 0;
 }
-.library-title-history .history-path, .library-title-history time {
+.library-title-history .history-path, .library-title-history .history-summary, .library-title-history time {
     font-size: var(--fd-type-13);
     color: var(--history-muted);
     font-variant-numeric: tabular-nums;
@@ -129,6 +129,7 @@
     font-weight: var(--fd-weight-strong);
     margin-inline-end: var(--fd-space-2);
 }
+.library-title-history .history-quantity { white-space: nowrap; }
 .library-title-history .history-note {
     white-space: pre-wrap;
     color: var(--fd-text);
@@ -207,3 +208,72 @@
     }
     .library-personal-timeline .activity-detail { text-align: end; }
 }
+
+/* The native modal still owns the height cap and compact scrollport. */
+body:not(.is-mobile) .modal.library-personal-timeline:not(.library-mobile-sheet) {
+    width: min(1080px, calc(100vw - 48px));
+    max-width: calc(100vw - 48px);
+    height: var(--dialog-max-height, 85vh);
+    display: flex;
+    flex-direction: column;
+}
+body:not(.is-mobile) .modal.library-personal-timeline:not(.library-mobile-sheet) > .modal-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+.library-personal-timeline .history-body:has(.history-content.is-split) {
+    height: 100%;
+    grid-template-rows: auto minmax(88px, 1fr);
+}
+.library-personal-timeline .history-content.is-split {
+    display: grid;
+    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+    grid-template-rows: minmax(0, 1fr);
+}
+.library-personal-timeline .is-split > :is(.activity-browser, .activity-preview) {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-width: 0;
+}
+.library-personal-timeline .is-split > .activity-browser { padding-inline-end: var(--fd-space-5); }
+.library-personal-timeline .is-split > .activity-preview {
+    padding-inline-start: var(--fd-space-5);
+    border-inline-start: 1px solid var(--background-modifier-border);
+    container: title-history / inline-size;
+}
+.library-personal-timeline .history-content:not(.is-split) .activity-preview,
+.library-personal-timeline .is-split .activity-entry .history-note { display: none; }
+.library-personal-timeline .activity-filters { margin-block: 0 var(--fd-space-2); }
+.library-personal-timeline .activity-filters select { font-size: 16px; min-width: 0; }
+.library-personal-timeline .activity-preview .history-title {
+    font-size: var(--fd-type-20);
+    margin-bottom: var(--fd-space-1);
+}
+.library-personal-timeline .activity-preview .activity-summary,
+.library-personal-timeline .activity-extra { color: var(--history-muted); }
+.library-personal-timeline .activity-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--fd-space-2);
+    margin-block: var(--fd-space-3);
+}
+.library-personal-timeline .activity-actions .history-open { margin-block: 0; }
+.library-personal-timeline .is-split .activity-list button.activity-entry[aria-pressed="true"],
+.library-personal-timeline .activity-preview .history-events li[aria-current="true"] {
+    background: var(--personal-selection, var(--background-modifier-hover));
+    box-shadow: inset 3px 0 var(--fd-accent);
+}
+.library-personal-timeline .activity-preview .history-events li { padding-inline: var(--fd-space-3); }
+
+.library-title-history .history-nav .history-done:only-child { margin-inline-start: auto; }
+.library-personal-timeline .activity-interval {
+    display: block;
+    font-size: var(--fd-type-12);
+    margin-block-start: var(--fd-space-1);
+}
+
+.library-title-history .history-nav .history-identity { min-width: 0; flex: 1 1 0; }
+.library-title-history .history-nav .history-identity :is(.history-path, .history-summary) { margin-block-start: var(--fd-space-1); }
+.library-title-history .history-body:has(.history-identity) .history-events { margin-block-start: 0; }

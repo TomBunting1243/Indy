@@ -46,7 +46,7 @@ describe('Reviews filtering and ordering', () => {
     it('picks only full reviews of at least 30 visible words', () => {
         expect(archivePick([entry()], () => 0)).toBeNull();
         const long = entry({text: 'word '.repeat(30)}), another = {...long, title: 'Other'};
-        expect(archivePick([entry({text: 'word '.repeat(29)}), long, another, {...long, small: 'episode'}], () => 0)).toBe(long);
+        expect(archivePick([entry({text: 'word '.repeat(29)}), {...long, small: 'episode'}, long, another], () => 0)).toBe(long);
         expect(archivePick([long, another], () => .9)).toBe(another);
     });
 });

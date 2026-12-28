@@ -1,4 +1,4 @@
-import type {TFile} from 'obsidian';
+import {Keymap, Platform, type TFile} from 'obsidian';
 import type LibraryPlugin from './main';
 import {displayDate} from './display-format';
 import {button} from './kit/button';
@@ -16,7 +16,7 @@ import {captureHistory, type HistoryEvent, type HistoryOffer} from './title-hist
 export const mediaNames = {movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'};
 export const media = Object.keys(mediaNames) as Medium[];
 export type ActivityTitle = {medium: Medium; row: MediaRow; path: string; offer: HistoryOffer; entries: HistoryEvent[]};
-export type Activity = {title: ActivityTitle; entry: HistoryEvent};
+export type Activity = {title: ActivityTitle; entry: HistoryEvent; titleIndex: number};
 export const pageSize = 12;
 type Fields = Record<string, unknown>;
 type Work = ReturnType<typeof timelineWork>;
@@ -161,7 +161,9 @@ export function personalTimeline(plugin: LibraryPlugin, alive: () => boolean, pr
             return verified;
         },
         events() {
-            return events ??= titles.flatMap(title => title.entries.map(entry => ({title, entry})))
+            // The title readers already return newest first. Carry the stable position
+            // through the global sort so selecting equal sessions never needs a scan.
+            return events ??= titles.flatMap(title => title.entries.map((entry, titleIndex) => ({title, entry, titleIndex})))
                 .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || a.title.path.localeCompare(b.title.path));
         }
     };
@@ -245,7 +247,7 @@ function rowPosition(action: HTMLButtonElement) {
 
 // The history request and sheet lifetime can still be current while another
 // window or dialog owns input. Check once at the end of the asynchronous load.
-function foregroundTimeline(host: HTMLElement): boolean {
+function foregroundTimeline(host: HTMLElement, entering = false): boolean {
     const doc = host.ownerDocument, win = doc.defaultView;
     const sheet = host.closest<HTMLElement>('.library-personal-timeline');
     if (!sheet?.isConnected || !win || win.closed || doc.hidden || !doc.hasFocus() ||
@@ -260,7 +262,9 @@ function foregroundTimeline(host: HTMLElement): boolean {
     // sibling in the DOM (for example, a higher stacking context).
     if (typeof doc.elementFromPoint === 'function') {
         const box = sheet.getBoundingClientRect();
-        if (box.width <= 0 || box.height <= 0 || !sheet.contains(doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) return false;
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        // An offscreen entrance may defer a return, never authorize focus.
+        if (box.width <= 0 || box.height <= 0 || (!(entering && y >= win.innerHeight) && !sheet.contains(doc.elementFromPoint(x, y)))) return false;
     }
     const dialogs = '.modal, dialog[open], [role="dialog"], .prompt';
     const focused = doc.activeElement?.closest(dialogs);
@@ -274,10 +278,47 @@ function foregroundTimeline(host: HTMLElement): boolean {
     return true;
 }
 
+// MobileSheetPresentation slides an entering sheet up from below the viewport.
+// Wait only for its own entrance, never poll for a covering dialog to disappear.
+function afterTimelineEntrance(host: HTMLElement, signal: AbortSignal, restore: () => void) {
+    const sheet = host.closest<HTMLElement>('.library-personal-timeline.library-mobile-sheet');
+    const slide = sheet?.getAnimations?.().find(animation => {
+        const effect = animation.effect as KeyframeEffect | null;
+        return animation.playState === 'running' && !!effect && effect.target === sheet &&
+            effect.getKeyframes()[0]?.transform === 'translateY(100%)';
+    });
+    if (!slide) return restore();
+    if (!foregroundTimeline(host, true)) return;
+    const doc = host.ownerDocument, pending = new AbortController();
+    const cancel = () => pending.abort();
+    signal.addEventListener('abort', cancel, {once: true});
+    for (const name of ['pointerdown', 'keydown', 'wheel', 'focusin', 'visibilitychange']) {
+        doc.addEventListener(name, cancel, {capture: true, passive: true, signal: pending.signal});
+    }
+    doc.defaultView?.addEventListener('blur', cancel, {signal: pending.signal});
+    const settle = (finished: boolean) => {
+        const interrupted = pending.signal.aborted;
+        cancel();
+        signal.removeEventListener('abort', cancel);
+        if (finished && !interrupted) restore();
+    };
+    void slide.finished.then(() => settle(true), () => settle(false));
+}
+
 function uniqueEvent(entries: HistoryEvent[], event: HistoryEvent) {
     const matches = entries.filter(e => e.date === event.date && e.label === event.label &&
         e.episodeCode === event.episodeCode && e.detail === event.detail && e.note === event.note);
     return matches.length === 1 ? matches[0] : undefined;
+}
+
+// A details read can replace the indexed events and add notes or grades.
+// Only carry a date and action that identify one occurrence on both sides.
+function enrichedEvent(before: HistoryEvent[], after: HistoryEvent[], selected: HistoryEvent) {
+    const matches = (entry: HistoryEvent) => entry.date === selected.date && entry.label === selected.label &&
+        entry.episodeCode === selected.episodeCode;
+    if (before.filter(matches).length !== 1) return;
+    const found = after.filter(matches);
+    return found.length === 1 ? found[0] : undefined;
 }
 
 function rememberEntry(plugin: LibraryPlugin, position: TimelinePosition, source: ReturnType<typeof personalTimeline>,
@@ -302,6 +343,46 @@ function rememberEntry(plugin: LibraryPlugin, position: TimelinePosition, source
 const symbol = {movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'};
 const entryCount = (n: number) => n === 1 ? '1 entry' : n.toLocaleString() + ' entries';
 
+function activityName({row}: ActivityTitle) {
+    const name = row.title || row.file.basename;
+    const year = typeof row.year === 'number' || typeof row.year === 'string' ? String(row.year).trim() : '';
+    return /^\d{4}$/u.test(year) && !name.endsWith('(' + year + ')') ? name + ' (' + year + ')' : name;
+}
+
+function renderDetail(parent: HTMLElement, detail: string) {
+    // Keep quantities together visually without changing the text people copy.
+    const quantity = /(?:^| )(\d+(?:\.\d+)? (?:h|min|s))$/u.exec(detail)?.[1];
+    if (!quantity) {parent.textContent = detail; return;}
+    parent.textContent = detail.slice(0, -quantity.length);
+    parent.createSpan({cls: 'history-quantity', text: quantity});
+}
+
+function dayStamp(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return;
+    const stamp = Date.parse(value + 'T00:00:00Z');
+    if (Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value) return stamp;
+}
+
+export function renderEvents(host: HTMLElement, events: HistoryEvent[], selected?: HistoryEvent, intervals = false) {
+    const list = host.createEl('ol', {cls: 'history-events', attr: {'aria-label': 'Title history, newest first'}});
+    for (const [index, event] of events.entries()) {
+        const entry = list.createEl('li');
+        if (event === selected) entry.setAttribute('aria-current', 'true');
+        const date = entry.createEl('time', {text: displayDate(event.date), attr: {datetime: event.date}});
+        if (intervals && events[index + 1]) {
+            const newer = dayStamp(event.date), older = dayStamp(events[index + 1].date);
+            if (newer !== undefined && older !== undefined && newer > older) {
+                const days = (newer - older) / 86400000;
+                date.createSpan({cls: 'activity-interval', text: days === 1 ? '1 day later' : days.toLocaleString() + ' days later'});
+            }
+        }
+        const body = entry.createDiv();
+        body.createEl('strong', {cls: 'history-label', text: event.label});
+        if (event.detail) renderDetail(body.createSpan('history-detail'), event.detail);
+        if (event.note) body.createEl('p', {cls: 'history-note', text: event.note});
+    }
+}
+
 function chooser(parent: HTMLElement, label: string, value: string, items: string[][]) {
     const field = parent.createEl('select', {cls: 'dropdown', attr: {'aria-label': label}});
     for (const [key, text] of items) field.createEl('option', {text}).value = key;
@@ -313,55 +394,162 @@ function chooser(parent: HTMLElement, label: string, value: string, items: strin
  * offer to Title history. The year and medium survive a trip back. */
 export function renderPersonalTimeline(
     plugin: LibraryPlugin, host: HTMLElement, position: TimelinePosition, signal: AbortSignal,
-    visible: () => boolean, inspect: (title: ActivityTitle) => void,
+    visible: () => boolean, inspect: (title: ActivityTitle) => void, close: () => void,
 ) {
     let ended = false, stop: (() => void) | undefined;
     let returning = position.resume;
+    let previewLife: AbortController | undefined, observer: ResizeObserver | undefined;
     const release = () => {
+        observer?.disconnect();
+        previewLife?.abort();
         stop?.();
         stop = undefined;
         if (returning && position.resume === returning) dropTimelineResult(position, true);
     };
     const showing = () => !ended && !signal.aborted && visible();
-    const fail = () => {
+    const fail = (message?: string) => {
         if (!showing()) return;
         ended = true;
         release();
+        host.classList.remove('is-split');
         host.empty();
         const text = returning?.conflictingDates
             ? 'The episode dates disagree. Check the season and episode notes before reopening Timeline.'
             : 'Your collection changed. Open Timeline again for current entries.';
-        stateLine(host, {kind: 'failed', text, signal});
+        stateLine(host, {kind: 'failed', text: message ?? text, signal});
     };
     let source: ReturnType<typeof personalTimeline>;
     const work = timelineWork(host.ownerDocument.defaultView ?? host.win, signal);
     signal.addEventListener('abort', release, {once: true});
-    const status = host.createDiv({cls: 'activity-coverage', text: 'Reading activity…', attr: {role: 'status'}});
-    const controls = host.createDiv({cls: 'activity-filters'});
-    const summary = host.createDiv({cls: 'activity-summary', attr: {'aria-live': 'polite'}});
-    const results = host.createDiv('activity-results');
-    const more = host.createDiv('activity-more');
+    const browser = host.createDiv('activity-browser');
+    const controls = browser.createDiv('activity-filters');
+    const summary = browser.createDiv({cls: 'activity-summary', attr: {'aria-live': 'polite'}});
+    const status = browser.createDiv({cls: 'activity-coverage', text: 'Reading activity…', attr: {role: 'status'}});
+    const results = browser.createDiv('activity-results');
+    const more = browser.createDiv('activity-more');
+    const preview = host.createEl('section', {cls: 'activity-preview', attr: {'aria-label': 'Selected title'}});
     let busy = false;
     const count = 40;
+    type Choice = Activity & {action: HTMLButtonElement; entries: HistoryEvent[]};
+    let current: Choice | undefined;
+    let rows: Choice[] = [];
+    const ambiguous = new Set<ActivityTitle>();
+    const wide = () => !Platform.isMobile && !host.ownerDocument.body.classList.contains('is-mobile') && host.clientWidth >= 900;
+    let split = wide();
+
+    function inspectRow({title, entry, action}: Choice) {
+        if (!showing() || busy || !action.isConnected) return;
+        if (!title.offer.active()) return fail();
+        rememberEntry(plugin, position, source, title, entry, action);
+        inspect(title);
+    }
+
+    function mark(action: HTMLButtonElement, selected: boolean) {
+        if (split) {
+            action.setAttribute('aria-pressed', String(selected));
+            action.tabIndex = selected ? 0 : -1;
+        } else {
+            action.removeAttribute('aria-pressed');
+            action.removeAttribute('tabindex');
+        }
+    }
+
+    function select(choice?: Choice) {
+        previewLife?.abort();
+        preview.empty();
+        if (current) mark(current.action, false);
+        current = choice;
+        host.classList.toggle('is-split', split && !!choice);
+        if (!split || !choice) return;
+        const {title, entry, action, titleIndex} = choice;
+        if (!title.offer.active()) return fail();
+        mark(action, true);
+        previewLife = new AbortController();
+        const life = previewLife.signal;
+        const valid = () => showing() && !life.aborted && current === choice && action.isConnected;
+        preview.createEl('h2', {cls: 'history-title', text: activityName(title)});
+        const size = 7, length = title.entries.length;
+        const start = Math.max(0, Math.min(titleIndex - Math.floor(size / 2), length - size));
+        const nearby = title.entries.slice(start, start + size);
+        const range = length > size ? ' · Showing ' + (start + 1).toLocaleString() + '–' + (start + size).toLocaleString() : '';
+        preview.createDiv({cls: 'activity-summary', text: mediaNames[title.medium] + ' · ' + entryCount(length) + ' across all years' + range});
+        if (ambiguous.has(title)) preview.createDiv({cls: 'history-path', text: title.path});
+        const actions = preview.createDiv('activity-actions');
+        button(actions, {kind: 'quiet', label: 'Full history…', signal: life, onClick: () => {
+            if (valid()) inspectRow(choice);
+        }}).addClass('activity-full-history');
+        const openNote = async (event: MouseEvent) => {
+            if (!valid() || busy) return;
+            if (!title.offer.active()) return fail();
+            busy = true;
+            open.disabled = true;
+            try {
+                await plugin.app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(title.row.file);
+                if (showing()) close();
+            } finally {busy = false;}
+        };
+        const open = button(actions, {kind: 'secondary', label: 'Open note', icon: 'file-text', signal: life, onClick: event => {
+            void openNote(event).catch(() => fail('Couldn’t open this note. Open Timeline and try again.'));
+        }});
+        open.addClass('history-open');
+        // TV reviews can hold additional dates. Only compare complete dated sequences.
+        const {done, total} = source.coverage;
+        const intervals = title.medium !== 'tv' && source.canRetain && done === total;
+        renderEvents(preview, nearby, entry, intervals);
+        preview.scrollTop = 0;
+        const marker = preview.querySelector<HTMLElement>('[aria-current="true"]');
+        if (marker) {
+            const top = marker.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+            preview.scrollTop = Math.max(0, top + Math.min(marker.offsetHeight, preview.clientHeight) - preview.clientHeight);
+        }
+    }
+
+    const Resize = host.ownerDocument.defaultView?.ResizeObserver;
+    if (Resize) {
+        observer = new Resize(() => {
+            if (!showing()) return;
+            const nextSplit = wide();
+            if (split === nextSplit) return;
+            const focused = host.ownerDocument.activeElement;
+            const restore = split && preview.contains(focused) && foregroundTimeline(host);
+            split = nextSplit;
+            const focusedRow = split ? rows.find(row => row.action === focused) : undefined;
+            select(focusedRow ?? current);
+            if (!showing()) return;
+            for (const row of rows) mark(row.action, row === current);
+            if (restore && current?.action.isConnected && browser.contains(current.action)) current.action.focus();
+        });
+        observer.observe(host);
+    }
 
     function draw() {
         if (!showing()) return;
         if (!source.current()) return fail();
         const all = source.events(), years = [...new Set(all.map(({entry}) => entry.date.slice(0, 4)))];
+        const identities = new Map<string, ActivityTitle>();
+        ambiguous.clear();
+        for (const title of new Set(all.map(event => event.title))) {
+            const key = title.medium + '/' + activityName(title);
+            const other = identities.get(key);
+            if (other) {ambiguous.add(other); ambiguous.add(title);}
+            else identities.set(key, title);
+        }
         if (!years.includes(position.year)) position.year = '';
         controls.empty();
         const year = chooser(controls, 'Year', position.year, [['', 'All years'], ...years.map(y => [y, y])]);
         const medium = chooser(controls, 'Medium', position.medium, [['', 'All media'], ...media.map(m => [m, mediaNames[m]])]);
         const filter = () => {
             if (!showing() || !year.isConnected || !medium.isConnected) return;
+            browser.scrollTop = 0;
             position.year = year.value;
             position.medium = medium.value;
             position.limit = count;
+            if (!busy) showCoverage();
             paint();
         };
         year.addEventListener('change', filter);
         medium.addEventListener('change', filter);
-        function paint() {
+        function paint(firstNew?: number) {
             if (!showing() || !source.current()) return fail();
             const selected = all.filter(({title, entry}) => entry.date.startsWith(position.year) &&
                 (!position.medium || position.medium === title.medium));
@@ -381,53 +569,84 @@ export function renderPersonalTimeline(
                 else if (resume.unique) target = uniqueEvent(original.entries, resume.event);
             }
             let focus: HTMLButtonElement | undefined;
-            for (const {title, entry} of selected.slice(0, position.limit)) {
+            rows = [];
+            split = wide();
+            for (const {title, entry, titleIndex} of selected.slice(0, position.limit)) {
                 const action = list.createEl('li').createEl('button', {cls: 'activity-entry', attr: {type: 'button'}});
                 action.createEl('time', {text: displayDate(entry.date), attr: {datetime: entry.date}});
                 icon(action, symbol[title.medium]);
                 const text = action.createSpan('activity-title');
-                text.createEl('strong', {text: title.row.title || title.row.file.basename});
-                text.createSpan({cls: 'history-path', text: title.path});
+                text.createEl('strong', {text: activityName(title)});
+                if (ambiguous.has(title)) text.createSpan({cls: 'history-path', text: title.path});
                 text.createSpan({cls: 'activity-label', text: mediaNames[title.medium] + ' · ' + entry.label});
                 if (entry.note) text.createSpan({cls: 'history-note', text: entry.note});
-                if (entry.detail) action.createSpan({cls: 'activity-detail', text: entry.detail});
+                if (entry.detail) {
+                    const long = entry.detail.length > 9;
+                    renderDetail((long ? text : action).createSpan(long ? 'activity-extra' : 'activity-detail'), entry.detail);
+                }
+                const choice = {title, entry, action, titleIndex, entries: title.entries};
+                const index = rows.push(choice) - 1;
+                if (split) mark(action, false);
                 action.addEventListener('click', () => {
                     if (!showing() || !action.isConnected || busy) return;
-                    if (!title.offer.active()) return fail();
-                    rememberEntry(plugin, position, source, title, entry, action);
-                    inspect(title);
+                    if (split) select(choice);
+                    else inspectRow(choice);
+                });
+                action.addEventListener('keydown', event => {
+                    if (!split || !showing() || !action.isConnected || busy || event.altKey || event.metaKey ||
+                        event.ctrlKey || event.shiftKey || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+                    event.preventDefault();
+                    const next = event.key === 'Home' ? rows[0] : event.key === 'End' ? rows[rows.length - 1]
+                        : rows[index + (event.key === 'ArrowUp' ? -1 : 1)];
+                    if (!next) return;
+                    select(next);
+                    if (showing()) next.action.focus();
                 });
                 if (title === original && entry === target) focus = action;
             }
+            const selectedEntry = current && current.entries !== current.title.entries
+                ? enrichedEvent(current.entries, current.title.entries, current.entry) : current?.entry;
+            const selection = split && firstNew !== undefined ? rows[firstNew]
+                : rows.find(row => row.action === focus || (row.title === current?.title && row.entry === selectedEntry));
+            select(selection ?? rows[0]);
+            if (!showing()) return;
             if (selected.length > position.limit) {
                 const next = button(results, {kind: 'secondary', label: 'Show more entries', signal, onClick: () => {
                     if (!showing() || !next.isConnected) return;
                     const first = position.limit;
                     position.limit += count;
-                    paint();
-                    results.querySelectorAll<HTMLButtonElement>('.activity-entry')[first]?.focus();
+                    paint(first);
+                    if (showing()) rows[first]?.action.focus();
                 }});
             }
             if (returning) {
                 // Consume even a skipped return. Never retry focus after a covered
                 // sheet regains foreground or fall through to Year in another tab.
                 returning = undefined;
-                if (!resume || !showing() || !resume.origin(host.ownerDocument) || !foregroundTimeline(host)) return;
-                const offset = resume.offset;
-                const measured = focus && offset !== undefined ? rowPosition(focus) : undefined;
-                if (focus && measured && offset !== undefined && offset < measured.port.clientHeight &&
-                    offset + focus.getBoundingClientRect().height > 0) {
-                    const {port} = measured;
-                    port.scrollTop = Math.max(0, Math.min(port.scrollHeight - port.clientHeight, port.scrollTop + measured.offset - offset));
-                    focus.focus({preventScroll: true});
-                } else (focus ?? year).focus();
+                if (!resume || !showing() || !resume.origin(host.ownerDocument)) return;
+                afterTimelineEntrance(host, signal, () => {
+                    if (!showing() || !host.contains(focus ?? year) || !resume.origin(host.ownerDocument) ||
+                        !resume.active() || !foregroundTimeline(host)) return;
+                    const offset = resume.offset;
+                    const measured = focus && offset !== undefined ? rowPosition(focus) : undefined;
+                    if (focus && measured && offset !== undefined && offset < measured.port.clientHeight &&
+                        offset + focus.getBoundingClientRect().height > 0) {
+                        const {port} = measured;
+                        port.scrollTop = Math.max(0, Math.min(port.scrollHeight - port.clientHeight, port.scrollTop + measured.offset - offset));
+                        focus.focus({preventScroll: true});
+                    } else (focus ?? year).focus();
+                });
             }
         }
         const {done, total, unavailable, hasTv} = source.coverage;
-        status.textContent = (total > done ? 'Saved dates and details from ' + done + ' of ' + total + ' activity notes.'
-            : 'Saved watches, episode dates, reading and play logs.') +
-            (hasTv ? ' For dates saved only in episode reviews, use Find a title.' : '') +
-            (unavailable ? ' Couldn’t verify ' + unavailable + (unavailable === 1 ? ' note.' : ' notes.') : '');
+        function showCoverage() {
+            status.textContent = [
+                total > done ? 'Saved dates and details from ' + done + ' of ' + total + ' activity notes.' : '',
+                hasTv && (!position.medium || position.medium === 'tv') ? 'For dates saved only in episode reviews, use Find a title.' : '',
+                unavailable ? 'Couldn’t verify ' + unavailable + (unavailable === 1 ? ' note.' : ' notes.') : ''
+            ].filter(Boolean).join(' ');
+        }
+        showCoverage();
         more.empty();
         if (total > done) {
             const action = button(more, {kind: 'secondary', label: 'Read details from ' + Math.min(pageSize, total - done)
@@ -463,10 +682,10 @@ export function renderPersonalTimeline(
         dropTimelineResult(position, true);
         if (returning && !returning.active()) return fail();
         source = reuse ?? personalTimeline(plugin, visible, returning?.reviewed);
-        stop = watchTimeline(plugin, source, fail, false);
+        stop = watchTimeline(plugin, source, () => fail(), false);
         if (reuse) draw();
         else if (await source.prepare(work, showing)) await load(!!returning);
         else fail();
     }
-    void begin().catch(fail);
+    void begin().catch(() => fail());
 }

@@ -24,6 +24,36 @@
     background: transparent;
     box-shadow: none;
   }
+  & [data-fd-control="episode-filter"] {
+    align-self: flex-start;
+    margin-bottom: var(--fv-space-2);
+    & button.fd-seg__option {
+      display: block;
+      font-variant-numeric: tabular-nums;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+      height: auto;
+      min-height: var(--fd-segment-h);
+    }
+    & button.fd-seg__option.is-on { font-weight: var(--fd-weight-strong); }
+    & button.fd-seg__option:focus-visible { outline-offset: -2px; }
+    @container tv-list (max-width: 520px) {
+      width: 100%;
+      & button.fd-seg__option {
+        min-height: 44px;
+        padding-inline: var(--fv-space-1);
+        font-size: var(--fd-type-13);
+      }
+    }
+    & .fd-seg__option > span { white-space: nowrap; }
+    @container tv-list (max-width: 380px) {
+      &.has-long-count .fd-seg__option > span { display: block; }
+    }
+    @container tv-list (max-width: 320px) {
+      & .fd-seg__option > span { display: block; }
+    }
+  }
   & :is(.library-ep-row[data-episode-number], .library-season-card) {
     --guide-art: 104px;
     --guide-cover: 52px;
@@ -406,3 +436,6 @@
     min-height: 44px;
   }
 }
+
+/* Grid display otherwise overrides the browser’s hidden attribute between appearance stamps. */
+.library-ep-rows > .library-ep-row[data-episode-number][hidden] { display: none; }

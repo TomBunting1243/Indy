@@ -2,6 +2,20 @@
 
 Library code is available under the [MIT license](LICENSE). The [third-party notices](plugin/THIRD_PARTY_NOTICES.txt) cover the YAML parser and the Lucide icons, including the Feather attribution.
 
+## Practice
+
+Practice uses [original illustrations](tools/practice-art/) and an offline catalog.
+
+Library selected and reformatted series and first-season episode data for *The Twilight Zone* from [TVmaze](https://www.tvmaze.com/shows/787/the-twilight-zone/episodes). Library shares this data under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [TVmaze licensing](https://www.tvmaze.com/api#licensing).
+
+Other catalog sources include the following.
+
+- *Vertigo* (1958) — [Wikidata](https://www.wikidata.org/wiki/Q202548) and [Universal](https://www.universalpicturesathome.com/movies/vertigo)
+- *Vertigo* (2019) — [Korean Film Council](https://koreanfilm.or.kr/eng/films/index/filmsView.jsp?movieCd=20183407) and [Apple TV](https://tv.apple.com/kr/movie/vertigo/umc.cmc.33avenb5vmwotwgzr43q5q75z?l=en)
+- *The Twilight Zone* — [TMDB](https://www.themoviedb.org/tv/6357)
+- *The Hobbit* — [Open Library](https://openlibrary.org/books/OL9375349M) and [Penguin Random House](https://www.penguinrandomhouse.com/books/179206/the-hobbit-by-jrr-tolkien/)
+- *A Short Hike* — [official site](https://www.ashorthike.com/press/), [Steam](https://store.steampowered.com/app/1055540/A_Short_Hike/) and [IGDB](https://www.igdb.com/games/a-short-hike)
+
 ## Catalogs and external services
 
 - This product uses the TMDB API but is not endorsed or certified by TMDB. See [TMDB](https://www.themoviedb.org/) and its [attribution guidance](https://developer.themoviedb.org/docs/faq).

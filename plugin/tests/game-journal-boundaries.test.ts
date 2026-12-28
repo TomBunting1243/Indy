@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {expect, it} from 'vitest';
 import {applyLibraryGameEdit, historyLocation, journalDates, prepareGameMove} from '../src/game-library-edits';
 import {parseGameRuns} from '../src/game-edits-core';

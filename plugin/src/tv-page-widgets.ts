@@ -1,3 +1,4 @@
+import {segmented} from './kit/segmented';
 import {motionClass} from './motion-runtime';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {firstUnwatchedAired} from './episode-progress';
@@ -201,6 +202,7 @@ function guideIcon(parent: HTMLElement, icon = 'chevron-right'): void {
 function replaceControls(old: Element, next: HTMLElement): void {
     const active = old.ownerDocument.activeElement, focused = old.contains(active);
     const action = focused && active?.matches('button') && [...active.classList].find(cls => cls.startsWith('library-') && !cls.endsWith('-action'));
+    if (old.hasAttribute('hidden')) next.hidden = true;
     old.replaceWith(next);
     if (focused) ((action && next.querySelector<HTMLElement>('.' + action)) || next.closest<HTMLElement>('[role=link]'))?.focus({preventScroll: true});
 }
@@ -214,7 +216,12 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
     const row = parent.createDiv({cls: 'library-ep-row' + (ep.watched ? ' is-watched' : '') + (aired ? '' : ' is-upcoming')});
     const act = rowActions(actions, ep, season, () => row.isConnected);
     if (act) row.addClass('is-live');
-    if(season)row.dataset.seasonPath=season.path;row.dataset.episodeNumber=String(ep.n);
+    if (season) {
+        row.dataset.seasonPath = season.path;
+        // Membership follows confirmed metadata, independent of a pending watch button.
+        row.dataset.episodeWatched = String(ep.watched);
+    }
+    row.dataset.episodeNumber = String(ep.n);
     activateEpisode(row,app,ep,now,season);
     image(row, 'library-ep-still', ep.still, 'tv');
     const copy = row.createDiv({cls: 'library-ep-copy'});
@@ -378,6 +385,51 @@ export class EpisodeWatch {
     }
 }
 
+type EpisodeFilter = 'all' | 'unwatched' | 'watched';
+const episodeOptions = [
+    {value: 'all', label: 'All'}, {value: 'unwatched', label: 'Unwatched'}, {value: 'watched', label: 'Watched'},
+] as const;
+
+function filterEpisodeRows(list: HTMLElement, value: EpisodeFilter, focusedNumber?: number): void {
+    const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > .library-ep-row[data-episode-number]'));
+    for (const row of rows) row.hidden = value !== 'all' && (row.dataset.episodeWatched === 'true') !== (value === 'watched');
+    if (focusedNumber === undefined) return;
+    const visible = rows.filter(row => !row.hidden);
+    const next = visible.find(row => Number(row.dataset.episodeNumber) >= focusedNumber) ?? visible.at(-1);
+    if (next && !next.contains(list.ownerDocument.activeElement)) next.focus({preventScroll: true});
+}
+
+/** Keep the mounted controls and their focus across metadata refreshes, without retaining the list in EpisodeWatch. */
+function updateEpisodeFilter(list: HTMLElement, episodes: readonly Episode[], focusedNumber?: number): void {
+    let track = list.querySelector<HTMLElement>(':scope > [data-fd-control="episode-filter"]');
+    const all = episodes.length, watched = episodes.filter(ep => ep.watched).length;
+    if (all < 4 || !watched || watched === all) {
+        if (track?.contains(list.ownerDocument.activeElement)) focusedNumber = 0;
+        track?.remove();
+        filterEpisodeRows(list, 'all', focusedNumber);
+        return;
+    }
+    if (!track) {
+        track = segmented<EpisodeFilter>(list, {
+            options: episodeOptions, value: 'all', name: 'Filter episodes', identity: 'episode-filter',
+            signal: new AbortController().signal, onChange: value => filterEpisodeRows(list, value),
+        }).element;
+        track.addClass('library-kit');
+        for (const event of ['click', 'keydown', 'touchstart']) track.addEventListener(event, evt => evt.stopPropagation());
+        list.prepend(track);
+    }
+    track.toggleClass('has-long-count', all >= 100);
+    const counts = {all, watched, unwatched: all - watched};
+    let selected: EpisodeFilter = 'all';
+    for (const {value} of episodeOptions) {
+        const button = track.querySelector<HTMLElement>(`[data-fd-value="${value}"]`)!;
+        if (button.getAttribute('aria-checked') === 'true') selected = value;
+        const count = button.querySelector('span') ?? button.createSpan();
+        count.setText(` ${counts[value]}`);
+    }
+    filterEpisodeRows(list, selected, focusedNumber);
+}
+
 /** Under the season's "Episodes" heading. `estimate` reserves the list's height so the page doesn't move as it draws. */
 export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: TvPageDeps, estimate: number, empty?: () => void): Promise<void> {
     root.addClass('library-ep-rows', 'library-ui');
@@ -391,6 +443,7 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
 
         const keyOf = (ep: Readonly<Episode>) => ep.note?.path ?? `${season.path}#${ep.n}`;
         episodes.forEach((ep, i) => {episodeRow(root, deps.app, ep, now, actions[i], ep.n === prompt, season, ep.n === upNext).dataset.path = keyOf(ep);});
+        updateEpisodeFilter(root, episodes);
         // A row redraws itself when its note changes; it settles in place, the list never re-lays out.
         const paths = new Set([season.path, ...episodes.flatMap(e => e.note ? [e.note.path] : [])]);
         // Newly acquired notes arrive through the same guide ownership check as the Show grid.
@@ -414,6 +467,8 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
                 const nextPrompt = promptedEpisode(fresh), nextUp = firstUnwatchedAired(fresh, now);
                 // A note can leave the guide or change numbers. Reconcile both ends of a move
                 // by guide and episode, even when the next unwatched episode did not change.
+                const focused = list.ownerDocument.activeElement?.closest<HTMLElement>('.library-ep-row');
+                const focusedNumber = focused?.parentElement === list ? Number(focused.dataset.episodeNumber) : undefined;
                 const byNumber = new Map(fresh.map(ep => [String(ep.n), ep]));
                 for (const child of Array.from(list.children)) {
                     const old = child as HTMLElement;
@@ -439,6 +494,7 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
                     const following = Array.from(list.children).find(el => Number((el as HTMLElement).dataset.episodeNumber) > ep.n);
                     list.insertBefore(next, following ?? null);
                 }
+                updateEpisodeFilter(list, fresh, focusedNumber);
                 renderedPath = season.path;
                 upNext = nextUp;
                 if (nextPrompt !== prompt) {

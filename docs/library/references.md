@@ -23,7 +23,7 @@ To make a profile by hand, create a note directly in `Library/People/`, name it 
 
 ## More
 
-Select the ellipsis on the person’s header.
+Select **Page actions** on a sparse person header. When the header shows facts or links, select its **More** ellipsis.
 
 | Menu item | Action |
 | --- | --- |

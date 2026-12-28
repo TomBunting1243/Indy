@@ -1,0 +1,31 @@
+.ls-workflow .ls-workflow-search {
+    width: min(100%, 36rem);
+    margin-inline: auto;
+    padding: var(--fd-space-4);
+    box-sizing: border-box;
+}
+.ls-workflow .ls-workflow-search .suggestion {
+    padding: 0;
+    margin-top: var(--fd-space-2);
+}
+.ls-workflow .ls-workflow-search .library-editor-suggest-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--fd-space-3);
+    min-height: 44px;
+    padding: var(--fd-space-2);
+    border-radius: var(--fd-radius-s);
+    cursor: var(--cursor-link);
+}
+.ls-workflow .ls-workflow-search .library-editor-suggest-row.is-selected {
+    background: var(--background-modifier-hover);
+}
+.ls-workflow .ls-workflow-search .library-editor-suggest-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@container guide (max-width: 600px) {
+    .ls-workflow .ls-workflow-search { padding: var(--fd-space-2); }
+    .ls-workflow .ls-workflow-search input.fd-field__input { font-size: 16px; }
+}

@@ -7,7 +7,7 @@ import {paintPosterSignals, posterSignals} from './poster-signals';
 import {thumbSource, type Thumbnails} from './thumbnails';
 import {MarkdownView, Notice, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
-import {backlogLengths, fmOf, hubAddCommand, hubFacts, hubProgress, hubSplit, hubStrip, hubSub, isActiveHubStatus, statusCounts, type MediaDef} from './dashboard-media';
+import {backlogLengths, clean, fmOf, hubAddCommand, hubFacts, hubProgress, hubSplit, hubStrip, hubSub, isActiveHubStatus, names, statusCounts, type MediaDef} from './dashboard-media';
 import {glyph, hiddenLabel, menuFrom, type MenuEntry} from './dashboard-ui';
 import {attachLongPress, cardMoreButton} from './quick-sheet';
 import {attentionRow} from './one-at-a-time';
@@ -87,6 +87,32 @@ export function beginFolio(root: HTMLElement, className: string): HTMLDivElement
     clearFolio(root);
     root.addClass('fp-host');
     return root.createDiv({cls: `fp ${className}`});
+}
+
+/** The active shelf can show a reader's place. Queue fallbacks retain their release identity. */
+function shelfDetails(def: MediaDef, row: MediaRow) {
+    const fm = fmOf(row), sub = hubSub(def, row);
+    if (def.key !== 'movie' && clean(fm.Status) === def.statuses[0].status) {
+        if (def.key === 'tv' && sub) {
+            return {progress: `${sub} watched`, sub: names(fm.Network)[0] ?? names(fm['Created By'])[0] ?? ''};
+        }
+        if (def.key === 'book') {
+            const page = positiveNumber(fm['Current Page']), pages = positiveNumber(fm.Pages);
+            if (Number.isSafeInteger(page) && Number.isSafeInteger(pages) && page <= pages) {
+                return {progress: `Page ${page} of ${pages}`, sub};
+            }
+        }
+        if (def.key === 'game') {
+            const hours = positiveNumber(fm['Time Played']) || positiveNumber(fm['Steam Playtime Hours']);
+            if (hours) return {progress: `${hours} h played`, sub};
+        }
+    }
+    return {progress: '', sub};
+}
+
+function positiveNumber(value: unknown): number {
+    const number = typeof value === 'string' && /^\d+(?:\.\d+)?$/u.test(value.trim()) ? Number(value) : value;
+    return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : NaN;
 }
 
 export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: HubDeps, section?: string, mode?: HubShelf): void {
@@ -216,19 +242,21 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
     }
 
     if (lengths?.timed) {
-        const openLens = (query: string, sort: string) => deps.openLens?.(query, sort);
         const ledger = card.createDiv({cls: 'fp-hub-lengths'});
         const segments = ledger.createDiv({cls: 'fp-hub-segments library-kit'});
         disclose('lengths', 'Backlog by length', ledger, [ledger], `${lengths.timed} of ${lengths.total}`);
-        for (const [label, count, token, description] of [
-            ['Evening', lengths.evening, '<=5', 'up to 5 hours'],
-            ['Weekend', lengths.weekend, '<=15', 'up to 15 hours'],
-            ['A few weeks', lengths.weeks, '<=40', 'up to 40 hours'],
-            ['Long', lengths.long, '>40', 'over 40 hours'],
+        for (const [label, count, operator, hours] of [
+            ['Evening', lengths.evening, '<=', 5],
+            ['Weekend', lengths.weekend, '<=', 15],
+            ['A few weeks', lengths.weeks, '<=', 40],
+            ['Long', lengths.long, '>', 40],
         ] as const) {
-            const control=destination(segments,label,`is-blue${count ? '' : ' is-zero'}`,
-                () => openLens(`kind:game status:Backlog length:${token}`, 'length'),String(count));
-            control.createSpan({cls: 'library-visually-hidden', text: description});
+            const control = destination(segments, label, `is-blue${count ? '' : ' is-zero'}`, () => {
+                if (session() && file.path === path && card.isConnected && root.contains(card)) {
+                    deps.openLens?.(`kind:game status:Backlog length:${operator}${hours}`, 'length');
+                }
+            }, String(count));
+            control.createSpan({cls: 'fp-hub-threshold', text: `${operator === '>' ? 'Over' : 'Up to'} ${hours} h`});
         }
     }
 
@@ -240,7 +268,9 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
 
     /* ------------------------------------------------------------ now */
     if (!shelf?.rows.length) return;
-    const {title, rows: now} = shelf;
+    const {rows: now} = shelf;
+    const title = def.key !== 'movie' && clean(fmOf(now[0]).Status) === def.statuses[0].status ? 'Continue' : shelf.title;
+    const shown = now.slice(0, 16);
     const strip = card.createDiv({cls: 'fp-flow'});
     const visitKey = JSON.stringify(['hub-strip', file.path, def.key, section]);
     const compact = now.length <= 2;
@@ -255,8 +285,8 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         const title = now.find(row => row.file.path === path)?.file;
         return !!title && deps.canOpen?.(title) !== false && canSelect(app, title);
     };
-    const order = now.slice(0, 16).map(row => row.file.path), chosenItems = new Map<string, HTMLElement>();
-    for (const row of now.slice(0, 16)) {
+    const order = shown.map(row => row.file.path), chosenItems = new Map<string, HTMLElement>();
+    for (const row of shown) {
         const item = strip.createEl('a', {cls: 'fp-flow-item', attr: {href: row.file.path, 'data-href': row.file.path, tabindex: '0'}});
         const cover = item.createDiv({cls: 'fp-cover'});
         const src = deps.cover(row.file);
@@ -279,19 +309,22 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
             }, {once: true});
             const known = source && thumbs ? thumbs.known(source, width) : undefined; if (known || !source || !thumbs) img.src = known ?? src; else if (typeof source === 'string') {img.src = src; void thumbs.get(source, width);} else void thumbs.get(source, width).then(thumb => {img.src = thumb ?? src;});}
         else fallback();
-        const progress = hubProgress(def, row);
+        const details = shelfDetails(def, row);
+        const invalidReading = def.key === 'book' && clean(fmOf(row).Status) === def.statuses[0].status && !details.progress;
+        const progress = invalidReading ? null : hubProgress(def, row);
         function paintBar(): void {if (progress != null) cover.createDiv({cls: 'fp-cover-bar'}).createSpan({attr: {style: `width:${Math.round(Math.min(1, progress) * 100)}%`}});}
         paintBar();
         paintPosterSignals(compact ? item : cover, signals);
         item.createDiv({cls: 'fp-season-title', text: row.title});
-        if (compact) {
+        if (details.progress) {
+            item.createDiv({cls: 'fp-hub-progress', text: details.progress});
+        } else if (compact) {
             const noun = def.noun[0];
             const year = typeof row.year === 'string' || typeof row.year === 'number' ? String(row.year) : '';
             const release = year.match(/^\d{4}$/u)?.[0] ?? row.file.basename?.match(/\((\d{4})\)$/u)?.[1];
             item.createDiv({cls: 'lhm-identity', text: [noun.charAt(0).toUpperCase() + noun.slice(1), release].filter(Boolean).join(' · ')});
         }
-        const sub = hubSub(def, row);
-        if (sub) item.createDiv({cls: 'fp-season-meta', text: sub});
+        if (details.sub) item.createDiv({cls: 'fp-season-meta', text: details.sub});
         chosenItems.set(row.file.path, item);
         const allowed = () => deps.canOpen?.(row.file) !== false;
         item.addEventListener('click', event => { event.preventDefault(); if (!allowed() || selectGesture(event, syncSelection(), row.file.path, eligible(row.file.path), () => order)) return; openCollectionItem(app, row.file, item, visitKey, event.metaKey || event.ctrlKey); });
@@ -305,7 +338,8 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
     let stopRestore: (() => void) | undefined;
     const release = releaseStrip.get(root);
     releaseStrip.set(root, () => {stopRestore?.(); release?.();});
-    disclose('now', title, strip, [strip], String(now.length), expanded => {
+    const coverage = shown.length < now.length ? `${shown.length} of ${now.length}` : String(now.length);
+    disclose('now', title, strip, [strip], coverage, expanded => {
         if (!expanded) {
             if (stopRestore) left = strip.scrollLeft;
             strip.dataset.scrollLeft = String(left);

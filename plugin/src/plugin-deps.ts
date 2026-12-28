@@ -109,6 +109,38 @@ export function headerDeps(plugin: LibraryPlugin, readBookFolders?: () => import
     return {
         app,
         openLens: (query, from) => plugin.openLens(query, from),
+        bindHistory: ({medium, file, path, current: ownsHeader}) => {
+            const show = plugin.showHeaderHistory;
+            if (!show || !plugin.runtimeReady || !plugin.index.isReady || !plugin.librarySuggest) return;
+            const {index} = plugin, scope = index.mediaScopeRevision;
+            try {
+                const {selection, revision} = plugin.readMediaFolderRevision();
+                const folder = resolveMediaFolder(app.vault, medium, selection);
+                if (!('folder' in folder) || !path.startsWith(folder.path + '/')) return;
+                const member = () => {
+                    const selected = index.scopedFolderPath(medium);
+                    return selected === undefined ? !selection : selected === folder.path && index.isScopedMember(medium, file);
+                };
+                if (!member()) return;
+                const current = () => {
+                    try {
+                        return plugin.showHeaderHistory === show && plugin.runtimeReady && index.isReady && plugin.index === index
+                            && index.mediaScopeRevision === scope && plugin.readMediaFolderRevision().revision === revision
+                            && file.path === path && app.vault.getFileByPath(path) === file
+                            && app.vault.getFolderByPath(folder.path) === folder.folder && member() && ownsHeader();
+                    } catch {return false;}
+                };
+                return invoker => {
+                    if (!current() || !invoker.isConnected) {
+                        new obsidian.Notice('This title changed. Reopen the note to see its history.');
+                        return;
+                    }
+                    const {mtime, ctime, size} = file.stat;
+                    show({medium, file, path, current: () => current() && file.stat.mtime === mtime
+                        && file.stat.ctime === ctime && file.stat.size === size}, invoker);
+                };
+            } catch {return;}
+        },
         bindAppearance: root => playlistActive() ? plugin.folioAppearance?.bind(root) : undefined,
         bindTitle: (root, update) => plugin.bindMediaTitle?.(root, update),
         movieGenre: movieGenreOpener(plugin),

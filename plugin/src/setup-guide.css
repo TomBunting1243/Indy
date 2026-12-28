@@ -1,0 +1,200 @@
+/* The dialog owns navigation and context. Each production view owns its
+   spacing and can use the entire remaining area, including on a phone. */
+dialog.library-setup.library-showing-guide {
+    --guide-clearance: 48px;
+    --guide-inset: var(--fd-space-5);
+    --guide-link: var(--setup-ring, var(--fv-accent-ink));
+    --guide-shelf: color-mix(in srgb, var(--color-cyan) 5%, var(--fd-surface-sunk));
+    --fd-press-scale: .96;
+    container: guide / inline-size;
+    width: min(1360px, 100vw - var(--guide-clearance));
+    height: min(960px, 100dvh - var(--guide-clearance));
+    max-height: none;
+}
+@media (max-width: 900px), (max-height: 780px) {
+    dialog.library-setup.library-showing-guide { --guide-clearance: 16px; }
+}
+.library-showing-guide :is(.library-setup-surface, .library-guide, .library-guide-content, .ls-workflow) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+.library-showing-guide .library-setup-head {
+    gap: var(--fd-space-2);
+    padding: var(--fd-space-1) var(--fd-space-2) 0 var(--guide-inset);
+    background: var(--fd-surface);
+}
+.library-showing-guide .library-setup-head h2 {
+    font-size: var(--fd-type-18);
+    font-weight: var(--fd-weight-strong);
+}
+.ls-workflow__safe {
+    color: var(--setup-muted);
+    font-size: var(--fd-type-14);
+}
+.ls-workflow__safe::before { content: "·"; margin-inline-end: var(--fd-space-2); }
+.ls-workflow__safe-phone, .ls-workflow__short { display: none; }
+.library-guide-tools:not([hidden]) {
+    margin-inline-start: auto;
+    display: flex;
+    gap: var(--fd-space-1);
+    align-items: center;
+}
+.library-showing-guide .library-guide-tools button.fd-btn {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    padding-inline: var(--fd-space-2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.library-showing-guide .library-guide-tools button.fd-btn--quiet { color: var(--setup-muted); }
+.library-showing-guide .library-guide-tools button.fd-btn--quiet:hover { color: var(--fd-text); }
+.library-showing-guide .library-guide-tools button.ls-workflow__setup { color: var(--guide-link); }
+.library-showing-guide .ls-workflow__setup .fd-icon { display: none; }
+.library-showing-guide .library-setup-head > button.fd-btn[hidden],
+.library-showing-guide .library-guide-tools button[hidden],
+.library-showing-guide .ls-workflow [hidden] { display: none; }
+
+.library-guide .ls-workflow {
+    background: var(--fd-surface);
+    font-size: var(--fd-type-15);
+    line-height: 1.4;
+    color: var(--fd-text);
+}
+.ls-workflow__strip:not([hidden]), .ls-workflow__notice:not([hidden]) {
+    flex: none;
+    padding-inline: var(--guide-inset);
+    overflow-wrap: anywhere;
+    font-size: var(--fd-type-14);
+    border-bottom: var(--fd-hairline);
+}
+.ls-workflow__strip:not([hidden]) {
+    display: block;
+    padding-bottom: var(--fd-space-2);
+    color: var(--setup-muted);
+}
+.ls-workflow__notice:not([hidden]) {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: var(--fd-space-3);
+}
+.ls-workflow__notice > [role=status] {
+    min-width: 0;
+    padding-block: var(--fd-space-2);
+}
+.library-guide .ls-workflow__notice button.fd-btn {
+    flex: none;
+    color: var(--guide-link);
+    font-weight: var(--fd-weight-medium);
+}
+.ls-workflow__notice:focus-visible {
+    outline: 2px solid var(--guide-link);
+    outline-offset: -2px;
+}
+.ls-workflow__body {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--fd-space-3);
+}
+
+/* Keep one bar in a narrow Settings window. Tool names remain available
+   through their accessible labels when the visible text no longer fits. */
+@container guide (max-width: 830px) {
+    .library-showing-guide .library-setup-head {
+        gap: 0;
+        padding-inline: var(--fd-space-4) var(--fd-space-1);
+    }
+    .library-showing-guide .library-guide-tools { gap: 0; }
+    .ls-workflow__safe { margin-inline-start: var(--fd-space-2); }
+    .library-showing-guide .library-guide-tools button.fd-btn:not(.ls-workflow__setup) {
+        padding-inline: 0;
+    }
+    .library-showing-guide .library-guide-tools button:not(.ls-workflow__setup) .fd-btn__label { display: none; }
+}
+/* Without a hint, only phones need the strip for the vault safety line. */
+@container guide (min-width: 640px) {
+    .ls-workflow__strip:has(> .ls-workflow__hint:empty) { display: none; }
+}
+@container guide (max-width: 639px) {
+    .library-showing-guide :is(.library-setup-head, .library-guide) { --guide-inset: var(--fd-space-4); }
+    .library-showing-guide .library-setup-head {
+        padding-inline: var(--guide-inset) var(--fd-space-1);
+        flex-wrap: wrap;
+    }
+    .library-showing-guide .library-setup-head h2 {
+        margin-inline-end: auto;
+        font-size: var(--fd-type-15);
+        text-wrap: balance;
+    }
+    .library-showing-guide .library-guide-tools:not([hidden]) { display: contents; }
+    .library-showing-guide:not([data-view=handbook]) .library-guide-tools .ls-workflow__reset,
+    .ls-workflow__safe { display: none; }
+    .ls-workflow__safe-phone { display: inline; }
+    .ls-workflow__strip:not([hidden]), .ls-workflow__notice:not([hidden]) { font-size: var(--fd-type-13); }
+}
+@container guide (max-width: 439px) {
+    .library-showing-guide .ls-workflow__setup .fd-btn__label { display: none; }
+    .library-showing-guide .ls-workflow__short { display: inline; }
+    .library-showing-guide .ls-workflow__short::before { content: attr(data-label); }
+    .library-showing-guide[data-view=handbook] .library-guide-tools :is(.ls-workflow__add, .ls-workflow__search) { display: none; }
+    .library-showing-guide .library-guide-tools button.ls-workflow__setup { padding-inline: var(--fd-space-1); }
+}
+@container guide (max-width: 359px) {
+    .library-showing-guide[data-view=handbook] .library-setup-head h2 { flex: 1; }
+    .library-showing-guide[data-view=note] .library-setup-head:has(.ls-workflow__add:not([hidden])) h2 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        overflow: hidden;
+    }
+}
+@media (max-height: 480px) {
+    .library-showing-guide .library-setup-head { padding-block: 0; }
+    .ls-workflow__strip:not([hidden]) { padding-bottom: var(--fd-space-1); }
+    .library-showing-guide .library-guide .library-setup-foot:not([hidden]) { padding-block: 0; }
+}
+
+/* Retain cues for input, selection and focus when fills and shadows disappear. */
+@media (forced-colors: active) {
+    dialog.library-setup.library-showing-guide {
+        & :is(input:not([type=checkbox], [type=radio]), textarea, select) {
+            border: 1px solid FieldText;
+        }
+        & button:is(.fd-btn--primary, .fd-btn--secondary, .fd-chip, .mod-cta):not(.library-shot-tile) {
+            border: 1px solid ButtonText;
+        }
+        & :is(button.fd-btn, button.fd-chip, input.fd-field__input, select):disabled {
+            color: GrayText;
+            border-color: GrayText;
+            opacity: 1;
+        }
+        & .fd-btn--link .fd-btn__label {
+            text-decoration: underline;
+            text-underline-offset: .16em;
+        }
+        & .fd-seg { outline: 1px solid ButtonText; }
+        & .fd-seg__thumb { display: none; }
+        & .fd-seg__option[aria-checked=true],
+        & button.fd-chip[aria-pressed=true] > span:not(.fd-icon),
+        & .ls-handbook__topics button[aria-pressed=true] .fd-btn__label {
+            font-weight: var(--fd-weight-heavy);
+            text-decoration: underline 3px;
+            text-underline-offset: .2em;
+        }
+        & .library-shot-tile.is-picked { outline: 2px solid ButtonText; }
+        & :is(.library-setup-head, .library-setup-surface)
+            :is(button, input, textarea, select, summary, [tabindex]):is(:focus-visible, .library-keyboard :focus) {
+            outline: 2px solid Highlight;
+            outline-offset: 2px;
+        }
+    }
+}

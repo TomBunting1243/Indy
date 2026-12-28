@@ -61,6 +61,7 @@ export function watchTheaterChanges(plugin: Pick<LibraryPlugin, 'app' | 'registe
  * reference body and early cssclasses, the navigation veil, recent titles, and title presentation.
  */
 export function registerPageChrome(plugin: LibraryPlugin) {
+    const session = plugin.playlistActivity();
     const selectedWorkPage = (file: obsidian.TFile) => plugin.settings.productionHeader
         && isSelectedWorkPage(plugin.app, file, () => plugin.readMediaFolderRevision());
     // A Work playlist remains a page if Movies is reassigned to its directory.
@@ -94,9 +95,17 @@ export function registerPageChrome(plugin: LibraryPlugin) {
                 if (!eligible(file)) return;
                 if (isPublicReferenceFile(plugin.app, file)) {
                     const deps = plugin.headerDeps();
+                    // The pane can navigate before AutoHeader's next layout pass.
+                    // Reading view can also park its header without leaving the note.
+                    const panes = () => plugin.app.workspace.getLeavesOfType('markdown');
+                    const owner = panes().map(leaf => leaf.view).find(view => view instanceof obsidian.MarkdownView && view.containerEl.contains(root));
+                    let mounted = true;
+                    scope.register(() => {mounted = false;});
                     mountReferenceHeader(root, file, {
                         app: plugin.app,
                         images: deps.images,
+                        active: () => mounted && session() && plugin.runtimeReady && plugin.settings.productionHeader && !plugin.settings.plainMarkdown
+                            && owner instanceof obsidian.MarkdownView && owner.file === file && !sourceMode(owner) && panes().some(leaf => leaf.view === owner),
                         kindOf: f => plugin.api?.pages.kindOf(f) ?? '',
                         deleteNote: f => deps.actions.deleteNote(f)
                     });

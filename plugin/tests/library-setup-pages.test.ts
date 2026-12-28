@@ -2,6 +2,9 @@ import {afterEach, expect, it, vi} from 'vitest';
 import {createMockApp, installObsidianDom, type Scope} from './obsidian-mock';
 import {mountSetupPages, type SetupPageContext} from '../src/library-setup-pages';
 import {MEDIA_LIBRARIES} from '../src/library-nav';
+import {drawGuideArt} from '../src/setup-guide-art';
+import {guideExamples} from '../src/setup-guide-model';
+import {guideThumbnails} from '../src/setup-guide-thumbnails';
 import {createSetupPages, previewSetupPages, type SetupPage} from '../src/setup-pages';
 
 vi.mock('../src/setup-pages', () => ({previewSetupPages: vi.fn(), createSetupPages: vi.fn()}));
@@ -11,6 +14,20 @@ const boxes = () => [...document.querySelectorAll<HTMLInputElement>('.library-pa
 const find = (name: string) => [...document.querySelectorAll('button')].find(el =>
     (el.querySelector('.fd-row__title') ?? el).textContent === name);
 const click = (name: string) => find(name)!.click();
+const addHelp = 'Search a catalog or choose Add without lookup (Manual on smaller screens).';
+const chooseHelp = 'Choose Queue for what’s next or Backlog for later.';
+function expectAddCue(panel: HTMLElement, help: string) {
+    const preview = panel.querySelector<HTMLElement>('.ls-stage-preview');
+    expect(preview?.hidden).toBe(false);
+    expect(preview?.querySelector('.ls-stage-heading')?.textContent).toBe('Add your first title');
+    expect(preview?.querySelector('.ls-stage-body p')?.textContent).toBe(help);
+    expect(panel.querySelector('.library-page-example')).toBeNull();
+}
+function expectNoPreview(panel: HTMLElement) {
+    expect(panel.querySelector<HTMLElement>('.ls-stage-preview')?.hidden).toBe(true);
+    expect(panel.querySelector('.ls-stage-preview svg, .library-page-example')).toBeNull();
+    expect(panel.textContent).not.toContain('Add your first title');
+}
 const lifetimes: AbortController[] = [];
 afterEach(() => {
     lifetimes.splice(0).forEach(controller => controller.abort());
@@ -39,12 +56,20 @@ async function mount(options: Partial<SetupPageContext> = {}, pages = available(
 it('preselects only Home and assigned collections, and writes just the confirmed subset', async () => {
     const {panel, title, add} = await mount();
     expect(boxes().map(box => box.checked)).toEqual([true, true]);
+    expect(panel.textContent).toContain('Pages are optional.');
+    const example = panel.querySelector('.library-page-example');
+    expect(example?.querySelector('.ls-page-path')?.textContent).toBe('Home / Books');
+    expect(example?.querySelector('.ls-page-group')?.textContent).toBe('Reading');
+    expect(example?.querySelector('strong')?.textContent).toBe('The Hobbit');
+    expect(example?.textContent).toContain('1937');
+    expect(example?.textContent).toContain('J.R.R. Tolkien');
     expect(panel.textContent).toContain('Titles · Reading');
     expect(panel.textContent).toContain('Page · ' + MEDIA_LIBRARIES[3].path);
     expect(find('Create 2 pages')).toBeDefined();
     click('Deselect all');
     expect(find('Create pages')?.disabled).toBe(true);
     boxes()[1].click();
+    expect(panel.querySelector('.ls-page-path')?.textContent).toBe('Books');
     expect(createSetupPages).not.toHaveBeenCalled();
     const hide = vi.fn();
     vi.mocked(createSetupPages).mockImplementationOnce(async (_, paths, active, alive, onToast) => {
@@ -55,6 +80,12 @@ it('preselects only Home and assigned collections, and writes just the confirmed
     expect(vi.mocked(createSetupPages).mock.calls[0][1]).toEqual([MEDIA_LIBRARIES[3].path]);
     await vi.waitFor(() => expect(title.textContent).toBe('Your library is ready'));
     expect(panel.textContent).toContain('1 collection set up. 1 page created.');
+    expectAddCue(panel, addHelp);
+    expect(find('Choose more pages')).toBeDefined();
+    expect(panel.querySelector('.library-page-status.is-success .library-receipt-icon')?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel.querySelector('.library-setup-reminder')?.textContent).toContain('Library: Open handbook');
+    expect(panel.querySelector('details')?.open).toBe(false);
+    expect(panel.textContent).toContain('Google Books covers stay online.');
     expect(panel.textContent).toContain('Download current poster');
     expect(panel.textContent).toContain('Artwork folder beside the note');
     expect(panel.textContent).toContain('Recent changes');
@@ -65,6 +96,51 @@ it('preselects only Home and assigned collections, and writes just the confirmed
     expect(add).toHaveBeenCalledWith('book');
 });
 
+it('starts with the practiced collection and follows the last checked collection while Home changes', async () => {
+    const examples = guideExamples();
+    examples.game.status = 'In progress';
+    const {panel} = await mount({paths: {movie: 'Watch', game: 'Play'}, visit: {selected: 'game', examples}});
+    const [home, movies, games] = boxes();
+    const path = () => panel.querySelector('.ls-page-path')?.textContent;
+    expect(path()).toBe('Home / Games');
+    expect(panel.querySelector('.ls-page-group')?.textContent).toBe('Playing');
+    expect(panel.querySelector('.library-page-example strong')?.textContent).toBe('A Short Hike');
+    movies.click();
+    expect(path()).toBe('Home / Games');
+    movies.click();
+    expect(path()).toBe('Home / Movies');
+    expect(panel.querySelector('.library-page-example strong')?.textContent).toBe('Vertigo');
+    home.click();
+    expect(path()).toBe('Movies');
+    home.click();
+    expect(path()).toBe('Home / Movies');
+    games.click();
+    games.click();
+    expect(path()).toBe('Home / Games');
+    games.click();
+    expect(path()).toBe('Home / Movies');
+    expect(createSetupPages).not.toHaveBeenCalled();
+});
+
+it('previews Home alone, clears the example for no selection and restores it on Select all', async () => {
+    const {panel} = await mount({paths: {movie: 'Watch', game: 'Play'}});
+    const [home, movies, games] = boxes();
+    movies.click();
+    games.click();
+    expect(panel.querySelector('.library-page-example strong')?.textContent).toBe('Home');
+    expect(panel.querySelector('.library-page-example p')?.textContent).toBe('Linked collections · Movies · Games');
+    expect(panel.querySelector('.ls-page-group, .ls-stage-art svg')).toBeNull();
+    expect(find('Create 1 page')?.disabled).toBe(false);
+    home.click();
+    expect(panel.querySelector('.library-page-example')).toBeNull();
+    expect(panel.querySelector('.ls-stage-heading')?.textContent).toBe('No pages selected');
+    expect(find('Create pages')?.disabled).toBe(true);
+    click('Select all');
+    expect(panel.querySelector('.ls-page-path')?.textContent).toBe('Home / Movies');
+    expect(find('Create 3 pages')?.disabled).toBe(false);
+    expect(createSetupPages).not.toHaveBeenCalled();
+});
+
 it.each([true, false])('shows saved folders and limits Add to assigned media when skipping (Markdown only %s)', async skipPages => {
     const {panel, title, add, dispose} = await mount({skipPages, paths: {tv: 'Series', game: 'Play'}});
     if (skipPages) expect(previewSetupPages).not.toHaveBeenCalled();
@@ -72,6 +148,9 @@ it.each([true, false])('shows saved folders and limits Add to assigned media whe
     expect(createSetupPages).not.toHaveBeenCalled();
     expect(title.textContent).toBe('Your library is ready');
     expect(panel.querySelector('.library-page-status')?.textContent).toBe('2 collections set up.');
+    expectAddCue(panel, chooseHelp);
+    expect(Boolean(find('Choose pages'))).toBe(!skipPages);
+    expect(find('Choose more pages')).toBeUndefined();
     expect(panel.querySelector('.fd-row__meta')?.textContent).toBe('Series');
     click('Add a title');
     expect([...panel.querySelectorAll('button.fd-row .fd-row__title')].map(el => el.textContent))
@@ -80,6 +159,25 @@ it.each([true, false])('shows saved folders and limits Add to assigned media whe
     expect(add).toHaveBeenCalledWith('tv');
     click('Done');
     expect(dispose).toHaveBeenCalledOnce();
+});
+
+it('shows distinct embedded covers and matches the large illustration to focus without opening Add', async () => {
+    const {panel, add} = await mount({skipPages: true, paths: {movie: 'Watch', book: 'Read'}});
+    click('Add a title');
+    expect(guideThumbnails.movie).not.toBe(guideThumbnails.book);
+    for (const [label, medium] of [['Books', 'book'], ['Movies', 'movie']] as const) {
+        const destination = find(label)!;
+        const cover = destination.querySelector('.ls-add-portrait > img');
+        expect(cover?.getAttribute('src')).toMatch(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/);
+        expect(cover?.getAttribute('src')).toBe(guideThumbnails[medium]);
+        expect(cover?.hasAttribute('srcset')).toBe(false);
+        destination.focus();
+        expect(document.activeElement).toBe(destination);
+        const expected = drawGuideArt(document.createElement('div'), medium);
+        expect(panel.querySelector('.ls-stage-art svg:last-child')?.isEqualNode(expected)).toBe(true);
+    }
+    expect(add).not.toHaveBeenCalled();
+    expect(createSetupPages).not.toHaveBeenCalled();
 });
 
 it('keeps Home available independently, existing collections openable, and unassigned destinations locked', async () => {
@@ -108,6 +206,8 @@ it('reports partial writes, retains moved page warnings and requires fresh selec
     ]);
     click('Create 3 pages');
     await vi.waitFor(() => expect(title.textContent).toBe('Review your pages'));
+    expect(panel.querySelector('.library-page-status.is-success, .library-setup-reminder')).toBeNull();
+    expectNoPreview(panel);
     expect(panel.textContent).toContain('3 collections set up. 2 pages created. Check the messages beside each page.');
     expect(panel.textContent).toContain('Access denied');
     expect(panel.textContent).toContain('Recent changes');
@@ -149,7 +249,10 @@ it('replaces the result with the chooser, restoring focus and scroll on Back and
         expect(hide).toHaveBeenCalledOnce();
         expect(title.textContent).toBe('Add a title');
         expect(document.activeElement).toBe(title);
-        expect(panel.textContent).toContain('Choose a collection. Use Add without lookup to enter details yourself.');
+        expect(panel.querySelector('.ls-stage-work')?.textContent).not.toContain('Choose a collection.');
+        expect(panel.querySelector('.ls-stage-heading')?.textContent).toBe('Enter details by hand');
+        expect(panel.querySelector('.ls-stage-body p')?.textContent)
+            .toBe('Choose Add without lookup in the Add window (Manual on smaller screens).');
         expect(panel.querySelector('.library-page-toolbar, .library-page-undo, .library-page-row')).toBeNull();
         expect(panel.querySelector('.library-setup-choices')?.scrollTop).toBe(0);
         expect(panel.querySelector('.library-setup-foot')?.textContent).toBe('BackDone');
@@ -158,6 +261,7 @@ it('replaces the result with the chooser, restoring focus and scroll on Back and
         expect(title.textContent).toBe('Your library is ready');
         expect(results.scrollTop).toBe(165);
         expect(document.activeElement).toBe(add);
+        expectAddCue(panel, chooseHelp);
         expect(panel.textContent).toContain('To undo page creation, open Recent changes.');
         expect(panel.querySelectorAll('.library-page-row button')).toHaveLength(3);
         expect(dispose).not.toHaveBeenCalled();
@@ -257,15 +361,18 @@ it('keeps an unsuccessful page check visible after Skip pages and offers a fresh
     vi.mocked(previewSetupPages).mockRejectedValueOnce(Error('unavailable'));
     const {title, panel} = await mount();
     await vi.waitFor(() => expect(find('Check again')).toBeDefined());
+    expectNoPreview(panel);
     click('Skip pages');
     expect(title.textContent).toBe('Review your pages');
     expect(panel.textContent).toContain('1 collection set up. Couldn’t check which pages exist. No pages created in this step.');
+    expectNoPreview(panel);
     expect(find('Add book')).toBeDefined();
     click('Check again');
     await vi.waitFor(() => expect(boxes()).toHaveLength(2));
     click('Skip pages');
     expect(title.textContent).toBe('Your library is ready');
     expect(panel.textContent).not.toContain('Couldn’t check');
+    expectAddCue(panel, addHelp);
     expect(createSetupPages).not.toHaveBeenCalled();
 });
 
@@ -275,6 +382,7 @@ it('keeps an uncertain save out of the success state and offers a check before a
     click('Create 2 pages');
     await vi.waitFor(() => expect(title.textContent).toBe('Review your pages'));
     expect(panel.textContent).toContain('Couldn’t verify page creation. Check your vault before trying again.');
+    expectNoPreview(panel);
     expect(panel.textContent).not.toContain('sensitive details');
     expect(panel.querySelector('[aria-label="Open Home"]')).toBeNull();
     expect(panel.textContent).not.toContain('Recent changes');

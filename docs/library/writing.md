@@ -37,7 +37,7 @@ The final scene returns to the empty station from the opening shot.
 
 Filters combine. Return a menu to its heading to remove that restriction. **Nothing matches** offers **Clear** to remove the search text and menu filters while keeping the toggle setting. If only quick notes or episode reviews match, turn on **Quick notes and episodes**. **No reviews yet** means the selected collections have no readable entries. Counts update as notes load and include a warning if files could not be read.
 
-The unfiltered **From your archive** card picks a review of at least 30 words at random when one is available. Year groups run newest first, with **No date** last. Select the cover or title to open the source. Right-click or long-press either for the file menu. **Read all** expands a clipped preview to rendered Markdown, including images. **Show less** restores the preview. To change the text, open the source and use **Library: Edit review…** where available.
+The unfiltered **From your archive** card can feature a review of at least 30 words after the three most recent full reviews. When more than one older review qualifies, **Another review** changes the featured entry. Year groups retain all reviews and run newest first, with **No date** last. Select the cover or title to open the source. Right-click or long-press either for the file menu. **Read all** expands a clipped preview to rendered Markdown, including images. **Show less** restores the preview. To change the text, open the source and use **Library: Edit review…** where available.
 
 ## Highlights
 
@@ -64,7 +64,7 @@ Search for `ferry` to find this note. Searching for `shoreline` misses it becaus
 | **Questions** | Off by default. Keeps notes ending in a question mark, allowing closing quotation marks and spaces. |
 | **Reviews** | Returns to the review archive. |
 
-**From your highlights** shows a note of at least five words when no filter is active. **No highlight notes yet** means the page found no annotations in the selected books. Each year initially shows up to 20 notes. Filtered results form one list with up to 100 visible. **See all 𝑛** expands the group and **Show less** collapses it. If there are no matches, **Clear** resets the search, menus and **Questions**. Right-click or long-press the annotation for the file menu. Select the annotation or its source line to open the book at that line. Cmd-click or Ctrl-click opens it in another tab.
+**From your highlights** can feature a note of at least five words after the first three notes when no filter is active. When more than one older note qualifies, **Another highlight** changes the featured note. **No highlight notes yet** means the page found no annotations in the selected books. Each year initially shows up to 20 notes. Filtered results form one list with up to 100 visible. **See all 𝑛** expands the group and **Show less** collapses it. If there are no matches, **Clear** resets the search, menus and **Questions**. Right-click or long-press the annotation for the file menu. Select the annotation or its source line to open the book at that line. Cmd-click or Ctrl-click opens it in another tab.
 
 ## Make a note
 

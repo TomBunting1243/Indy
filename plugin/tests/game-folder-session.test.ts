@@ -15,7 +15,9 @@ import {captureGameCreationScope, LEGACY_MEDIA_FOLDERS, type MediaFolderRevision
 import {splitMediaFrontmatter} from '../src/media-frontmatter';
 import {TemplaterCompat, type MomentFactory} from '../src/templater-compat';
 import {registerLibraryMediaCommands} from '../src/library-media-commands';
+import LibraryPlugin from '../src/main';
 import {MediaCommandController} from '../src/media-commands';
+import * as runtimeProof from '../src/runtime-proof';
 import {clearRecentChanges, recentChanges, undoRecent} from '../src/undo-toast';
 import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 
@@ -178,9 +180,12 @@ function fixture() {
         const failed = vi.fn();
         registerLibraryMediaCommands(host as unknown as obsidian.Plugin, () => controller, () => true, forbidden, failed);
         const registered = commands.get('add-game')!.checkCallback!;
+        const run = vi.spyOn(controller, 'run');
         expect(registered(true)).toBe(true);
         expect(registered(false)).toBe(true);
-        await vi.waitFor(() => expect(controller.canRun('add-game')).toBe(true), {timeout: 4000});
+        expect(run).toHaveBeenCalledExactlyOnceWith('add-game');
+        await run.mock.results[0].value;
+        expect(controller.canRun('add-game')).toBe(true);
         expect(failed).not.toHaveBeenCalled();
         const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.jp-sheet button')]
             .find(el => !el.closest('[hidden]') && el.textContent === name)!.click();
@@ -369,9 +374,8 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         expect(recentChanges()).toEqual([]);
     });
 
-    async function sessionHost() {
-        const {default: LibraryPlugin} = await import('../src/main');
-        vi.spyOn(await import('../src/runtime-proof'), 'verifyRuntime').mockResolvedValue(true);
+    function sessionHost() {
+        vi.spyOn(runtimeProof, 'verifyRuntime').mockResolvedValue(true);
         vi.useFakeTimers({toFake: ['Date'], now: new Date(today + 'T12:00:00')});
         cleanups.push(() => vi.useRealTimers());
         async function activate(bytes: string) {
@@ -400,7 +404,9 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
             };
             const choose = async () => {
                 command('log-anything');
+                await vi.dynamicImportSettled();
                 await vi.waitFor(() => expect(document.querySelector('.library-search input')).toBeTruthy());
+                expect(document.querySelectorAll('.library-search')).toHaveLength(1);
                 const dialog = document.querySelector<HTMLElement>('.library-search')!;
                 expect(dialog.hasAttribute('aria-label')).toBe(false);
                 expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Log a title');
@@ -420,7 +426,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
     }
 
     it('uses registered Log and Undo, then reloads the finished bytes in a fresh Library index', async () => {
-        const activate = await sessionHost();
+        const activate = sessionHost();
         const before = sessionBytes(), first = await activate(before);
         const finish = async () => {
             await first.choose();
@@ -452,7 +458,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         ['a note heading', '0.25', '### Boss fight', 'Boss fight', 1.25, '0.25'],
         ['a half hundredth', '0.005', 'Another try', 'Another try', 1.01, '0.01'],
     ] as const)('retains earlier play after %s through registered Log, reload, Finish and exact Undo', async (_case, hours, notes, thought, total, caption) => {
-        const activate = await sessionHost();
+        const activate = sessionHost();
         const first = await activate(startedBytes());
         const write = async (value: string, note: string, count: number) => {
             await first.choose();
@@ -472,6 +478,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         const next = await activate(before);
         const history = async () => {
             next.command('view-title-history');
+            await vi.dynamicImportSettled();
             await vi.waitFor(() => expect(document.querySelector('.library-history-picker input')).toBeTruthy());
             type('.library-history-picker input', 'Signal');
             document.querySelector<HTMLButtonElement>('.library-history-picker .suggestion-item')!.click();

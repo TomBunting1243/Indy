@@ -1,3 +1,5 @@
+import {button} from './kit/button';
+import {segmented} from './kit/segmented';
 import {offerPlaylist, snapshotRows} from './search-playlist-entry';
 import {guardDraft, type DraftGuard} from './draft-guard';
 import {copySource} from './copy-list';
@@ -198,6 +200,8 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         private closing = false;
         private writing = false;
         private draft?: DraftGuard;
+        private playlistReview?: AbortController;
+        private readonly controls = new AbortController();
         private finish(): void {
             this.closing = true;
             this.draft?.dispose();
@@ -206,49 +210,71 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         close(): void {
             if (retired) return this.finish();
             if (this.closing || this.writing) return;
+            this.playlistReview?.abort();
             if (this.draft) this.draft.dismiss(() => this.finish());
             else this.finish();
         }
         onOpen(): void {
-            this.modalEl.addClass('library-finish-modal', 'library-lens-builder-modal', 'library-ui');
+            this.modalEl.addClass('library-finish-modal', 'library-lens-builder-modal', 'library-ui', 'library-kit');
             this.setTitle('Save or export search');
             const state = {name: '', layout: 'posters', limit: 12};
-            const nameGroup = new SettingGroup(this.contentEl.createDiv({cls: 'library-finish-group'}));
+            const {signal} = this.controls;
+            const body = this.contentEl.createDiv('library-lens-destination');
+            const destination = segmented<'search' | 'playlist' | 'note'>(body, {
+                name: 'Destination', identity: 'lens-destination', fill: true, signal, value: 'search',
+                options: [
+                    {value: 'search', label: 'Search'},
+                    ...(deps.read ? [{value: 'playlist' as const, label: 'Playlist'}] : []),
+                    {value: 'note', label: 'In a note'},
+                ],
+                onChange: () => { this.playlistReview?.abort(); render(); },
+            });
+            const count = body.createDiv({cls: 'library-modal-context', attr: {role: 'status'}});
+            const nameGroup = new SettingGroup(body.createDiv({cls: 'library-finish-group'}));
             let nameInput: HTMLInputElement | null = null;
             nameGroup.addSetting(setting => { setting.setName('Name').addText(t => {
                 nameInput = t.inputEl;
                 nameInput?.setAttribute('aria-label', 'Name');
-                t.onChange(v => { state.name = v; });
+                t.onChange(v => { this.playlistReview?.abort(); state.name = v; });
             }); });
-            const saveRow = this.contentEl.createDiv({cls: 'library-lens-save'});
-            saveRow.createSpan({text: 'Saves your search terms and filters. Sort and grouping stay in this view.'});
-            const save = saveRow.createEl('button', {cls: 'mod-cta', text: 'Save search', attr: {type: 'button'}});
-            const playlist = deps.read && this.contentEl.createDiv('library-lens-save').createEl('button', {text: 'Create playlist…', attr: {type: 'button'}});
-            this.contentEl.createEl('h3', {text: 'Use in a note'});
-            const group = new SettingGroup(this.contentEl.createDiv({cls: 'library-finish-group library-lens-format'}));
+            const consequence = body.createDiv('library-lens-consequence');
+            const note = body.createDiv('library-lens-note');
+            const group = new SettingGroup(note.createDiv({cls: 'library-finish-group library-lens-format'}));
             group.addSetting(setting => { setting.setName('Show as').addDropdown(d => {
                 d.selectEl?.setAttribute('aria-label', 'Show as');
                 for (const [key, label] of [['posters', 'Library · Posters'], ['list', 'Library · List'], ['cards', 'Base · Cards'], ['table', 'Base · Table']]) d.addOption(key, label);
                 d.setValue(state.layout).onChange(v => { state.layout = v; render(); });
             }); });
-            group.addSetting(setting => { setting.setName('Show').addDropdown(d => {
+            group.addSetting(setting => { setting.setName('Show up to').addDropdown(d => {
                 d.selectEl?.setAttribute('aria-label', 'Show up to');
                 for (const n of [12, 24, 48]) d.addOption(String(n), String(n));
                 d.setValue(String(state.limit)).onChange(v => { state.limit = Number(v); render(); });
             }); });
-            const count = this.contentEl.createDiv({cls: 'library-modal-context', attr: {role: 'status'}});
-            const warning = this.contentEl.createDiv({cls: 'library-lens-builder-warning', attr: {role: 'status'}});
-            const details = this.contentEl.createDiv({cls: 'library-lens-details', attr: {role: 'status'}});
-            const mechanics = this.contentEl.createEl('details', {cls: 'library-lens-mechanics'});
+            const caveat = note.createDiv('library-lens-caveat');
+            const warning = note.createDiv({cls: 'library-lens-builder-warning', attr: {role: 'status'}});
+            const details = note.createDiv({cls: 'library-lens-details', attr: {role: 'status'}});
+            const mechanics = note.createEl('details', {cls: 'library-lens-mechanics'});
             // Base is the name of the Obsidian view.
             const matchHeading = 'How this Base matches';
             mechanics.createEl('summary', {text: matchHeading});
             const explanation = mechanics.createDiv();
-            const confirmation = this.contentEl.createEl('label', {cls: 'library-lens-confirm'});
+            const confirmation = note.createEl('label', {cls: 'library-lens-confirm'});
             const confirm = confirmation.createEl('input', {attr: {type: 'checkbox'}});
             confirmation.createSpan({text: 'Export without the listed filters'});
             const actions = this.contentEl.createDiv({cls: 'modal-button-container library-finish-actions'});
-            const copy = actions.createEl('button', {text: 'Copy Markdown', attr: {type: 'button'}});
+            const labels = {search: 'Save search', playlist: 'Create playlist…', note: 'Copy Markdown'};
+            const submit = button(actions, {
+                label: labels.search, kind: 'primary', identity: 'lens-submit', signal,
+                onClick: () => {
+                    if (submit.disabled || !currentScope()) return;
+                    switch (destination.value()) {
+                        case 'search': return saveSearch();
+                        case 'playlist': return reviewPlaylist();
+                        case 'note': return copyMarkdown();
+                    }
+                },
+            });
+            submit.addClass('mod-cta');
             const ownsBuilder = () => !retired && builder === this && !this.closing && deps.active?.() !== false;
             let folder = deps.folder?.(), revision = deps.folderRevision?.();
             let copiedName = '';
@@ -256,18 +282,29 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
             const output = () => builderOutput(def, picker.lens, schema, state, canonical, folder);
             const isBase = () => state.layout === 'cards' || state.layout === 'table';
             const updateActions = () => {
-                save.disabled = this.writing;
-                if (playlist) playlist.disabled = this.writing;
+                destination.element.inert = this.writing;
                 if (nameInput) nameInput.disabled = this.writing;
-                copy.disabled = this.writing || (isBase() && folder === null) || (!confirmation.hidden && !confirm.checked);
+                submit.disabled = this.writing || (destination.value() === 'note' &&
+                    ((isBase() && folder === null) || (!confirmation.hidden && !confirm.checked)));
             };
-            confirm.addEventListener('change', updateActions);
+            confirm.addEventListener('change', updateActions, {signal});
             function render() {
-                const out = output(), n = picker.items.length;
+                const target = destination.value(), n = picker.items.length;
                 if (nameInput) nameInput.placeholder = suggestLensName(def, picker.lens, schema);
                 const status = progress(n);
-                const found = status && n && folder !== null ? `Search found ${status}. Indexing continues.` : status || `Search found ${n.toLocaleString()} ${n === 1 ? def.noun[0] : def.noun[1]}.`;
-                count.setText(isBase() && folder !== null ? `${found} This Base shows up to ${state.limit}. Matches may differ.` : found);
+                const found = `${n.toLocaleString()} ${def.noun[n === 1 ? 0 : 1]}`;
+                count.setText(status && n && folder !== null ? `Search found ${found} so far. Indexing continues.` : status || `Search found ${found}.`);
+                submit.querySelector<HTMLElement>('.fd-btn__label')?.setText(labels[target]);
+                consequence.hidden = target === 'note';
+                consequence.setText(target === 'search' ? 'Saves the query and filters. Sorting and grouping stay in this view.'
+                    : 'Review the current matches and their order before creating a playlist.');
+                note.hidden = note.inert = target !== 'note';
+                // Consent belongs to this exact export, never another format, scope or visit.
+                confirm.checked = false;
+                if (note.hidden) return updateActions();
+                const out = output();
+                caveat.hidden = !isBase() || folder === null;
+                caveat.setText(caveat.hidden ? '' : `This Base shows up to ${state.limit}. Matches may differ.`);
                 const omitted = picker.lens.tokens.filter(token => out.unsupported.includes(`${token.negate ? '-' : ''}${token.key}`))
                     .map(token => describeToken(token, schema));
                 warning.hidden = !omitted.length;
@@ -277,7 +314,6 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                 mechanics.hidden = !out.baseDetails;
                 explanation.setText(out.baseDetails ?? '');
                 confirmation.hidden = !omitted.length || folder === null;
-                confirm.checked = false;
                 updateActions();
             }
             this.refreshView = () => {
@@ -292,20 +328,22 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                 new Notice('The media folder changed. Review the search and try again.');
                 return false;
             };
-            playlist?.addEventListener('click', () => {
-                if (!currentScope() || !deps.read) return;
+            const reviewPlaylist = () => {
+                this.playlistReview?.abort();
+                if (!deps.read) return;
                 if (folder === null) return void new Notice('Choose a media folder in settings first.');
                 const lens = picker.lens, query = JSON.stringify(lens), chosen = folder, version = revision;
-                offerPlaylist({app, medium: def.key, read: deps.read, active: () => deps.active?.() !== false,
+                this.playlistReview = new AbortController();
+                const {signal: reviewSignal} = this.playlistReview;
+                offerPlaylist({app, signal: reviewSignal, medium: def.key, read: deps.read, active: () => deps.active?.() !== false,
                     rows: picker.items, name: state.name.trim() || suggestLensName(def, lens, schema),
                     pending: created => deps.pending?.(created) === true, unchanged: deps.unchanged,
-                    current: () => ownsBuilder() && !this.writing && chosen === deps.folder?.()
+                    current: () => !reviewSignal.aborted && ownsBuilder() && !this.writing && destination.value() === 'playlist' && chosen === deps.folder?.()
                         && version === deps.folderRevision?.() && query === JSON.stringify(picker.lens),
                     results: baseline => run(snapshotRows(deps.rows(), baseline), lens, schema).groups.flatMap(([, group]) => group),
                     close: file => {this.finish(); deps.opened?.(file);}});
-            });
-            save.addEventListener('click', () => {
-                if (!currentScope() || save.disabled) return;
+            };
+            const saveSearch = () => {
                 const name = state.name.trim() || suggestLensName(def, picker.lens, schema);
                 if (deps.saved.list().some(entry => entry.name === name)) {
                     new Notice('A saved search already has this name. Choose another name.');
@@ -321,17 +359,18 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                     this.writing = false; updateActions();
                     new Notice('Couldn’t save the search');
                 });
-            });
-            copy.addEventListener('click', () => {
-                if (!currentScope() || copy.disabled) return;
+            };
+            const copyMarkdown = () => {
                 const out = output();
                 const name = state.name.trim();
                 void navigator.clipboard.writeText(`### ${out.name}\n${out.block}\n`).then(() => { copiedName = name; new Notice('Markdown copied'); }, () => { new Notice('Couldn’t copy Markdown'); });
-            });
+            };
             render();
         }
         refresh(): void { this.refreshView?.(); }
         onClose(): void {
+            this.playlistReview?.abort();
+            this.controls.abort();
             this.draft?.dispose();
             this.refreshView = null; this.contentEl.empty();
             if (builder === this) builder = null;

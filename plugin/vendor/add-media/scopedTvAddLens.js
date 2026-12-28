@@ -397,6 +397,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
             const detail = (row.genre_ids || []).map((id) => genreMap[id]).filter(Boolean).slice(0, 2).join(", ");
             return { ...base, year: row.coming_date.slice(0, 4), meta: [date, detail].filter(Boolean).join(" · "), metaShort: date };
         };
+        if (options.initialRecommendation?.current?.() === false) return null;
         sheet = Picker.openSheet(app, {
             obsidian, Lens,
             id: "tv-add",
@@ -406,6 +407,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
             compact: options.compact,
             source: String(options.initialMode || "tmdb") === "local" ? "local" : "tmdb",
             initialSearch: options.initialSearch || "",
+            initialRecommendation: options.initialRecommendation,
             destinations,
             idleSummary: (current) => current.source === "coming" ? comingSummary : "",
             onSource(key, current) {

@@ -1,3 +1,4 @@
+import {button} from './kit/button';
 import {assertWishlistDestination, watchWishlist, wishlistChoices, WishlistDisabledError} from './wishlist';
 import {guardDraft, type DraftGuard} from './draft-guard';
 import {focusSheetField} from './sheet-field-focus';
@@ -83,6 +84,89 @@ class CandidatePicker extends MobileSuggestModal<CandidateChoice> {
     }
     onChooseSuggestion(item: CandidateChoice): void {if (item === noMatchChoice || !item.conflict) this.choose(item === noMatchChoice ? null : item);}
 }
+interface MatchCursor {last: number; offered: boolean}
+
+/** Navigation owns no choices. Both the count and the next stop use the live review rows. */
+export function listMatchJump(
+    list: HTMLElement, count: HTMLElement, lines: readonly ListLine[], rows: readonly HTMLButtonElement[],
+    cursor: MatchCursor, active: (generation: number) => boolean,
+) {
+    const heading = count.parentElement!, body = list.parentElement!, doc = list.ownerDocument;
+    const win = doc.defaultView!;
+    const lifetime = new AbortController();
+    let generation = -1, settled = false, summary = '';
+    let jump: HTMLButtonElement | undefined;
+    const pending = () => lines.flatMap((line, i) =>
+        (line.state === 'ambiguous' || line.state === 'conflict') && line.chooseAgain && !line.candidate &&
+        !line.library && line.candidates.length && !rows[i].disabled && list.contains(rows[i]) ? [i] : []);
+    // Some mobile layouts scroll the entire body instead of the row group.
+    const overflows = () => {
+        const viewport = win.getComputedStyle(list).overflowY === 'visible' ? body : list;
+        return viewport.clientHeight > 0 && viewport.scrollHeight > viewport.clientHeight + 1;
+    };
+    const advance = (event: MouseEvent) => {
+        if (event.currentTarget !== jump || !jump?.isConnected || !list.isConnected || !settled ||
+            !active(generation) || !overflows() || jump.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+        const next = pending();
+        const i = next.find(index => index > cursor.last) ?? next[0];
+        if (i === undefined) return;
+        const row = rows[i];
+        row.focus({preventScroll: true});
+        if (doc.activeElement !== row) return;
+        cursor.last = i;
+        row.addClass('is-match-target');
+        row.addEventListener('blur', () => row.removeClass('is-match-target'), {once: true, signal: lifetime.signal});
+        row.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    };
+    const paint = () => {
+        if (lifetime.signal.aborted) return;
+        const total = settled ? pending().length : 0;
+        if (settled && !total) cursor.offered = false;
+        const show = list.isConnected && total > 0 && (total >= 2 || cursor.offered) && overflows();
+        heading.toggleClass('has-match-jump', show);
+        if (!show) {
+            jump?.remove();
+            jump = undefined;
+            if (count.textContent !== summary) count.setText(summary);
+            return;
+        }
+        cursor.offered = true;
+        const label = `Next match · ${total}`;
+        if (!jump) {
+            jump = button(heading, {label, kind: 'quiet', identity: 'list-next-match', signal: lifetime.signal, onClick: advance});
+            jump.addClass('library-kit', 'library-list-next');
+        }
+        if (jump.textContent !== label) jump.querySelector('.fd-btn__label')?.setText(label);
+        const prefix = summary.slice(0, summary.lastIndexOf(' · '));
+        const remaining = ` · ${total} ${total === 1 ? 'match' : 'matches'} to review`;
+        if (count.textContent !== prefix + remaining) {
+            count.setText(prefix);
+            count.createSpan({cls: 'library-visually-hidden', text: remaining});
+        }
+    };
+    count.setAttribute('role', 'status');
+    count.setAttribute('aria-atomic', 'true');
+    const observer = win.ResizeObserver && new win.ResizeObserver(paint);
+    observer?.observe(list);
+    observer?.observe(body);
+    return {
+        update(text: string, version: number, ready: boolean) {
+            if (generation !== version) {
+                jump?.remove();
+                jump = undefined;
+            }
+            summary = text;
+            generation = version;
+            settled = ready;
+            paint();
+        },
+        dispose() {
+            lifetime.abort();
+            observer?.disconnect();
+        },
+    };
+}
+
 export class ListAddSheet extends MobileModal {
     private medium: ListMedium; private text: string; private reviewText = ''; private reviewMedium?: ListMedium;
     private lines: ListLine[] = []; private later: string[] = []; private source: ListProviders;
@@ -91,6 +175,8 @@ export class ListAddSheet extends MobileModal {
     private count!: HTMLElement; private body!: HTMLElement; private errorEl!: HTMLElement; private primary!: ButtonComponent;
     private lookupBusy = false; private saving = false; private error = ''; private alive = true; private generation = 0;
     private draft?: DraftGuard;
+    private jump?: ReturnType<typeof listMatchJump>;
+    private cursor: MatchCursor = {last: -1, offered: false};
     private picker?: CandidatePicker;
     private back?: HTMLButtonElement;
     private bookReview?: BookListReview;
@@ -121,6 +207,7 @@ export class ListAddSheet extends MobileModal {
         else this.finish();
     }
     private finish(): void {
+        this.jump?.dispose();
         this.alive = false;
         this.generation++;
         this.draft?.dispose();
@@ -139,6 +226,7 @@ export class ListAddSheet extends MobileModal {
         catch (error) {this.release(); this.dispose(); throw error;}
     }
     onClose(): void {
+        this.jump?.dispose();
         this.unwatch?.();
         this.release?.();
         this.release = undefined;
@@ -147,6 +235,8 @@ export class ListAddSheet extends MobileModal {
         this.contentEl.empty();
     }
     private draw(): void {
+        this.jump?.dispose();
+        this.jump = undefined;
         this.unwatch?.();
         this.contentEl.empty();
         const heading = this.contentEl.createDiv({cls: 'library-list-heading'});
@@ -239,12 +329,15 @@ export class ListAddSheet extends MobileModal {
             const wrapper = list.createDiv({cls: 'library-list-entry'});
             const row = wrapper.createEl('button', {cls: 'library-list-row', attr: {type: 'button'}});
             row.addEventListener('click', () => {
-                if (this.saving || row.disabled || this.picker) return;
+                if (this.saving || row.disabled || this.picker || !row.isConnected || this.rowElements[i] !== row) return;
                 if (line.chooseAgain && !line.candidate) this.chooseMatch(line, i);
                 else {line.ticked = !line.ticked; line.error = undefined; this.sync();}
             });
             return row;
         });
+        this.jump = listMatchJump(list, this.count, this.lines, this.rowElements, this.cursor, version =>
+            this.alive && this.step === 'review' && this.generation === version && !this.lookupBusy && !this.saving &&
+            !this.picker && !this.draft?.confirming && bookSheetVisible(this.modalEl, this.containerEl));
         this.back = new ButtonComponent(footer).setButtonText('Back').onClick(() => {
             if (this.saving || this.picker) return;
             this.generation++;
@@ -255,7 +348,9 @@ export class ListAddSheet extends MobileModal {
         group.querySelector('select')?.focus();
     }
     private chooseMatch(line: ListLine, i: number): void {
-        if (this.picker || this.saving || this.draft?.confirming || !this.alive) return;
+        if (this.picker || this.saving || this.draft?.confirming || !this.alive ||
+            this.step !== 'review' || this.lines[i] !== line) return;
+        this.cursor.last = i;
         const generation = this.generation;
         const current = () => this.alive && !this.saving && this.step === 'review' && this.generation === generation && this.lines[i] === line;
         this.picker = new CandidatePicker(this.app, line.candidates, line.entry.title || line.candidate?.title || line.entry.line, choice => {
@@ -342,7 +437,7 @@ export class ListAddSheet extends MobileModal {
             const actions = wrapper.createDiv({cls: 'library-list-alternatives'});
             const edit = actions.createEl('button', {cls: 'library-change-match', text: 'Change match…', attr: {type: 'button'}});
             edit.disabled = this.saving;
-            edit.addEventListener('click', () => this.chooseMatch(line, i));
+            edit.addEventListener('click', () => {if (edit.isConnected && this.rowElements[i] === row) this.chooseMatch(line, i);});
         }
         const cover = row.createSpan({cls: 'library-list-cover'}), src = candidate?.cover || (local ? this.deps.cover(local.file) : '');
         const fallback = () => {cover.empty(); if (line.state !== 'looking') setIcon(cover, GLYPHS[this.medium]);};
@@ -363,10 +458,12 @@ export class ListAddSheet extends MobileModal {
             this.primary.setButtonText(count > 50 ? `Find first 50 of ${count}` : `Find ${label}`).setDisabled(!count || this.lookupBusy);
         } else {
             if (this.back) this.back.disabled = this.saving;
-            this.count.setText(reviewCount(this.lines.map(line => line.state), this.lines.map(line => line.ticked), Boolean(this.tvReview || this.playlist)));
             const count = this.lines.filter(line => line.ticked).length, playlist = this.playlistLabel();
             this.primary.setButtonText(this.saving ? `Adding ${count}…` : playlist ? `Add ${count} to ${playlist}` : `Add ${count}`).setDisabled(this.saving || this.lookupBusy || !count || this.playlist === 'new' && !this.playlistName.trim());
             for (let i = 0; i < this.lines.length; i++) this.paintRow(i);
+            const states = this.lines.map(line => line.state);
+            this.jump?.update(reviewCount(states, this.lines.map(line => line.ticked), Boolean(this.tvReview || this.playlist)),
+                this.generation, !this.saving && !this.lookupBusy && !states.includes('looking'));
         }
         for (const field of Array.from(this.body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select'))) field.disabled = this.saving;
         this.errorEl.empty();
@@ -452,6 +549,7 @@ export class ListAddSheet extends MobileModal {
         if (this.text !== this.reviewText || this.medium !== this.reviewMedium || !this.lines.length) {
             const split = capEntries(parseBulkLines(this.text));
             if (!split.now.length) return;
+            this.cursor = {last: -1, offered: false};
             this.lines = listLines(split.now); this.later = split.later.map(entry => entry.line);
             this.reviewText = this.text; this.reviewMedium = this.medium; this.status = 'Index'; this.playlist = ''; this.playlistName = '';
             this.source = new ListProviders(this.deps.providers, this.medium);

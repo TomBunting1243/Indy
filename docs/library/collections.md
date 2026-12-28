@@ -2,7 +2,7 @@
 
 Open a collection from a tile on [Library home](home.md) or use its **Open** command in Obsidian’s command palette. Each index shows counts, status sections and a search panel for titles in the selected media folder.
 
-![Movies index with Add movie, New, Sync, status counts and Search movies](../images/collections-movies.png)
+![Movies index with five queued films and Little Women selected beside its details and Quick actions](../images/collections-movies.png)
 
 | Command | Index note | Default sections, in order |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ If a note uses lowercase `status`, Library updates that spelling. If both `Statu
 
 ## Read the shelves
 
-On a new index, **Watching**, **Reading** and **Playing** show only active titles. If none are active, the shelf disappears. Movies has no top shelf. Select the **Queue** count to jump to the full list in any collection.
+On a new TV, Books or Games index, **Continue** shows active titles. If none are active, the shelf disappears. Movies has no top shelf. Select the **Queue** count to jump to the full list in any collection.
 
 Older pages and saved [index templates](../customize/templates.md#index-pages) can show **Up next** in `Queue Position` order on Movies or when another collection has no active titles. The **Up next** view in Bases is independent of these page layouts.
 
@@ -98,21 +98,21 @@ Use the chevron beside **Section counts**, **Waiting on you**, a shelf or **Back
 | Collection | What differs |
 | --- | --- |
 | **Movies** | **Watched** includes `Completed` and films with watch evidence. A requeued film can appear in both Queue and Watched, so adding the status totals can count it twice. **Have you seen these?** reviews movies without a grade or watch record. |
-| **TV** | **Watching** shows active series, ordered by recent activity. The progress bar uses watched and total episode counts when available. **Finished** uses Completed. |
-| **Books** | **Reading** shows books in progress, ordered by recent activity. The progress bar compares `Current Page` with `Pages`. **Finished** uses Completed. Missing dates and grades appear in **Catch up**. |
-| **Games** | **Playing** uses `In Progress`. **Finished** uses Completed. **Played but not sorted** reviews games with hours but no recorded outcome. |
+| **TV** | **Continue** shows active series, ordered by recent activity. The progress bar uses watched and total episode counts when available. **Finished** uses Completed. |
+| **Books** | **Continue** shows books in progress, ordered by recent activity. The progress bar compares `Current Page` with `Pages`. **Finished** uses Completed. Missing dates and grades appear in **Catch up**. |
+| **Games** | **Continue** shows games with `In Progress` status. **Finished** uses Completed. **Played but not sorted** reviews games with hours but no recorded outcome. |
 
 TV and Games move inactive titles from Watching or Playing to **Waiting on you** after more than 30 days without recent activity, or when no activity date is available. These titles still count toward the collection total.
 
 ### Games · Backlog by length
 
-![Games backlog with estimated lengths and the four time filters](../images/collections-length.png)
+![Backlog by length with four estimated games and counts for each range](../images/collections-length.png)
 
 The fraction shows how many Backlog games have a positive **HLTB Main** estimate, in hours. It excludes games on Wishlist. The row appears with the first usable estimate. **Evening** includes up to 5 hours, **Weekend** up to 15, **A few weeks** up to 40 and **Long** over 40. The first three overlap. Selecting **Weekend** opens `kind:game status:Backlog length:<=15` sorted by length.
 
 ### Open or edit a title
 
-In the top strip, select a cover to open its note or middle-click for a new tab. Use **•••** or long-press for the **Quick sheet**. Its changes save as you make them. The status sections below use compact rows for one or two titles and otherwise show up to 12 posters initially. **See all …** reveals the rest and **Show less** collapses them. While indexing, **See … so far** expands the available matches. Command-click or Ctrl-click a status poster for a new tab. Right-click or long-press for its file menu.
+In the top strip, select a cover to open its note or middle-click for a new tab. Use **•••** or long-press for the **Quick sheet**. Its changes save as you make them. The status sections below use compact rows for one or two titles and otherwise show up to 12 posters initially. On a wide desktop, select a poster to inspect its details beside the shelf. Select its title or double-click the poster to open the note. On a narrow screen, select the poster to open the note or use **•••** for Quick actions. **See all …** reveals the rest and **Show less** collapses them. While indexing, **See … so far** expands the available matches. Command-click or Ctrl-click a status poster for a new tab. Right-click or long-press for its file menu.
 
 In the top strip, Command-click, Ctrl-click or Shift-click starts selection. Click again to toggle titles or Shift-click another title to extend the range. A visible Bases toolbar can also offer **Select**. The selection belongs to the tab.
 
@@ -137,8 +137,8 @@ Enter words or a [search expression](../search/syntax.md) under **Search**. The 
 | --- | --- |
 | Filter a collection or preview a match | [Collection Search](../search/search.md#collection-search) |
 | Change the result order, group titles or copy a list | [Sort, group and copy](../search/search.md#sort-group-and-copy) |
-| Keep the query and its filters | [Save or export… → Save search](../search/saved.md#saved-items) |
-| Save a list of the current matches in order | [Save or export… → Create playlist…](../search/saved.md#create-playlist) |
-| Embed the results elsewhere | [Save or export… → Use in a note](../search/saved.md#use-in-a-note) |
+| Keep the query and its filters | [Save or export… → Search → Save search](../search/saved.md#saved-items) |
+| Save a list of the current matches in order | [Save or export… → Playlist → Create playlist…](../search/saved.md#create-playlist) |
+| Embed the results elsewhere | [Save or export… → In a note](../search/saved.md#use-in-a-note) |
 
 [Catch-up answers](catch-up.md) · [Saved searches and exports](../search/saved.md) · [Playlist membership](playlists.md)

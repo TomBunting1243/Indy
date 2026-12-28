@@ -134,6 +134,13 @@ afterEach(() => {
 
 const actions = ['Mark playlist complete', 'A to Z', 'Move down', 'Remove from playlist'] as const;
 
+const cedarRow = () => document.querySelector<HTMLButtonElement>('.library-playlist-add .suggestion-item');
+async function openCedar(s: Awaited<ReturnType<typeof paint>>) {
+    s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
+    await vi.dynamicImportSettled();
+    await vi.waitFor(() => expect(cedarRow()?.textContent).toBe('Cedar'));
+}
+
 describe('Movie playlist actions through the rendered header', () => {
     it.each(['removed membership', 'foreign order', 'title notification', 'order notification', 'changed stamp',
         'remapped Item', 'peer during readback', 'unload', 'unchanged'] as const)(
@@ -171,10 +178,8 @@ describe('Movie playlist actions through the rendered header', () => {
                 }
                 return text;
             });
-            s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
-            const row = () => document.querySelector<HTMLButtonElement>('.library-playlist-add .suggestion-item');
-            await vi.waitFor(() => expect(row()?.textContent).toBe('Cedar'));
-            row()!.click();
+            await openCedar(s);
+            cedarRow()!.click();
             await vi.waitFor(() => expect(reached && (s.listeners.get('modify')?.size ?? 0) === beforeListeners).toBe(true));
             await settled();
             expect(reached).toBe(true);
@@ -258,10 +263,8 @@ describe('Movie playlist actions through the rendered header', () => {
                 return text;
             });
 
-            s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
-            const row = () => document.querySelector<HTMLButtonElement>('.library-playlist-add .suggestion-item');
-            await vi.waitFor(() => expect(row()?.textContent).toBe('Cedar'));
-            row()!.click();
+            await openCedar(s);
+            cedarRow()!.click();
             if (expectConfirmation) {
                 await vi.waitFor(() => expect(undoToast).toHaveBeenCalledExactlyOnceWith('Cedar → Archive', expect.any(Function)));
             } else {
@@ -467,10 +470,8 @@ describe('Movie playlist actions through the rendered header', () => {
         expect(s.follow).toHaveBeenCalledWith(s.list.path, 'following', true);
         const added = s.add(other + '/Cedar.md', '---\nType: Movie\nTitle: Cedar\n---\n');
         s.initial.set(added.path, s.texts.get(added.path)!);
-        s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
-        const row = () => document.querySelector<HTMLButtonElement>('.library-playlist-add .suggestion-item');
-        await vi.waitFor(() => expect(row()?.textContent).toBe('Cedar'));
-        row()!.click();
+        await openCedar(s);
+        cedarRow()!.click();
         await vi.waitFor(() => expect(s.writes.map(w => w.path)).toEqual([added.path, s.list.path]));
         s.selection.value = current(root, 2);
         expect(eligible()).toBe(false);
@@ -482,14 +483,12 @@ describe('Movie playlist actions through the rendered header', () => {
         const added = s.add(root + '/Cedar.md', original);
         s.initial.set(added.path, original);
         const process = vi.spyOn(s.app.vault, 'process');
-        s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
-        const row = () => document.querySelector<HTMLButtonElement>('.library-playlist-add .suggestion-item');
-        await vi.waitFor(() => expect(row()?.textContent).toBe('Cedar'));
+        await openCedar(s);
 
         const cache = s.app.metadataCache.getFileCache.bind(s.app.metadataCache);
         const missingCache = vi.spyOn(s.app.metadataCache, 'getFileCache').mockImplementation(file =>
             file === s.list ? null : cache(file));
-        row()!.click();
+        cedarRow()!.click();
         await vi.waitFor(() => expect(Notice.shown.at(-1)?.message).toBe('The collection changed. Reopen the playlist and try again.'));
         expect(missingCache).toHaveBeenCalledWith(s.list);
         expect(process).not.toHaveBeenCalled();
@@ -499,9 +498,8 @@ describe('Movie playlist actions through the rendered header', () => {
         missingCache.mockRestore();
         s.emit('changed', s.list);
         await vi.waitFor(() => expect(s.host.querySelector('.is-add-titles')).toBeTruthy());
-        s.host.querySelector<HTMLButtonElement>('.is-add-titles')!.click();
-        await vi.waitFor(() => expect(row()?.textContent).toBe('Cedar'));
-        row()!.click();
+        await openCedar(s);
+        cedarRow()!.click();
         await vi.waitFor(() => expect(s.writes.map(write => write.path)).toEqual([added.path, s.list.path]));
     });
 

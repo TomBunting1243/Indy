@@ -1,5 +1,7 @@
 import {bindPlaylistHeader,unchangedPlaylistHeader} from './playlist-header-lifetime';
 import {gradeSnapshot, titleGrade, type GradeSnapshot} from './title-grade';
+import {button as kitButton} from './kit/button';
+import type {Medium} from './media-lens-schemas';
 import {bookPagePercent} from './book-progress-model';
 import {scrollLibraryElement} from './motion-runtime';
 import {showFailure} from './failure-notice';
@@ -119,7 +121,12 @@ export interface HeaderActions {
 }
 /** The native mode toggle already owns book-open and pencil. */
 export function viewHeaderIcon(primary:{icon:string;text:string}):string{return primary.text==='Open in Reader'?'external-link':primary.icon==='book-open'?'book-marked':primary.icon;}
+export interface HeaderHistory {
+ medium:Medium;file:TFile;path:string;
+ current:()=>boolean;
+}
 export interface HeaderDeps {
+ bindHistory?(target:HeaderHistory):((invoker:HTMLButtonElement)=>void)|undefined;
  openLens?:(query:string,from:TFile)=>void;
  /** External selected Movie/Game display. No editor or legacy actions. */
  displayCurrent?:()=>boolean;
@@ -343,6 +350,9 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  const readStatus=(fields:FM)=>stringValue(fields.Status??'').replace(/[*"]/gu,'').split('·')[0].trim();
  const status=readStatus(fm),grade=titleGrade(fm),gradeFields=gradeSnapshot(app,file,kind); // legacy notes carry Rating: 0 or a number; only a letter grade shows
  const medium=MEDIUM[kind];
+ const history=medium&&!fm.jack_preview_of&&!M.isPreview?.(file)?deps.bindHistory?.({
+  medium,file,path:file.path,current:()=>current()&&root.isConnected&&!!owningView()&&M.kindOf(file)===kind
+ }):undefined;
  const searchable=(key:SearchField,text:string,value:unknown=text):Linked=>{
   const item:Linked={text};
   const search=medium&&deps.openLens&&text&&headerSearch(medium,key,value);
@@ -849,9 +859,9 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    if(!jump('Calendar',calendar)&&kind!=='tv-episode'&&actions.supports?.('tv:dates',kind))
     tools.push({label:'Dates…',icon:calendar,go:()=>void run(()=>actions.tv('dates',file))});
   }else if(kind==='book'){
-   jump('Reading log','history');jump('Highlights','bookmark');jump('Notes',pen);
+   jump('Reading log','list');jump('Highlights','bookmark');jump('Notes',pen);
   }else if(kind==='game'){
-   jump('Playthroughs','history');jump('Journal',pen);jump('Screenshots','images');
+   jump('Playthroughs','list');jump('Journal',pen);jump('Screenshots','images');
   }
  }
  if(!MARKS_ONLY.has(kind)&&can('note:note'))tools.push({label:'Note',icon:'sticky-note',go:anchor=>void run(()=>actions.noteControls(file,'note',anchor)),on:hasQuickNote(cache?.headings??[],cache?.sections??[],movieText??await app.vault.cachedRead(file).catch(()=>''),fm['Quick Note'])});
@@ -909,6 +919,60 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   // the tools and primary share the next row, never their focus order.
   controls.append(bar,act);
   if(marks){
+   if(history){
+    const lifetime=new AbortController();
+    scope.register(()=>lifetime.abort());
+    const link=kitButton(marks,{kind:'link',icon:'history',label:'History',signal:lifetime.signal,
+     onClick:()=>history(link)});
+    link.addClass('library-kit','lh-title-history');
+    link.setAttribute('aria-haspopup','dialog');
+    nameHeaderAction(link,'History for '+title);
+    const label=text.querySelector<HTMLElement>('.library-header-progress > .lh-progress-label');
+    if((kind==='book'||kind==='game')&&label){
+     const line=label.parentElement!;
+     const pair=kind==='game'?line.createDiv({cls:'lh-game-history'}):null;
+     const platform=marks.querySelector<HTMLElement>('.is-platform');
+     if(pair)pair.append(label,link);else label.after(link);
+     // Reuse the same controls in reading and keyboard order on either side of the breakpoint.
+     if(typeof ResizeObserver!=='undefined'){
+      const observer=new ResizeObserver(([entry])=>{
+       if(!current()||!entry.contentRect.width)return;
+       const compact=entry.contentRect.width<480;
+       if(compact===line.hasClass('lh-compact-activity'))return;
+       const focused=root.ownerDocument.activeElement;
+       line.toggleClass('lh-compact-activity',compact);
+       if(compact){
+        marks.append(link);
+        if(pair&&platform)pair.prepend(platform);
+       }else{
+        if(pair&&platform)marks.append(platform);
+        label.after(link);
+       }
+       if(focused===link)link.focus({preventScroll:true});
+       else if(focused===platform)platform?.focus({preventScroll:true});
+      });
+      observer.observe(line);
+      scope.register(()=>observer.disconnect());
+     }
+    }else{
+     const status=marks.querySelector('.is-status');
+     status?.after(link);
+     const movieFacts=text.querySelector<HTMLElement>('.lh-record-scores')??factEl;
+     if(kind==='movie'&&status&&movieFacts.childElementCount&&typeof ResizeObserver!=='undefined'){
+      // Keep one keyboard destination. Move it only across the compact breakpoint.
+      const observer=new ResizeObserver(([entry])=>{
+       if(!current()||!entry.contentRect.width)return;
+       const compact=entry.contentRect.width<352;
+       if(compact===(link.parentElement===movieFacts))return;
+       const focused=root.ownerDocument.activeElement===link;
+       if(compact)movieFacts.append(link);else status.after(link);
+       if(focused)link.focus({preventScroll:true});
+      });
+      observer.observe(root);
+      scope.register(()=>observer.disconnect());
+     }
+    }
+   }
    if(kind==='movie')controls.prepend(marks);
    else {
     const progress=text.querySelector('.library-header-progress');

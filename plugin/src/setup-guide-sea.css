@@ -1,0 +1,50 @@
+@media (prefers-reduced-motion: no-preference) {
+    .ls-guide__banner > .ls-guide__art .ls-sea-ferry {
+        animation: ls-sea-cross 3.8s cubic-bezier(.18, .48, .45, 1) both;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-fog {
+        animation: ls-sea-drift 3.8s cubic-bezier(.18, .48, .45, 1) both;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-reflection {
+        animation: ls-sea-shimmer 3.8s ease-in-out both;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-beacon {
+        transform-origin: 480px 105px;
+        animation: ls-sea-sweep 3.4s steps(40) both;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-spark {
+        animation: ls-sea-glint 2.9s steps(6) both;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-spark + .ls-sea-spark {
+        animation-delay: .4s;
+    }
+    .ls-guide__banner > .ls-guide__art .ls-sea-spark + .ls-sea-spark + .ls-sea-spark {
+        animation-delay: .8s;
+    }
+
+    @keyframes ls-sea-cross {
+        from { transform: translateX(-50px); }
+        to { transform: translateX(0); }
+    }
+    @keyframes ls-sea-drift {
+        from { transform: translateX(25px); }
+        to { transform: translateX(0); }
+    }
+    @keyframes ls-sea-shimmer {
+        0% { opacity: .4; transform: translateX(-12px); }
+        30% { opacity: 1; }
+        65% { opacity: .45; transform: translateX(6px); }
+        100% { opacity: 1; transform: translateX(0); }
+    }
+    /* Sweep across the lamp in 15-unit steps, always anchored at the lens. */
+    @keyframes ls-sea-sweep {
+        from { transform: scaleX(-1); }
+        to { transform: scaleX(1); }
+    }
+    @keyframes ls-sea-glint {
+        0% { opacity: 0; transform: translateX(-30px); }
+        35% { opacity: 1; transform: translateX(0); }
+        70% { opacity: .2; transform: translateX(0); }
+        100% { opacity: 1; transform: translateX(0); }
+    }
+}

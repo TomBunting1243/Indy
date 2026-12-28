@@ -33,9 +33,13 @@ BRAT lists the repository under **Beta plugin list**. **Tracked version: latest*
 ```
 
 5. Restart Obsidian. Open **Settings → Community plugins** and switch on **Library** under installed plugins.
-6. **Set up your library** opens when you enable Library for the first time in a vault with no prior installation or saved Library settings. Restarts and upgrades skip setup. To return, run **Library: Set up collections** from the command palette.
+6. On first enable in a fresh vault, Public Beta 1 opens **Set up your library**. Restarts and upgrades skip setup. To return, run **Library: Set up collections** from the command palette.
 
-When Library can create all four standard folders, all four collections start checked. Clear any you want to skip or choose **Use existing or custom folders…**. If setup offers **Start a library** and **Use existing notes**, choose the path that fits your vault. Choose **Not now** or press Escape on the first screen to leave collections unassigned.
+The **unreleased source build** opens [**Add movie** for offline practice](folders.md#how-library-works) first. Choose **Skip to setup** to go straight to folders, or **Set up collections** after saving a sample. On a phone, tap **Set up**. Close practice with **×** to leave without setting up folders.
+
+To practice again in the source build, run **Library: Open handbook** and choose **Try adding Vertigo**.
+
+When Library can create all four standard folders, all four collections start checked. Clear any you want to skip or choose **Use existing or custom folders…**. If setup offers **Start a library** and **Use existing notes**, choose the path that fits your vault. Choose **Not now** or press Escape before saving folder choices to leave collections unassigned.
 
 Continue with [folder selection and the first catalog search](../README.md#2-choose-a-media-folder).
 
@@ -51,7 +55,7 @@ Check **Settings → Community plugins → Library** on each device. In **Settin
 
 ## Reinstall Public Beta 1
 
-Open **Settings → Library → About → Version**. The current Public Beta 1 reads `1.0.0 · build 78ceb678`. If you see that build, you’re up to date. An earlier download also reported 1.0.0, so a version check alone may miss the replacement.
+Open **Settings → Library → About → Version**. The current Public Beta 1 reads `1.0.0 · build 78ceb678`. If you see that build, you already have Public Beta 1. An earlier download and some source builds also report 1.0.0. Follow these steps only if you want Public Beta 1 and see a different build.
 
 Finish your edits, let sync complete and back up the vault, including its configuration folder. Keep `data.json` and your hotkeys in place.
 
@@ -79,7 +83,7 @@ Installing an update leaves existing notes in place. Older book notes keep their
 | --- | --- |
 | No Library entry | Check the active vault and the folder tree above. Look for a nested `jack-library/jack-library` folder or filenames such as `main.js.txt`. Restart Obsidian after correcting them. |
 | **Failed to load plugin** | Check the minimum app version. Replace all three files together from one release and restart. |
-| An older version still appears | Open **Settings → Library → About → Version** and compare the running build with the [current Public Beta 1 build](#reinstall-public-beta-1). If it differs, reinstall all three release files and restart Obsidian. |
+| An older version still appears | If you want Public Beta 1, open **Settings → Library → About → Version** and compare the running build with the [current Public Beta 1 build](#reinstall-public-beta-1). If it differs, reinstall all three release files and restart Obsidian. |
 | No media commands | Enable Library and the **Command palette** core plugin. Search for `Library:`. Title actions require a recognized title in a selected folder. |
 
 ### Restore a previous build

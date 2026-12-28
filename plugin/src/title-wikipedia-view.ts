@@ -225,10 +225,37 @@ class TitleArticlePicker extends ArticlePicker {
 interface SectionDraft {key: string; value: WikiArticle; checked: boolean[]; pane: Node;}
 const drafts = new WeakMap<TitleWikipediaTarget, SectionDraft>();
 
+// A long collapse can reveal Obsidian’s floating navigation where Cancel used
+// to be. Repair the Reading pane once, leaving a reachable button in place.
+function revealFloatingReturn(scroller: HTMLElement, trigger: HTMLElement, win: Window): void {
+    const doc = trigger.ownerDocument, viewport = win.visualViewport;
+    const pane = scroller.getBoundingClientRect(), rect = trigger.getBoundingClientRect();
+    const x = (rect.left + rect.right) / 2, center = (rect.top + rect.bottom) / 2;
+    let top = Math.max(pane.top, viewport?.offsetTop ?? 0);
+    let bottom = Math.min(pane.bottom, viewport ? viewport.offsetTop + viewport.height : win.innerHeight);
+    const bars = '.mobile-navbar, .view-actions.mod-raised, .view-header-nav-buttons';
+    if (center >= top && center < bottom) {
+        const hit = doc.elementFromPoint(x, center);
+        if (!trigger.contains(hit) && !hit?.closest(bars)) return;
+    }
+    for (const bar of doc.querySelectorAll<HTMLElement>(bars)) {
+        const box = bar.getBoundingClientRect();
+        if (box.right <= rect.left || box.left >= rect.right || box.bottom <= top || box.top >= bottom) continue;
+        const hit = doc.elementFromPoint((Math.max(box.left, rect.left) + Math.min(box.right, rect.right)) / 2,
+            (Math.max(top, box.top) + Math.min(bottom, box.bottom)) / 2);
+        if (!bar.contains(hit)) continue;
+        if (bar.matches('.mobile-navbar')) bottom = box.top;
+        else top = box.bottom;
+    }
+    if (rect.height <= 0 || bottom - top < rect.height + 8 || (rect.top >= top + 4 && rect.bottom <= bottom - 4)) return;
+    const middle = (top + bottom) / 2;
+    if (scroller.contains(doc.elementFromPoint(x, middle))) scroller.scrollTop += center - middle;
+}
+
 export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string,
     target: TitleWikipediaTarget = captureTitleWikipediaTarget(file, deps), resume?: TitleWikipediaTarget): void {
     const request = deps.request ?? wikipediaRequest;
-    const summary = root.querySelector('summary')!, body = root.createDiv({cls: 'library-title-wiki-body'});
+    const summary = root.querySelector('summary')!, body = root.createDiv({cls: 'library-title-wiki-body library-kit'});
     const options = summary.createEl('button', {cls: 'clickable-icon library-title-wiki-options', attr: {type: 'button'}});
     setIcon(options, 'more-horizontal'); options.createSpan({cls: 'library-visually-hidden', text: 'Wikipedia options'});
     let alive = true, generation = 0, article: WikiArticle | null = null, title = '', choices: WikiChoice[] = [], fade = !rendered.has(file.path), choosing = false;
@@ -250,11 +277,11 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
         }
         draft = undefined;
     });
-    const button = (label: string, run: () => Promise<void> | void, host: HTMLElement = body, kind: ButtonKind = 'secondary') => {
+    const button = (label: string, run: (event: MouseEvent) => Promise<void> | void, host: HTMLElement = body, kind: ButtonKind = 'secondary') => {
         const el = kitButton(host, {label, kind, signal: controls.signal, onClick: event => {
             event.stopPropagation();
             if (!body.contains(el)) return;
-            const work = run();
+            const work = run(event);
             if (!work) return;
             el.disabled = true;
             void work.catch((error: unknown) => {
@@ -311,9 +338,49 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
         const current = () => present() && run === generation && !root.hidden && root.isConnected && key === fingerprint();
         if (!current()) throw new Error('That note has changed');
         loading();
-        const cancel = () => {
-            if (current()) render(summary);
-            else if (present()) {title = ''; void load(false);}
+        const chooserPane = pane(), doc = root.ownerDocument, initialFocus = doc.activeElement;
+        // The invoking button has been removed. A newer owner may also
+        // disappear before the request settles, leaving focus on body again.
+        let focusPending = !prior;
+        const relinquish = () => {focusPending = false;};
+        if (focusPending) {
+            const watch = {capture: true, once: true, signal: controls.signal};
+            doc.addEventListener('focusin', relinquish, watch);
+            doc.addEventListener('pointerdown', relinquish, watch);
+            doc.addEventListener('keydown', relinquish, watch);
+            doc.defaultView?.addEventListener('blur', relinquish, {once: true, signal: controls.signal});
+        }
+        const cancel = (event?: MouseEvent) => {
+            const keyboard = event?.detail === 0 && doc.activeElement === event.currentTarget;
+            if (!current()) {
+                if (present()) {title = ''; void load(false);}
+                return;
+            }
+            const activated = event?.currentTarget as HTMLButtonElement | undefined;
+            const scroller = activated?.closest<HTMLElement>('.markdown-preview-view, .cm-scroller');
+            const origin = scroller?.matches('.markdown-preview-view') ? activated?.getBoundingClientRect() : undefined;
+            render(summary);
+            if (!event || (!keyboard && event.detail === 0)) return;
+            const trigger = body.querySelector<HTMLButtonElement>('.library-title-wiki-choose');
+            const ownsReturn = () => current() && root.open && root.contains(body) && body.contains(trigger) &&
+                article === summary && pane() === chooserPane && target.current();
+            if (!trigger || !ownsReturn() || doc.activeElement !== doc.body) return;
+            if (keyboard) trigger.focus({preventScroll: true});
+            // Reading can retain the old scroll offset after replacing a long
+            // chooser. Only move its own pane if the returned control is clipped.
+            const win = doc.defaultView;
+            if (!win || !origin || origin.height <= 0 || !scroller?.isConnected || !ownsReturn() ||
+                doc.activeElement !== (keyboard ? trigger : doc.body) ||
+                trigger.closest('.markdown-preview-view, .cm-scroller') !== scroller) return;
+            if (keyboard && deps.isMobile() && doc.body.classList.contains('is-floating-nav')) {
+                revealFloatingReturn(scroller, trigger, win);
+                return;
+            }
+            const box = scroller.getBoundingClientRect(), rect = trigger.getBoundingClientRect();
+            const top = Math.max(0, box.top) + 4, bottom = Math.min(win.innerHeight, box.bottom) - 4;
+            if (rect.height <= 0 || bottom - top < rect.height || (rect.top >= top && rect.bottom <= bottom)) return;
+            const y = Math.max(top, Math.min(origin.top, bottom - rect.height));
+            scroller.scrollTop += rect.top - y;
         };
         let value: WikiArticle;
         try {value = prior?.value ?? await fullArticle(summary.title, request);}
@@ -321,8 +388,9 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
             if (present() && run === generation) {
                 reset();
                 body.createEl('p', {text: 'Couldn’t load the full article'});
-                button('Try again', () => sections(summary, key));
-                button('Cancel', cancel, body, 'quiet');
+                const recovery = actions(body);
+                button('Try again', () => sections(summary, key), recovery);
+                button('Cancel', cancel, recovery, 'quiet');
             }
             return;
         }
@@ -383,7 +451,10 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
         list.addEventListener('change', () => update(), {signal: controls.signal});
         update();
         source(value);
-        if (!prior) inputs.find(input => !input.disabled)?.focus();
+        if (focusPending && doc.activeElement === initialFocus && pane() === chooserPane &&
+            root.open && root.contains(body) && article === summary && current() && target.current()) {
+            inputs.find(input => !input.disabled)?.focus();
+        }
     };
     const render = (value: WikiArticle) => {
         const key = fingerprint();
@@ -409,7 +480,7 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
                 if (!present() || run !== generation) return;
                 reset(); body.createEl('p', {cls: 'library-title-wiki-choosing', text: choices.length ? `Which article is ${name}?` : 'No article found'});
                 if (!choices.length) choices = await titleSearch(name, request);
-                if (present() && run === generation) button('Choose article…', choose);
+                if (present() && run === generation) button('Choose article…', () => choose());
                 return;
             }
             const value = await fetchArticle(title, refresh, request);

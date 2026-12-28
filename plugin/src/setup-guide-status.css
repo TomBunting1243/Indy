@@ -1,0 +1,97 @@
+/* Mounted in the setup dialog, clear of the scrollable note. */
+.ls-workflow-menu {
+    position: absolute;
+    z-index: var(--layer-menu, 100);
+    inset: var(--ls-menu-y, 0) auto auto var(--ls-menu-x, 0);
+    width: max-content;
+    min-width: min(200px, var(--ls-menu-width, 100%));
+    max-width: var(--ls-menu-width, 100%);
+    max-height: var(--ls-menu-height, 100%);
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--fd-space-1);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    box-shadow: var(--shadow-l);
+    border: var(--fd-hairline);
+    border-radius: var(--fd-radius-l);
+}
+body .ls-workflow-menu > button.fd-btn {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 44px;
+    text-align: start;
+    color: var(--fd-text);
+    font-size: var(--fd-type-14);
+    font-weight: normal;
+    gap: var(--fd-space-2);
+    padding: var(--fd-space-2) var(--fd-space-3);
+    white-space: normal;
+}
+.ls-workflow-menu > .fd-btn .fd-btn__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+body .ls-workflow-menu > button.fd-btn:is(:focus-visible,:hover):enabled {
+    background: var(--fd-fill);
+}
+.ls-workflow-menu__check {
+    display: inline-flex;
+    margin-inline-start: auto;
+    padding-inline-start: var(--fd-space-4);
+    color: var(--text-accent);
+}
+.ls-workflow-menu__check svg {
+    width: var(--fd-icon);
+    height: var(--fd-icon);
+}
+.ls-workflow-menu--move {
+    display: grid;
+    width: min(340px, var(--ls-menu-width, 100%));
+    padding: var(--fd-space-4);
+    gap: var(--fd-space-3);
+    font-size: var(--fd-type-14);
+}
+.ls-workflow-menu--move > p {
+    color: var(--fd-text-muted);
+    margin: 0;
+}
+.ls-workflow-menu--move label {
+    display: grid;
+    min-width: 0;
+    gap: var(--fd-space-1);
+}
+.ls-workflow-menu--move :is(input, textarea) {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+}
+.ls-workflow-menu--move .fd-actions { justify-content: flex-end; }
+.ls-workflow-menu--move .fd-actions button { min-height: 44px; }
+.ls-workflow-menu__separator {
+    border-top: var(--fd-hairline);
+    margin: var(--fd-space-1);
+}
+body .ls-workflow-menu--marks > button.fd-btn:disabled {
+    opacity: 1;
+    color: var(--fd-text-muted);
+}
+@media (pointer: fine) and (min-width: 700px) {
+    body:not(.is-mobile) .ls-workflow-menu--marks {
+        min-width: min(108px, var(--ls-menu-width, 100%));
+        border-radius: var(--fd-radius-m);
+    }
+    body:not(.is-mobile) .ls-workflow-menu--marks > button.fd-btn {
+        min-height: 25px;
+        padding: var(--fd-space-1) var(--fd-space-3);
+        line-height: 1.3;
+        font-size: var(--fd-type-13);
+    }
+    .ls-workflow-menu--marks .ls-workflow-menu__check {
+        color: var(--fd-text-muted);
+        padding-inline-start: 0;
+    }
+}

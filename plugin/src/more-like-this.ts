@@ -6,7 +6,7 @@ export type LikeItem = LikeSource & {key: string; medium: LikeMedium; row: Media
 const EXCLUDED = new Set(['C', 'C-', 'D+', 'D', 'D-', 'F']);
 const grade = (value: unknown): string => typeof value === 'string' ? value.trim().replace(/−/gu, '-') : '';
 export {qualifies} from './more-like-this-qualifies';
-export function mergeLikes(sources: LikeSource[], medium: LikeMedium, selfId: number, rows: readonly MediaRow[], hidden: ReadonlySet<string>): LikeItem[] {
+export function mergeLikes(sources: LikeSource[], medium: LikeMedium, selfId: number, rows: readonly MediaRow[], hidden: ReadonlySet<string>, limit = 12): LikeItem[] {
     const byId = new Map<number, MediaRow>(), excluded = new Set<number>();
     for (const row of rows) {
         const id = Number(row.frontmatter[medium === 'game' ? 'IGDB ID' : 'tmdb_id']);
@@ -18,7 +18,7 @@ export function mergeLikes(sources: LikeSource[], medium: LikeMedium, selfId: nu
         const key = `${medium === 'game' ? 'igdb' : 'tmdb'}:${source.id}`, row = byId.get(source.id) ?? null;
         if (source.id === selfId || seen.has(source.id) || hidden.has(key) || excluded.has(source.id)) continue;
         seen.add(source.id); out.push({...source, key, medium, row});
-        if (out.length === 12) break;
+        if (out.length === limit) break;
     }
     return out;
 }

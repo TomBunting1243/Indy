@@ -83,6 +83,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const {schema, app} = config;
     const doc = parent.ownerDocument;
     const win = doc.defaultView ?? window;
+    const collectionSearch = config.inline && parent.classList.contains('fp-lens-picker');
     const prefs = readPrefs(config.id);
     // View is remembered per layout: posters on the desk, a list on the phone.
     const viewPrefId = `${config.id}${config.compact ? ':compact' : ''}`;
@@ -543,7 +544,12 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         } else {
             coverEl(el, item);
             const copy = el.createDiv({cls: 'jp-copy'});
-            const name = copy.createDiv({cls: 'jp-name', text: item.title});
+            const name = copy.createDiv({cls: 'jp-name'});
+            if (collectionSearch && item.year) {
+                name.addClass('jp-dated');
+                name.createSpan({text: item.title});
+                name.appendText(' ');
+            } else name.setText(item.title);
             if (item.year) name.createEl('small', {text: item.year});
             // Phones give the title the full width: the badge leads the detail line.
             const badgeInline = Boolean(config.compact && item.badge);

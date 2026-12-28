@@ -3,6 +3,7 @@ import type {MediaRow} from './lens-index';
 import type {SnapshotSource} from './search-playlist-write';
 
 type Entry = Omit<SnapshotSource, 'files'> & {
+    signal?: AbortSignal;
     name: string;
     rows: MediaRow[];
     pending: (verifiedPlaylist?: TFile) => boolean;
@@ -46,13 +47,14 @@ export function offerPlaylist(entry: Entry) {
         } catch {return refuse('Could not verify the search.');}
     };
     void import('./search-playlist-sheet').then(({openSearchPlaylist}) => {
+        if (entry.signal?.aborted) return;
         if (!current()) return void new Notice('The results changed. Review the search and try again.');
         openSearchPlaylist({app, medium, files, read, active, current, failureReason: () => reason}, name, filter, file => {
             if (!active() || app.vault.getFileByPath(file.path) !== file) return;
             entry.close(file);
             void app.workspace.getLeaf(false).openFile(file).catch(() => {new Notice('Playlist created. Open it from your saved items.');});
         });
-    }).catch(() => {new Notice('Couldn’t load the playlist. Review the search and try again.');});
+    }).catch(() => {if (!entry.signal?.aborted) new Notice('Couldn’t load the playlist. Review the search and try again.');});
 }
 
 export function snapshotRows(rows: MediaRow[], baseline: Map<TFile, MediaRow>) {

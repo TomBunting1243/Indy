@@ -79,7 +79,6 @@ describe('native Add theater child actual control handlers with injected fixture
 });
 /** Native-control contract fixture for the existing legacy finish builder; invokes its real supplied row handlers. */
 const finish:FinishSheet={finishModal(owner,_api,spec){
- const openTheaterPicker=(app:App,factory:TheaterServiceFactory,signal?:AbortSignal)=>openPicker(app,factory,signal,undefined,()=>'Cinema/Features');
 const root=owner.contentEl,settings:Record<string,{setName(value:string):void;components:Array<{setValue(value:string):void;selectEl?:HTMLSelectElement}>;row:HTMLElement}>={};
  const rows:Array<Record<string,unknown>>=[...(spec.groups as Array<Array<Record<string,unknown>>>).flat(),...((spec.review??[]) as Array<Record<string,unknown>>).map(row=>({...row,type:'area'}))];
  for(const row of rows){const host=root.createDiv();host.hidden=Boolean(row.hidden);const key=row.key as string,type=row.type as string;let field:HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement;

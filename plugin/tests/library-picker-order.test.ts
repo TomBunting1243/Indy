@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {defineSchema} from '../src/lens';
 import {mountPicker} from '../src/library-picker';
@@ -163,4 +164,50 @@ it.each(['settle', 'pointerdown', 'touchstart', 'keydown', 'wheel', 'focus', 'de
 it.each([['https://localhost/photo.jpg', false], ['https://image.tmdb.org/t/p/w342/poster.jpg', true], ['app://local/Poster.jpg', true]] as const)('filters picker artwork %s', (src, accepted) => {
     const {results} = setup('', src);
     expect(results.querySelector('.jp-cover img')?.getAttribute('src')).toBe(accepted ? src : undefined);
+});
+
+it.each(['compact', 'desktop', 'provider', 'grid'] as const)('reserves release years only in collection Search list rows (%s)', layout => {
+    const host = document.body.createDiv({cls: layout === 'provider' ? 'provider' : 'fp-lens-picker'});
+    const style = host.createEl('style');
+    style.textContent = readFileSync('src/compat/pages.css', 'utf8').split('\n').filter(line => line.startsWith('.fp-lens-picker ')).join('\n');
+    const title = 'The Last Ferry Beyond the Northern Headlands';
+    const films = ['1987', '2018', ''].map(year => ({title, director: 'Pat Lane', year}));
+    const picked = vi.fn();
+    const picker = mountPicker(host, {app: createMockApp().app, schema: defineSchema<typeof films[number]>({text: ['title']}), id: 'dated-' + layout, title: 'Search', rows: films,
+        inline: true, compact: layout !== 'desktop', view: layout === 'grid' ? 'grid' : 'list', multi: false,
+        item: row => ({key: row.year, title: row.title, year: row.year, meta: row.director, metaShort: row.director, cover: '', icon: '', badge: '', badgeTone: ''}),
+        onPick: picked});
+    try {
+        const options = [...host.querySelectorAll<HTMLButtonElement>('[role=option]')];
+        expect(options).toHaveLength(3);
+        for (const [i, option] of options.entries()) {
+            const name = option.querySelector<HTMLElement>('.jp-name')!;
+            const {year} = films[i];
+            expect(option.querySelector('.jp-meta')?.textContent).toBe(layout === 'grid' && year ? year + ' · Pat Lane' : 'Pat Lane');
+            if (layout === 'grid' || !year) {
+                expect(name.textContent).toBe(title);
+                expect(name.children).toHaveLength(0);
+                continue;
+            }
+            const date = name.querySelector('small')!;
+            expect(date.textContent).toBe(year);
+            expect(date.closest('[aria-hidden=true],[hidden],[inert]')).toBeNull();
+            if (layout === 'provider') {
+                expect(name.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+                continue;
+            }
+            const label = name.querySelector(':scope > span');
+            expect(label?.textContent).toBe(title);
+            expect(label?.nextElementSibling).toBe(date);
+            expect(name.textContent).toBe(title + ' ' + year);
+            expect(getComputedStyle(name).display).toBe('flex');
+            expect(getComputedStyle(name).alignItems).toBe('baseline');
+            expect(getComputedStyle(label!).textOverflow).toBe('ellipsis');
+            expect(getComputedStyle(label!).minWidth).toBe('0px');
+            expect(getComputedStyle(date).flexShrink).toBe('0');
+            expect(getComputedStyle(date).whiteSpace).toBe('nowrap');
+            date.click();
+            expect(picked).toHaveBeenLastCalledWith(films[i]);
+        }
+    } finally { picker.destroy(); host.remove(); }
 });

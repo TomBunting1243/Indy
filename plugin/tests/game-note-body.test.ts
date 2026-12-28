@@ -138,7 +138,6 @@ describe('Game note supplement', () => {
         draw();
         expect(root.textContent).toContain('Playthrough 2');
         expect(root.textContent).toContain('2.75 h · 35.25 h in all');
-        expect(root.textContent).toContain('35.25 h in all');
         expect(root.textContent).toContain('40%');
         expect(root.textContent).toContain('11 Dec 2026');
         expect(root.textContent).not.toMatch(/First paragraph|second|My own writing|Session journal|Playthroughs/u);

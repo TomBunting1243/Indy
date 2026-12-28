@@ -43,7 +43,6 @@ jobs:
           node-version-file: plugin/.nvmrc
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
-      - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build

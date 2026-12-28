@@ -1,8 +1,18 @@
 import type {App, TFile} from 'obsidian';
 import {keepBom, sameNoteText} from './note-bom';
 import {checkHubEditors} from './native-hub-write';
+import {splitMediaFrontmatter} from './media-frontmatter';
+import type {ReferenceHeaderGuard} from './reference-eligibility';
 
 export interface ReferenceSnapshot {readonly path: string; text: string;}
+
+export function checkReferenceHeader(text: string, guard?: ReferenceHeaderGuard): void {
+    if (!guard) return;
+    let properties: Record<string, unknown>;
+    try {properties = splitMediaFrontmatter(text).fm;}
+    catch {throw new RefusedWrite('The page properties couldn’t be read safely.');}
+    if (!guard(properties)) throw new RefusedWrite('The page changed. Check it and try again.');
+}
 
 function verifyTarget(app: App, file: TFile, path: string, current: string): void {
     if (file.path !== path || app.vault.getFileByPath(path) !== file) throw new RefusedWrite('The page moved. Open it and try again.');
@@ -11,13 +21,14 @@ function verifyTarget(app: App, file: TFile, path: string, current: string): voi
 
 /** Only the values seen and produced under the file lock belong to this operation. */
 export async function changeReference(app: App, file: TFile, update: (text: string) => string,
-    line: string, expected?: ReferenceSnapshot): Promise<(() => Promise<void>) | null> {
+    line: string, expected?: ReferenceSnapshot, guard?: ReferenceHeaderGuard): Promise<(() => Promise<void>) | null> {
     const path = expected?.path ?? file.path;
     let before = '', after = '';
     if (file.path !== path || app.vault.getFileByPath(path) !== file) throw new RefusedWrite('The page moved. Open it and try again.');
     await refusing(() => app.vault.process(file, current => {
         verifyTarget(app, file, path, current);
         if (expected && !sameNoteText(current, expected.text)) throw new RefusedWrite('The page changed. Check it and try again.');
+        checkReferenceHeader(current, guard);
         before = current;
         after = update(current);
         return after;

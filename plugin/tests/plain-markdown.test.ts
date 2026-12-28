@@ -29,6 +29,14 @@ const label = 'Plain view for media notes';
 const outputLabel = 'Markdown only for new media notes';
 const episode = {Type: 'TV', Code: 'S01E01', Completed: false, Summary: 'Property spoiler'};
 const body = '> [!summary]\n> Callout spoiler\n\n## Review\nPersonal review\n\n## Notes\n';
+
+// Restrict jsdom to the production selectors under test. Its CSS parser
+// does not support every nested container rule in the full stylesheet.
+const styles = ['page', 'page-header'].map(name => readFileSync('src/' + name + '.css', 'utf8')).join('\n');
+const pageStyles = [...styles.matchAll(/([^{}]+)\{([^{}]+)\}/gu)]
+    .filter(([, selector]) => /library-page-title|metadata-property|metadata-container|library-section-hidden/u.test(selector))
+    .map(match => match[0]).join('\n');
+
 beforeEach(() => {
     installObsidianDom();
     if (!('win' in HTMLElement.prototype)) {
@@ -48,12 +56,7 @@ beforeEach(() => {
         });
     }
     const style = document.createElement('style');
-    // Restrict jsdom to the production selectors under test. Its CSS parser
-    // does not support every nested container rule in the full stylesheet.
-    const styles = ['page', 'page-header'].map(name => readFileSync('src/' + name + '.css', 'utf8')).join('\n');
-    style.textContent = [...styles.matchAll(/([^{}]+)\{([^{}]+)\}/gu)]
-        .filter(([, selector]) => /library-page-title|metadata-property|metadata-container|library-section-hidden/u.test(selector))
-        .map(match => match[0]).join('\n');
+    style.textContent = pageStyles;
     vi.stubGlobal('activeDocument', document);
     vi.stubGlobal('createDiv', (opts?: {cls?: string}) => document.createElement('div').createDiv(opts));
     document.head.append(style);
@@ -260,6 +263,7 @@ it.each(['Library/TV', 'My TV'])('supplies an Episode body in both modes in %s w
     const sizer = read.section.parentElement!, footer = sizer.createDiv({cls: 'mod-footer'});
     const original = live.editor!.state.doc;
     const active = () => [read, live].map(p => p.mode.querySelector('.library-tv-body'));
+    await vi.dynamicImportSettled();
     await vi.waitFor(() => expect(active().map(x => !!x)).toEqual([true, true]));
     for (const part of active()) {
         expect(part!.textContent).toContain('Alex Reed');
