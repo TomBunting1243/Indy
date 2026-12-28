@@ -4,6 +4,7 @@
 
 import type {App, TFile} from 'obsidian';
 import {changeReference, type ReferenceSnapshot} from './reference-undo';
+import type {ReferenceHeaderGuard} from './reference-eligibility';
 import {editMediaFrontmatter} from './media-frontmatter';
 import {withoutBom} from './note-bom';
 import type {ReferenceKind} from './reference-page';
@@ -118,10 +119,10 @@ export function withProfile(note: string, s: WikiSummary, intro: string): string
 
 export interface WikiDeps {app: App; request: WikiRequest; notice(text: string, undo?: () => unknown, action?: string): void;}
 /** Saves the article into the page. `undo` is byte-exact and refuses once the note has changed again. */
-export async function saveWikipedia(deps: WikiDeps, page: TFile, s: WikiSummary, expected?: ReferenceSnapshot): Promise<(() => Promise<void>) | null> {
+export async function saveWikipedia(deps: WikiDeps, page: TFile, s: WikiSummary, expected?: ReferenceSnapshot, guard?: ReferenceHeaderGuard): Promise<(() => Promise<void>) | null> {
     const {app} = deps;
     const path = expected?.path ?? page.path;
-    const present = () => page.path === path && app.vault.getFileByPath(path) === page;
+    const present = () => page.path === path && app.vault.getFileByPath(path) === page && guard?.() !== false;
     if (!present()) return null;
     const intro = await fetchIntro(deps.request, s.title);
     if (!present()) return null;
@@ -132,5 +133,5 @@ export async function saveWikipedia(deps: WikiDeps, page: TFile, s: WikiSummary,
             if (s.thumbnail && !front.Cover && !front.Photo) front.Cover = s.thumbnail;
         });
         return withProfile(updated, s, intro);
-    }, `Didn’t update ${page.basename} from Wikipedia · its properties can’t be changed safely`, expected);
+    }, `Didn’t update ${page.basename} from Wikipedia · its properties can’t be changed safely`, expected, guard);
 }

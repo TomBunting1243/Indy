@@ -7,6 +7,7 @@ import {undoHubCreation} from './native-hub-write';
 import {resolveName} from './reference-resolve';
 import {confirmAction} from './confirm-action';
 import {changeReference} from './reference-undo';
+import type {ReferenceHeaderGuard} from './reference-eligibility';
 import {editMediaFrontmatter} from './media-frontmatter';
 
 export type ReferenceKind = 'person' | 'writer' | 'company' | 'outlet' | 'topic';
@@ -101,11 +102,11 @@ export async function createReferencePage(deps: ReferenceDeps, rawName: string, 
 }
 
 /** Adds `alias` to the page, with Undo. The article keeps its link; the page's Bases follow the alias. */
-export async function addReferenceAlias(deps: ReferenceDeps, page: TFile, alias: string): Promise<void> {
+export async function addReferenceAlias(deps: ReferenceDeps, page: TFile, alias: string, guard?: ReferenceHeaderGuard): Promise<void> {
     const undo = await changeReference(deps.app, page, text => editMediaFrontmatter(text, front => {
         const current: unknown[] = Array.isArray(front.aliases) ? front.aliases : front.aliases == null ? [] : [front.aliases];
         if (current.some(item => typeof item !== 'string')) throw new Error('Invalid aliases');
         if (!current.includes(alias)) front.aliases = [...current, alias];
-    }), `Didn’t add ${alias} to ${page.basename} · its properties can’t be changed safely`);
+    }), `Didn’t add ${alias} to ${page.basename} · its properties can’t be changed safely`, undefined, guard);
     if (undo) deps.notice(`${alias} now counts as ${page.basename}`, undo);
 }

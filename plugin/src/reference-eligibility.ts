@@ -38,10 +38,13 @@ export function isReferenceFile(app: App, file: TFile): boolean {
     return isReferencePath(file.path) && isReferencePage(file.path, app.metadataCache.getFileCache(file)?.frontmatter);
 }
 
+/** A header action must still own its pane and accept the properties read under the file lock. */
+export type ReferenceHeaderGuard = (actual?: Record<string, unknown>) => boolean;
+
 /** Older typed references remain link destinations, without automatic page chrome. */
-export function isPublicReferenceFile(app: App, file: TFile): boolean {
+export function isPublicReferenceFile(app: App, file: TFile, actual?: Record<string, unknown>): boolean {
     if (folderOf(file.path) !== PEOPLE) return false;
-    const fm = app.metadataCache.getFileCache(file)?.frontmatter;
+    const fm = actual ?? app.metadataCache.getFileCache(file)?.frontmatter;
     return !!fm && (fm.Type != null || fm.type != null || [fm.tags].flat().some(tag => typeof tag === 'string' && /^#?type\/person$/iu.test(tag.trim())))
         && isReferencePage(file.path, fm);
 }
