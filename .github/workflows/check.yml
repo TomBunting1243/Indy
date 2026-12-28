@@ -24,27 +24,41 @@ jobs:
       - run: npm ci --prefix tools/manual --ignore-scripts --no-audit --no-fund
       - run: node tools/manual/build.mjs
 
-  check:
+  lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
+    env: &plugin-env
       TZ: America/Los_Angeles
       VITEST_MAX_WORKERS: 4
       LIBRARY_SYSTEM_ZLIB: '1'
-    defaults:
+    defaults: &plugin-defaults
       run:
         working-directory: plugin
     steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - &checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - &setup-node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: plugin/.nvmrc
           package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
+      - &install
+        run: npm ci --no-audit --no-fund
       - run: npm run lint
-      - run: npm test
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: *plugin-env
+    defaults: *plugin-defaults
+    steps:
+      - *checkout
+      - *setup-node
+      - *install
+      - run: node --test src/kit/kit.test.ts
+      - run: node --test ../tools/standard-trio-compat.test.cjs
       - run: npm run build
       - name: Match the numeric tag and reviewed release files
         if: github.ref_type == 'tag'
@@ -52,4 +66,34 @@ jobs:
           node ../tools/standard-trio-compat.cjs --tag "$GITHUB_REF_NAME"
           cd dist
           sha256sum --strict --check "../../release/$GITHUB_REF_NAME.sha256"
+
+  vitest:
+    name: vitest (${{ matrix.slot }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3, 4, 5]
+    env: *plugin-env
+    defaults: *plugin-defaults
+    steps:
+      - *checkout
+      - *setup-node
+      - *install
+      - run: npm run raw:test -- --shard=$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}
+
+  check:
+    if: ${{ always() }}
+    needs: [manual, lint, build, vitest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all jobs to succeed
+        run: |
+          set -e
+          test "${{ needs.manual.result }}" = success
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.vitest.result }}" = success
 
