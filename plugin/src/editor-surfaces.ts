@@ -11,7 +11,7 @@ import {isDownloaded,paintRowGlyphs} from './poster-signals';
 import {MobileModal, sheetFocusResolver} from './mobile-sheet';
 import {displayGrade,displayStatus,plainQuickNote,gradeOffered} from './display-format';
 import {stringValue} from './lens';
-import {QueueMoveInProgress,undoToast} from './undo-toast';
+import {undoToast} from './undo-toast';
 import {App,Component,setIcon,MarkdownView,HoverPopover,Menu,Modal,Notice,Platform,TFile,type Editor,type MenuItem} from 'obsidian';
 import type {ModuleLoader} from './module-loader';
 import type {TemplaterCompat} from './templater-compat';
@@ -239,7 +239,8 @@ export class EditorSurfaces extends Component {
   }catch(error){if(error instanceof QueuePartialError)this.groupNotice(`${error.remaining} notes changed · newer edits preserved`,error.undoId);throw error;}
  }
  private groupNotice(label:string,id:string){undoToast(label,()=>this.journal.undo(id).catch(error=>{
-  if(error instanceof QueueMoveInProgress)throw error;
+  // Only the journal can certify a busy move or a remaining Book recovery.
+  if(error instanceof Error && 'retryableUndo' in error && error.retryableUndo===true)throw error;
   throw new Error('Undo unavailable · newer edits preserved');
  }));}
  /** Fallback callbacks do not own title edits. Each production bridge supplies its own. */

@@ -236,6 +236,25 @@ it.each(['direct', 'editor'])('keeps the %s batch Undo when a later status save 
     expect(journal.status()).toEqual({pending: false, undoEntries: 1});
 });
 
+it.each([true, false])('keeps an editor Book recovery only when the journal certifies retry (%s)', async certified => {
+    const error = new Error('Library: a Book is still being saved. Try Undo again.');
+    const undo = vi.fn(async (_id: string) => {}).mockRejectedValueOnce(
+        certified ? Object.assign(error, {retryableUndo: true}) : error
+    );
+    const editor = Object.assign(Object.create(EditorSurfaces.prototype), {journal: {undo}});
+    editor.groupNotice('Books saved', 'book-batch');
+    const id = recentChanges()[0].id;
+    notices[0].buttons.get('Undo')!();
+    await settle();
+    expect(recentChanges()[0]).toMatchObject({id, stale: !certified, busy: false});
+    expect(notices[1].buttons.has('Retry Undo')).toBe(certified);
+    await undoRecent(id);
+    if (certified) {
+        expect(undo.mock.calls).toEqual([['book-batch'], ['book-batch']]);
+        expect(recentChanges()).toHaveLength(0);
+    } else expect(undo).toHaveBeenCalledOnce();
+});
+
 it('does not retry a plain move pending error from inside a restore', async () => {
     const {app, journal, paths, writes} = queueFixture();
     const file = app.vault.getFileByPath(paths[0])!;
