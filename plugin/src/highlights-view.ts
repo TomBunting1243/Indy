@@ -33,7 +33,7 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
     const checkpoint = async () => {if (clock.now() - workStarted >= 8) {await pause();workStarted = clock.now();}};
     const header = box.createDiv({cls: 'fp-card lhm-section'}), head = header.createDiv({cls: 'lhm-head'}), count = head.createSpan({cls: 'lhm-count'});
     count.setText('0… notes');
-    head.createEl('button', {cls: 'lhm-clear', text: 'Reviews', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Reviews', event);});
+    head.createEl('button', {cls: 'lhm-clear', text: 'Reviews', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Reviews', event, active);});
     const controls = header.createDiv({cls: 'lrv-filters'});
     const change = () => {expanded.clear();void draw().catch(error => deps.failed(error));};
     const search = new SearchComponent(controls).setPlaceholder('Search your highlight notes').onChange(value => {filter.query = value;change();});

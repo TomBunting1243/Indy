@@ -68,6 +68,31 @@ function setup(n = 2) {
     return {...mock, root, scope, files, read, failed, mount};
 }
 describe('Reviews collection boundaries', () => {
+    it('ignores a delayed return to Reviews after leaving Highlights', async () => {
+        const s = setup(0);
+        const page = s.addFile('Library/Highlights.md', '');
+        const subscribe = () => () => {};
+        const index = {watch: vi.fn(), scan: vi.fn(), subscribe, snapshot: () => ({sources: [], failed: [], status: 'ready'})};
+        await renderHighlights(s.root, page as never, {
+            app: s.app, scope: s.scope as never, index: index as never, slotbox: {subscribe} as never, failed: s.failed
+        }).ready;
+        expect(s.failed).not.toHaveBeenCalled();
+        const text = '```library\nview library-reviews {}\n```\n';
+        s.addFile('Library/Reviews.md', text);
+        let release!: (text: string) => void;
+        const read = vi.spyOn(s.raw.vault, 'read').mockReturnValueOnce(new Promise(resolve => {release = resolve;}));
+        const button = s.root.querySelector<HTMLButtonElement>('.lhm-head button')!;
+        expect(button.textContent).toBe('Reviews');
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        s.scope.unload();
+        release(text);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(s.opened).toEqual([]);
+        button.click();
+        expect(read).toHaveBeenCalledOnce();
+        expect(s.writes).toEqual([]);
+    });
     it.each(['view unload', 'plugin reload'])('retires a deferred Highlights shortcut across %s', async reason => {
         const s = setup(0);
         await s.mount().ready;
