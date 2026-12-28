@@ -1745,6 +1745,11 @@ function JackPicker(options = undefined) {
                     }
                 }
             }
+            // Displayed groups own option indices, including the keyboard
+            // cursor and preview. Keep the provider page in its original order.
+            if (credits && state.result.groups.length > 1) {
+                state.result.items = state.result.groups.flatMap(([, entries]) => entries);
+            }
             if (active) state.active = state.result.items.findIndex(row => row === active || (active.id != null && row.id === active.id));
             if (peekRow && !state.result.items.includes(peekRow) && config.checkedPreview?.() !== peekRow) closePeek();
             state.allFacets = state.result.facets;
@@ -2703,11 +2708,18 @@ function JackPicker(options = undefined) {
                     obsidian, compact: this.compact, ...stepSpec,
                     onBack: () => {
                         if (this.step !== api || this.retired || !api.root.isConnected || api.root.closest("[inert]")) return;
+                        // Manual Movie and Game steps release their inert picker
+                        // in onBack. Wait for that same picker to be live again.
+                        const suspended = spec.sources[this.source].creditSearch && this.picker.root.closest("[inert]") && this.picker;
                         this.closeStep();
                         stepSpec.onBack?.();
                         const root = this.picker?.root;
                         // A Back callback may open a replacement step or move focus itself.
                         if (this.step || this.retired || !root?.isConnected || root.closest("[hidden],[inert]")) return;
+                        if (suspended === this.picker) {
+                            suspended.syncCredit();
+                            suspended.refresh();
+                        }
                         const doc = root.ownerDocument;
                         if (doc.activeElement === doc.body) {
                             root.querySelector('.jp-results > [role="listbox"][aria-activedescendant]')?.focus({preventScroll: true});
@@ -2723,7 +2735,7 @@ function JackPicker(options = undefined) {
                 this.step?.close();
                 this.step = null;
                 this.picker.root.hidden = false;
-                this.picker.syncCredit();
+                if (!this.picker.root.closest("[inert]")) this.picker.syncCredit();
                 this.placeReceipts();
                 this.picker.refresh();
                 if (this.selected.size) this.picker.refreshPreview?.();

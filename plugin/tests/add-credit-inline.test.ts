@@ -11,7 +11,7 @@ function setup(kind = 'movie') {
     vi.useFakeTimers();
     const host = document.createElement('div');
     document.body.append(host);
-    const lookup = vi.fn(async (_text: string): Promise<Choice[]> => [person]);
+    const lookup = vi.fn(async (_text: string, _current?: () => boolean): Promise<Choice[]> => [person]);
     const titles = vi.fn(async (_choice: Choice): Promise<Row[]> => [{id: 34}]);
     const choose = vi.fn(), clearChoice = vi.fn(), applyAuthor = vi.fn();
     let live = true, snapshot: Snapshot;
@@ -205,4 +205,33 @@ it.each(['game', 'movie'])('switches between a single mixed refinement and stack
     expect(f.host.classList.contains('is-choices-only')).toBe(false);
     expect(f.host.querySelectorAll('.jp-credit-choice')).toHaveLength(1);
     expect(f.lookup).toHaveBeenCalledOnce();
+});
+
+it.each(['new query', 'same spelling after edit', 'inactive source', 'close', 'inert sheet'])(
+    'invalidates the IGDB fallback while the first request is pending after %s', async action => {
+        const f = setup('game');
+        let resolve!: (choices: Choice[]) => void;
+        f.lookup.mockImplementationOnce(() => new Promise(done => {resolve = done;}));
+        f.update();
+        await advance();
+        const current = f.lookup.mock.calls[0][1]!;
+        expect(current()).toBe(true);
+        if (action === 'new query') f.update('Another studio');
+        if (action === 'same spelling after edit') { f.update('Another studio'); f.update(); }
+        if (action === 'inactive source') f.update(person.name, false);
+        if (action === 'close') f.controller.destroy();
+        if (action === 'inert sheet') f.pause(true);
+        expect(current()).toBe(false);
+        f.pause(false);
+        expect(current()).toBe(false);
+        resolve([person]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(f.titles).not.toHaveBeenCalled();
+    });
+
+it('keeps the single-argument people lookup contract', async () => {
+    const f = setup('tv');
+    f.update();
+    await advance();
+    expect(f.lookup).toHaveBeenCalledExactlyOnceWith(person.name);
 });

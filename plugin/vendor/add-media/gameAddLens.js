@@ -415,8 +415,9 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
         const invalid = () => new Error("Invalid IGDB result");
         const creditSearch = {
             kind: "game",
-            async lookup(text) {
-                const rows = await igdbProvider("developers").developers(text);
+            async lookup(text, current) {
+                const provider = igdbProvider("developers");
+                const rows = current ? await provider.developers(text, current) : await provider.developers(text);
                 return rows.map(({ id, name, developed }) => {
                     if (!positive(id) || !label(name) || !Array.isArray(developed) || !developed.length || !developed.every(positive)) throw invalid();
                     const count = developed.length;

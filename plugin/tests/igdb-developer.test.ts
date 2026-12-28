@@ -11,7 +11,7 @@ function fixture(answer: () => unknown = () => [studio], key: string | null = 'f
     let now = 0;
     const request = async (params: RequestUrlParam) => {
         calls.push(params);
-        const json = new URL(params.url).hostname === 'id.twitch.tv' ? {access_token: 'fixture-token', expires_in: 3600} : answer();
+        const json = new URL(params.url).hostname === 'id.twitch.tv' ? {access_token: 'fixture-token', expires_in: 3600} : await answer();
         return {json, status: 200, headers: {}, text: JSON.stringify(json), arrayBuffer: new ArrayBuffer(0)};
     };
     const options = {request, cache: new MemoryProviderCache(), now: () => now, sleep: async (ms: number) => {now += ms;},
@@ -99,4 +99,62 @@ it.each([true, false])('makes one bounded exact EA lookup on saturation, even wi
         'fields id,name,developed; where name ~ *"EA"* & developed != null; limit 20;',
         'fields id,name,developed; where name ~ "EA" & developed != null; limit 20;',
     ]);
+});
+
+function delayPage() {
+    let start!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => {start = resolve;});
+    const pending = new Promise<void>(resolve => {release = resolve;});
+    return {started, release, wait: () => {start(); return pending;}};
+}
+
+it('skips OAuth and company lookup for an already stale revision', async () => {
+    const {igdb, calls} = fixture();
+    expect(await igdb.developers('EA', () => false)).toEqual([]);
+    expect(calls).toEqual([]);
+});
+
+it('stops after a delayed full page when stale and reuses that page on a current lookup', async () => {
+    const page = delayPage();
+    const broad = Array.from({length: 20}, (_, i) => ({...studio, id: 30 + i}));
+    const exact = {...studio, name: 'EA'};
+    const {igdb, calls} = fixture(vi.fn().mockImplementationOnce(async () => {await page.wait(); return broad;}).mockReturnValue([exact]));
+    let current = true;
+    const prior = igdb.developers('EA', () => current);
+    await page.started;
+    current = false;
+    page.release();
+    const rows = await prior;
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(1);
+    expect(rows).toEqual([]);
+    expect(await igdb.developers('EA', () => true)).toEqual([exact, ...broad.slice(0, 19)]);
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(2);
+});
+
+it('applies liveness separately to callers sharing the same ordinary page', async () => {
+    const page = delayPage();
+    const {igdb, calls} = fixture(async () => {await page.wait(); return [studio];});
+    let current = true;
+    const prior = igdb.developers('EA', () => current);
+    const active = igdb.developers('EA', () => true);
+    await page.started;
+    current = false;
+    page.release();
+    expect(await Promise.all([prior, active])).toEqual([[], [studio]]);
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(1);
+});
+
+it('discards an exact response that becomes stale without poisoning the next search', async () => {
+    const page = delayPage();
+    const exact = {...studio, name: 'EA'};
+    const {igdb, calls} = fixture(vi.fn().mockReturnValueOnce(Array(20).fill(studio))
+        .mockImplementationOnce(async () => {await page.wait(); return [exact];}));
+    let current = true;
+    const prior = igdb.developers('EA', () => current);
+    await page.started;
+    current = false;
+    page.release();
+    expect(await prior).toEqual([]);
+    expect(await igdb.developers('EA')).toEqual([exact]);
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(2);
 });

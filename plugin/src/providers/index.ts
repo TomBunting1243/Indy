@@ -171,7 +171,7 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
     }
     type IgdbDeveloper = {id: number; name: string; developed: number[]};
     const igdb = {
-        async developers(name: string): Promise<IgdbDeveloper[]> {
+        async developers(name: string, current: () => boolean = () => true): Promise<IgdbDeveloper[]> {
             const term = input('igdb', name);
             const invalid = /[\p{Cc}\p{Zl}\p{Zp}]/u;
             if ([...term].length < 2 || invalid.test(name)) throw new ProviderError('igdb', 'input');
@@ -188,10 +188,17 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
                         return {id, name: name.trim(), developed: [...new Set(developed)]};
                     });
                 });
+            // Only raw pages are shared. A stale picker must not trigger the next lookup.
+            if (!current()) return [];
             const broad = await lookup(`*${quoted}*`);
+            if (!current()) return [];
             // A full page can hide another studio with the same name, even if one is visible.
             const exact = (studio: IgdbDeveloper) => studio.name.toLowerCase() === key;
-            const extra = broad.length === 20 ? (await lookup(quoted)).filter(exact) : [];
+            let extra: IgdbDeveloper[] = [];
+            if (broad.length === 20) {
+                extra = (await lookup(quoted)).filter(exact);
+                if (!current()) return [];
+            }
             const choices = new Map<number, IgdbDeveloper>();
             for (const studio of [...extra, ...broad.filter(exact), ...broad]) {
                 if (studio.developed.length && studio.name.toLowerCase().includes(key) && !choices.has(studio.id)) choices.set(studio.id, studio);

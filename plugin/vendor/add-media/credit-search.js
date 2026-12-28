@@ -18,7 +18,8 @@ module.exports = function creditSearch({source, win, isLive, onChange, choose, c
         if (!current(id)) return;
         let candidates, exact;
         try {
-            candidates = await source.lookup(query);
+            // IGDB can issue a second request after a full page of companies.
+            candidates = game ? await source.lookup(query, () => current(id)) : await source.lookup(query);
             if (!current(id)) return;
             exact = exactCreditChoice(candidates, query);
         } catch {

@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {JackLens, defineSchema, type Lens} from '../src/lens';
-import {bookSearchSchema} from '../src/media-lens-schemas';
+import {bookSearchSchema, movieTmdbSchema} from '../src/media-lens-schemas';
 import JackPicker from '../vendor/add-media/JackPicker.js';
 import {installObsidianDom, Notice, setIcon} from './obsidian-mock';
 
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 const flush = () => vi.advanceTimersByTimeAsync(510);
-function setup(kind = 'movie', compact = true) {
+function setup(kind = 'movie', compact = true, groupMovies = false) {
     installObsidianDom();
     vi.useFakeTimers();
     vi.stubGlobal('localStorage', {getItem: () => null, setItem: vi.fn()});
@@ -39,6 +39,8 @@ function setup(kind = 'movie', compact = true) {
         destinations: ['Queue'], keyOf: (row: {title: string}) => row.title,
         sources: {
             search: {...common, label: 'Search',
+                ...(groupMovies && {schema: movieTmdbSchema(), lens: {text: '', tokens: [], group: 'decade'},
+                    view: 'list', preview: async (row: {id: number}) => ({overview: 'Movie ' + row.id})}),
                 empty: ({error, retry}: {error?: Error; retry: () => void}) => error
                     ? {title: 'Title search failed', actions: [{text: 'Retry titles', onClick: retry}]} : {title: 'No titles', actions: [{text: 'Add without lookup', onClick: () => {}}]},
                 bookSearch: book, creditSearch: book ? {kind} : {kind, lookup, titles},
@@ -382,4 +384,68 @@ it('waits through an empty title retry while the exact match is still loading', 
     expect(f.button('.jp-credit-status').textContent).toBe('No credits found.');
     expect(f.fetch).toHaveBeenCalledTimes(2);
     expect(f.titles).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the highlighted movie, preview and Enter aligned when a late credit sorts into a newer decade', async () => {
+    const f = setup('movie', false, true);
+    const old = {id: 1, title: f.choice.name, release_date: '1997-04-01'};
+    const recent = {id: 2, title: 'North', release_date: '2024-05-01'};
+    f.fetch.mockResolvedValueOnce([old]);
+    f.titles.mockResolvedValueOnce([recent]);
+    const input = f.type(f.choice.name);
+    const key = (target: HTMLElement, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+    const list = () => f.button('.jp-results [role=listbox]');
+    const active = () => document.getElementById(list().getAttribute('aria-activedescendant')!)?.querySelector('.jp-name')?.textContent;
+    await vi.advanceTimersByTimeAsync(10);
+    key(input, 'ArrowDown');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(active()).toBe(old.title);
+    expect(f.button('.jp-aside .jp-peek-overview')?.textContent).toBe('Movie 1');
+    await flush();
+    expect([...list().querySelectorAll('.jp-name')].map(node => node.textContent)).toEqual([recent.title, old.title]);
+    expect(active()).toBe(old.title);
+    expect(f.sheet.picker.rows).toEqual([old]);
+    expect(f.sheet.picker.items).toEqual([recent, old]);
+    key(list(), 'ArrowUp');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(active()).toBe(recent.title);
+    expect(f.button('.jp-aside .jp-peek-overview')?.textContent).toBe('Movie 2');
+    key(list(), 'Enter');
+    expect(f.sheet.selectedRows()).toEqual([recent]);
+    expect(f.button('.jp-results [aria-selected=true] .jp-name').textContent).toBe(recent.title);
+    key(list(), 'ArrowDown');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(active()).toBe(old.title);
+    expect(f.button('.jp-aside .jp-peek-overview')?.textContent).toBe('Movie 2');
+    expect(f.sheet.selectedRows()).toEqual([recent]);
+});
+
+it.each(['settled', 'pending'])('restores %s automatic credits after Back releases an inert search picker', async phase => {
+    const f = setup(phase === 'settled' ? 'movie' : 'game');
+    f.fetch.mockResolvedValueOnce([]);
+    let release!: (rows: {id: number; title: string}[]) => void;
+    if (phase === 'pending') f.titles.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
+    const input = f.type(f.choice.name);
+    await flush();
+    const picker = f.sheet.picker;
+    if (phase === 'settled') expect(picker.items).toHaveLength(2);
+    // Reflect HTMLElement.inert as the browser does when entering manual Add.
+    picker.root.setAttribute('inert', '');
+    input.disabled = true;
+    f.sheet.showStep({title: 'Add without lookup', onBack() {
+        picker.root.removeAttribute('inert');
+        input.disabled = false;
+        if (phase === 'settled') picker.refresh();
+    }});
+    if (phase === 'pending') {
+        release([{id: 88, title: 'Stale'}]);
+        await flush();
+    }
+    f.button('.jp-back').click();
+    await flush();
+    expect(input.value).toBe(f.choice.name);
+    expect(picker.items).toEqual([{id: 2, title: 'North'}, {id: 3, title: 'South'}]);
+    expect(f.button('.jp-credit-choice').textContent).toContain(f.choice.name);
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect(f.titles).toHaveBeenCalledTimes(phase === 'pending' ? 2 : 1);
 });

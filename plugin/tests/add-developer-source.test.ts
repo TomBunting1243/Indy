@@ -105,3 +105,10 @@ it('discards late results after the picker changes and skips requests after clos
     expect(await search.titles(choice)).toEqual([]);
     expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('passes the picker revision check unchanged to the IGDB developer provider', async () => {
+    const {search, developers} = await setup();
+    const current = vi.fn(() => true);
+    await search.lookup('Studio', current);
+    expect(developers).toHaveBeenCalledExactlyOnceWith('Studio', current);
+});
