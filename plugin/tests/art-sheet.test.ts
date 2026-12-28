@@ -4,11 +4,12 @@ import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 import {chooseArt, type ArtSources} from '../src/art-chooser';
 import type {ProductionEdits} from '../src/production-edits';
 import type {ArtOption} from '../src/art-model';
+let mobile = false;
 vi.mock('../src/mobile-sheet', () => ({MobileModal: class {
     modalEl = document.createElement('div'); contentEl = document.createElement('div');
     constructor() {this.modalEl.append(this.contentEl);}
     setTitle(text: string) {this.modalEl.dataset.heading = text;}
-    open() {document.body.append(this.modalEl); this.onOpen();}
+    open() {this.modalEl.classList.toggle('library-mobile-sheet', mobile); document.body.append(this.modalEl); this.onOpen();}
     close() {this.onClose(); this.modalEl.remove();}
     onOpen() {} onClose() {}
 }}));
@@ -41,10 +42,54 @@ function closeOnly() {
     dismiss().click();
 }
 beforeEach(() => {
+    mobile = false;
     document.body.replaceChildren(); installObsidianDom(); vi.clearAllMocks();
     Object.defineProperty(HTMLElement.prototype, 'addClasses', {configurable: true, value(this: HTMLElement, names: string[]) {this.classList.add(...names);}});
 });
 describe('art sheet behavior', () => {
+    it('shows mobile poster groups only once mounted, retaining undrawn options after failures', async () => {
+        mobile = true;
+        const posters = Array.from({length: 197}, (_, i): ArtOption => ({
+            id: String(i), thumb: `https://image.tmdb.org/t/p/w342/t${i}.jpg`, full: `https://image.tmdb.org/t/p/w500/f${i}.jpg`,
+            group: i < 46 ? 'English' : 'Other',
+        }));
+        const result = chooseArt(app, file, 'movie', 'poster', sources(async () => posters), edits);
+        await vi.waitFor(() => expect(tiles()).toHaveLength(24));
+        const headings = () => [...document.querySelectorAll('.library-art-heading:not([hidden])')].map(el => el.textContent);
+        const grids = () => document.querySelectorAll('.library-art-grid:not([hidden])');
+        expect(headings()).toEqual(['English  46']);
+        expect(grids()).toHaveLength(1);
+        expect(more().textContent).toBe('Show all 197');
+        for (const tile of tiles()) tile.querySelector('img')!.dispatchEvent(new Event('error'));
+        expect(headings()).toEqual([]);
+        expect(grids()).toHaveLength(0);
+        expect(more().textContent).toBe('Show all 173');
+        expect(more().hidden).toBe(false);
+        more().click();
+        expect(headings()).toEqual(['English  22', 'Other  151']);
+        expect(grids()).toHaveLength(2);
+        expect(tiles().map(el => el.dataset.id)).toEqual(posters.slice(24).map(option => option.id));
+        expect(more().hidden).toBe(true);
+        cancel(); expect(await result).toBe(false);
+    });
+    it('keeps one mobile Download before alternatives across retries and current preview failure', async () => {
+        mobile = true;
+        const note = addFile('Library/Movies/Mobile.md', '---\nTitle: Mobile\nCover: https://image.tmdb.org/t/p/original/current.jpg\n---\n') as unknown as TFile;
+        const load = vi.fn<ArtSources['load']>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(options);
+        const result = chooseArt(app, note, 'movie', 'poster', sources(load), edits);
+        const button = download();
+        await vi.waitFor(() => expect(document.querySelector('.library-shots-empty')?.textContent).toContain('try again'));
+        expect(destination().nextElementSibling).toBe(button);
+        expect(button.parentElement?.nextElementSibling).toBe(document.querySelector('.library-art-body'));
+        document.querySelector<HTMLButtonElement>('.library-art-body button')!.click();
+        await vi.waitFor(() => expect(tiles()).toHaveLength(24));
+        document.querySelector('.library-art-current img')!.dispatchEvent(new Event('error'));
+        expect(document.querySelector('.library-art-reference [role=status]')?.textContent).toBe('Current poster preview unavailable.');
+        expect(document.querySelectorAll('.library-art-download')).toHaveLength(1);
+        expect(download()).toBe(button);
+        expect(button.hidden || button.disabled).toBe(false);
+        cancel(); expect(await result).toBe(false);
+    });
     it.each(['poster', 'banner'] as const)('keeps the current %s neutral and offers only distinct replacements', async role => {
         const current = 'https://image.tmdb.org/t/p/original/current.jpg';
         const note = addFile(`Library/Movies/Current-${role}.md`, `---\nTitle: Sample\n${role === 'poster' ? 'display_cover' : 'display_banner'}: ${current}\n---\n`) as unknown as TFile;

@@ -151,6 +151,7 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                     : [platformName(fm.Developer), mode === 'start' || mode === 'complete' ? '' : platformName(fm['Primary Platform'])].filter(Boolean).join(' · ');
 
                 const again = mode === 'start' && fm.Status === 'Completed';
+                if (mobile && mode === 'session' && !finishFrom) this.modalEl.addClass('library-game-log-session');
                 this.screen = S.finishModal(this, {...obsidian, quickDates}, {
                     heading: moveTo ? `Move to ${moveTo}?` : again ? 'Play again' : HEADINGS[mode], title: typeof fm.Title === 'string' ? fm.Title : file.basename, year: M.year?.(fm['Release Year'] ?? fm['Release Date']) || '',
                     meta, image: M.coverOf?.(file) || '', icon: 'gamepad-2',
@@ -182,6 +183,15 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                 }
                 markHoursRequired();
                 if (finishFrom) {
+                    if (mobile) {
+                        const actions = this.contentEl.querySelector('.library-finish-actions');
+                        const status = this.contentEl.querySelector('.library-finish-error');
+                        if (actions && status) {
+                            actions.classList.add('library-game-session-actions');
+                            // Keep Save first so an empty status cannot trigger the two-button layout.
+                            actions.append(status);
+                        }
+                    }
                     this.screen.settings.action.components?.[0]?.selectEl?.setAttribute('aria-label', 'Action');
                     this.contentEl.querySelector('input[type=date]')?.setAttribute('aria-label', 'Played');
                     this.contentEl.querySelector('input[type=number]')?.setAttribute('aria-label', 'Hours');

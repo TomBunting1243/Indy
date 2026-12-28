@@ -288,6 +288,46 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-shots-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:min(60vh,560px);overflow-y:auto;padding:3px}
 .is-mobile .library-shots-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:none}
 .library-shots-grid.is-empty{display:block}
+/* Size covers against the space left between the sheet header and actions.
+   Keep empty tracks so a sparse group uses the same scale as a full row. */
+body.is-mobile .modal.library-mobile-sheet.library-art-modal.is-poster.library-sheet-short {
+    & > .modal-content {
+        container-type: size;
+        padding-top: 4px;
+    }
+    & .library-art-destination {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-inline: 6px;
+    }
+    & .library-document-path {
+        min-width: 0;
+        margin: 0;
+        line-height: 1.25;
+    }
+    & .library-art-download { width: auto; }
+    & .library-art-grid {
+        --poster-width: clamp(44px, calc((100cqh - 1.25em - 2px) * 2 / 3), 108px);
+        grid-template-columns: repeat(auto-fill, var(--poster-width));
+        grid-auto-rows: max-content;
+        justify-content: center;
+        gap: 8px;
+        overflow: visible;
+    }
+    & .library-art-reference {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-inline-start: 3px;
+    }
+    & .library-art-reference > .library-art-heading { margin: 0; }
+    & .library-art-reference > .library-art-grid {
+        grid-template-columns: clamp(44px, calc((100cqh - 48px) * 2 / 3), 80px);
+    }
+}
 /* The mobile sheet owns scrolling. Its flex column must not compress image
    rows to the minimum button height. Poster and banner grids are separate. */
 .modal.library-shots-modal .library-shots-grid {

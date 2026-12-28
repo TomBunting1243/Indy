@@ -36,7 +36,27 @@
 
 .hover-popover.library-card-popover{width:320px;max-width:calc(100vw - 24px);min-width:0}.hover-popover.library-card-popover>.library-media-card{width:100%;max-width:100%}
 /* Keep Library's native suggestion container readable at a phone edge. */
-.is-mobile .suggestion-container:has(.library-editor-suggest-row),.is-mobile .suggestion-container:has(.library-editor-suggest-empty){left:10px!important;right:10px!important;width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important}
+.is-mobile .suggestion-container:has(.library-editor-suggest-row, .library-editor-suggest-empty) {
+  --library-inline-left: calc(env(safe-area-inset-left, 0px) + 10px);
+  --library-inline-right: calc(env(safe-area-inset-right, 0px) + 10px);
+  left: var(--library-inline-left) !important;
+  right: var(--library-inline-right) !important;
+  width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+  max-width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+}
+/* Above the caret Obsidian sets bottom and caps max-height inline. Keep
+   that anchor and the native scroller. Allow one row plus 12px list
+   padding, the 1px row margin and the two hairline borders. */
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row) {
+  min-height: 66px;
+}
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row.library-editor-suggest-lens, .library-editor-suggest-empty[role="status"]) {
+  min-height: 58px;
+}
+/* Leave the transient scrollbar clear of the selectable row edge. */
+.is-mobile .suggestion-container > .suggestion:has(> .library-editor-suggest-row ~ .library-editor-suggest-row) {
+  padding-inline-end: 10px;
+}
 
 .library-media-card.is-reading{grid-template-columns:minmax(0,1fr)}
 

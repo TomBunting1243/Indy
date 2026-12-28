@@ -446,6 +446,11 @@ body.show-inline-title .markdown-source-view.mod-cm6 .cm-sizer>.inline-title.lib
   }
 }
 
+body.is-mobile .fp-lens-picker > .jp.is-inline > .jp-search-filters {
+  & > .jp-token.is-negated { color: color-mix(in srgb, var(--color-red) 46%, var(--text-normal)); }
+  & > .jp-token > button { opacity: 1; }
+}
+
 /* The sheet supplies the visible height. Embedded Lens pickers keep their
    configured height, and inline naming keeps its own scrolling card. */
 body.is-mobile .modal.library-mobile-sheet.library-lens-sheet > .modal-content:has(> .library-lens-sheet-body) {
@@ -512,8 +517,7 @@ body.is-mobile .modal.library-mobile-sheet.library-lens-sheet > .modal-content:h
         scroll-padding-inline: 4px;
         & > .jp-token { max-width: min(220px, 100%); }
         & > .jp-token > span { min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
-        & > .jp-token > button { flex: 0 0 44px; height: 44px; opacity: 1; }
-        & > .jp-token.is-negated { color: color-mix(in srgb, var(--color-red) 46%, var(--text-normal)); }
+        & > .jp-token > button { flex: 0 0 44px; height: 44px; }
       }
       & .jp-results > .jp-state {
         display: flex;

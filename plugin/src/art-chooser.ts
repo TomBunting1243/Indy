@@ -126,10 +126,12 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
             onOpen(): void {
                 this.modalEl.addClasses(['library-art-modal', 'library-ui', `is-${role}`]);
                 this.setTitle(role === 'poster' ? 'Change poster' : 'Change banner');
-                const destination = this.contentEl.createEl('p', {cls: 'library-document-path', text: 'Save in ' + artFolder(file)});
+                const mobilePoster = role === 'poster' && this.modalEl.classList.contains('library-mobile-sheet');
+                const destinationRow = mobilePoster ? this.contentEl.createDiv({cls: 'library-art-destination'}) : undefined;
+                const destination = (destinationRow ?? this.contentEl).createEl('p', {cls: 'library-document-path', text: 'Save in ' + artFolder(file)});
                 const body = this.contentEl.createDiv({cls: 'library-art-body'});
                 const errorEl = this.contentEl.createDiv({cls: 'library-art-error', attr: {role: 'alert', 'aria-atomic': 'true'}});
-                const download = this.contentEl.createEl('button', {text: 'Download current poster', cls: 'library-art-download', attr: {type: 'button'}});
+                const download = (destinationRow ?? this.contentEl).createEl('button', {text: 'Download current poster', cls: 'library-art-download', attr: {type: 'button'}});
                 let currentUrl: string | null = null;
                 let loading = false;
                 let retry: HTMLButtonElement | undefined;
@@ -155,6 +157,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                     primary.setText(this.saving ? 'Saving…' : role === 'poster' ? 'Use this poster' : 'Use this banner');
                     const canChoose = !primary.hidden || more?.hidden === false;
                     destination.hidden = this.uncertain || (!loading && !canChoose && download.hidden);
+                    if (destinationRow) destinationRow.hidden = destination.hidden;
                     const closeOnly = destination.hidden && (!retry || retry.hidden);
                     cancel.setText(closeOnly ? 'Close' : 'Cancel');
                     cancel.toggleClass('library-art-close', closeOnly);
@@ -230,7 +233,8 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             : fm.display_banner ?? fm.Banner ?? fm.banner ?? fm.banner_url) ?? '');
                         const currentSrc = createImages(app).display(current, role === 'poster' ? 'cover' : 'banner', file.path);
                         if (current.trim()) {
-                            const heading = body.createDiv({cls: 'library-art-heading', text: 'Current'});
+                            const reference = mobilePoster ? body.createDiv({cls: 'library-art-reference'}) : body;
+                            const heading = reference.createDiv({cls: 'library-art-heading', text: 'Current'});
                             const unavailable = () => {
                                 heading.setAttr('role', 'status');
                                 heading.setAttr('aria-live', 'polite');
@@ -238,12 +242,12 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             };
                             if (!currentSrc) unavailable();
                             else {
-                                const grid = body.createDiv({cls: 'library-shots-grid library-art-grid'});
+                                const grid = reference.createDiv({cls: 'library-shots-grid library-art-grid'});
                                 const tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
                                 // Capture a non-bubbling image error before assigning the source.
                                 tile.addEventListener('error', event => {
-                                    if (this.closed || generation !== this.generation || grid.parentElement !== body
-                                        || heading.parentElement !== body || event.target !== tile.querySelector('img')) return;
+                                    if (this.closed || generation !== this.generation || !body.contains(reference) || grid.parentElement !== reference
+                                        || heading.parentElement !== reference || event.target !== tile.querySelector('img')) return;
                                     grid.remove();
                                     unavailable();
                                 }, {capture: true, once: true});
@@ -270,7 +274,9 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             for (const [group, section] of groups) {
                                 const count = options.filter(o => o.group === group && !failed.has(o.id)).length;
                                 section.heading?.setText(`${group}  ${count}`);
-                                if (section.heading) section.heading.hidden = count === 0;
+                                // Undrawn options still count toward Show all. Mounted tiles can be waiting for lazy images.
+                                if (mobilePoster) section.grid.hidden = !section.grid.childElementCount;
+                                if (section.heading) section.heading.hidden = count === 0 || section.grid.hidden;
                             }
                             const live = options.filter(o => !failed.has(o.id));
                             more.setText(`Show all ${live.length}`); more.hidden = live.every(o => drawn.has(o.id));

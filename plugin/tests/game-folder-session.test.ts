@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import * as feedback from '../src/save-feedback';
 import {bindWishlist} from '../src/wishlist';
 import {bindFinishDateDefault} from '../src/finish-date-default';
@@ -298,6 +299,36 @@ async function chooseFinish() {
 }
 
 describe('Game sheet clarity', () => {
+    it('keeps a nonempty compact session warning beside Save in the mounted stylesheet', () => {
+        const style = document.createElement('style');
+        style.textContent = readFileSync('src/tv-sheets.css', 'utf8');
+        document.head.append(style);
+        cleanups.push(() => style.remove());
+        installObsidianDom();
+        const modal = document.body.createDiv({cls: 'library-sheet-compact'});
+        const footer = modal.createDiv({cls: 'library-game-session-actions'});
+        const save = footer.createEl('button', {cls: 'mod-cta', text: 'Save'});
+        const status = footer.createDiv({cls: 'library-finish-error', text: 'Keep draft'});
+        expect(getComputedStyle(footer).flexWrap).toBe('nowrap');
+        expect(getComputedStyle(status).flex).toBe('1 1 0px');
+        expect(getComputedStyle(save).minHeight).toBe('44px');
+        status.textContent = '';
+        expect(getComputedStyle(status).display).toBe('none');
+    });
+
+    it('pairs Played and Hours only in a wide short sheet without a compact keyboard', () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(readFileSync('src/tv-sheets.css', 'utf8'));
+        const wide = [...sheet.cssRules].filter((r): r is CSSMediaRule => 'conditionText' in r && r.conditionText === '(min-width: 600px)');
+        const rules = wide.flatMap(r => [...r.cssRules]).filter((r): r is CSSStyleRule =>
+            'selectorText' in r && typeof r.selectorText === 'string'
+            && r.selectorText.includes('.library-game-log-session.library-sheet-short:not(.library-sheet-compact)'));
+        const group = rules.find(r => r.selectorText.endsWith('.library-finish-group:not(.is-review) .setting-items'));
+        expect(group?.style.display).toBe('grid');
+        expect(group?.style.gridTemplateColumns).toBe('minmax(0, 1fr) 160px');
+        expect(rules.find(r => r.selectorText.endsWith('.library-finish-art'))?.style.width).toBe('48px');
+    });
+
     it.each(['desktop', 'mobile', 'mobile with finish'])('keeps the Hours example separate from the draft on %s', async variant => {
         const f = fixture(), file = f.addFile(startedBytes());
         const mobile = variant !== 'desktop';
@@ -306,6 +337,12 @@ describe('Game sheet clarity', () => {
         const pending = openGameSheet(f.app, finishSheet, {}, file, 'session', today,
             {started, finishFrom: variant === 'mobile with finish' ? started : undefined});
         const hours = document.querySelector<HTMLInputElement>('input[type=number]')!;
+        expect(!!primary().parentElement?.querySelector('.library-finish-error')).toBe(variant === 'mobile with finish');
+        expect(!!hours.closest('.library-game-log-session')).toBe(variant === 'mobile');
+        if (variant === 'mobile') {
+            expect([...hours.closest('.library-finish-modal')!.querySelectorAll<HTMLElement>('[data-field]')]
+                .map(row => row.dataset.field)).toEqual(['Played', 'Hours', 'Notes']);
+        }
         expect(hours.placeholder).toBe(mobile ? 'e.g. 1.5' : '1.5');
         expect(hours.value).toBe('');
         expect(hours.getAttribute('aria-required')).toBe(mobile ? 'true' : null);
@@ -645,6 +682,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         const date = document.querySelector<HTMLInputElement>('[data-field="Played"] input')!;
         expect(date.min).toBe(started);
         expect(date.value).toBe(started);
+        expect(primary().parentElement?.querySelector('.library-finish-error')).toBeNull();
         for (const [time, thought] of [['', 'Do not lose this'], ['1.25', ''], ['1.25', 'More thoughts']]) {
             type('input[type=number]', time);
             type('textarea', thought);
@@ -666,20 +704,41 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
 
     it('protects unreported input and allows Finish only after an explicit clear', async () => {
         const f = fixture(), before = startedBytes(), file = f.addFile(before);
+        document.body.classList.add('is-mobile');
+        cleanups.push(() => document.body.classList.remove('is-mobile'));
         const pending = f.bridge().playInFolder(file, f.scope(), 'session');
         await shown('Log session');
         const notes = document.querySelector<HTMLTextAreaElement>('textarea')!;
         const action = document.querySelector<HTMLSelectElement>(actionSelector)!;
+        const footer = document.querySelector('.modal > .library-mobile-sheet-footer.library-finish-actions')!;
+        const status = footer.querySelector('.library-finish-error[role=status]')!;
+        expect(footer.contains(primary())).toBe(true);
+        expect(document.querySelectorAll('.library-finish-error')).toHaveLength(1);
+        expect(status.textContent).toBe('');
+        const warning = 'Save this session first or clear Hours and Notes before finishing.';
         // The DOM can change before the component has reported the new value.
         notes.value = 'Thought in progress';
         type(actionSelector, 'finish');
         expect(action.value).toBe('session');
+        expect(status.textContent).toBe(warning);
+        expect(primary().textContent).toBe('Save');
         expect(notes.value).toBe('Thought in progress');
+        type('textarea', 'More thoughts');
+        expect(status.textContent).toBe('');
+        type(actionSelector, 'finish');
+        expect(action.value).toBe('session');
+        expect(status.textContent).toBe(warning);
+        expect(notes.value).toBe('More thoughts');
         type('textarea', '');
+        expect(status.textContent).toBe('');
         type('input[type=number]', '1');
         type(actionSelector, 'finish');
         expect(action.value).toBe('session');
+        expect(status.textContent).toBe(warning);
+        expect(primary().textContent).toBe('Save');
+        expect(document.querySelector<HTMLInputElement>('input[type=number]')?.value).toBe('1');
         type('input[type=number]', '');
+        expect(status.textContent).toBe('');
         await chooseFinish();
         expect(document.querySelector('.library-finish-error')?.textContent).toBe('');
         expect(f.writes).toEqual([]);
