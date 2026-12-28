@@ -216,16 +216,21 @@ function chooseStatus(anchor: HTMLElement, ctx: GuideContext, value: string) {
         if (value === 'In Progress') {ctx.go('activity'); return;}
         if (example.status === 'In progress') {confirmMove(anchor, ctx, status); return;}
     }
+    ctx.save(guideStatusPatch(example, status), example.title + ' → ' + status);
+}
+
+export function guideStatusPatch(example: Readonly<GuideExample>, status: string): Partial<GuideExample> {
     const patch: Partial<GuideExample> = {status};
-    if (example.medium === 'book' && value === 'Reading') {
+    if (example.medium === 'book' && status === 'Reading' && example.status !== status) {
+        // Finishing a manual book clears Started. Saved progress keeps a string even when left blank.
         const finished = example.status === 'Finished' || (!example.manual && example.page === guidePages)
-            || (example.manual && example.lastFinished && !example.started);
+            || (example.manual && example.lastFinished && example.started === undefined);
         if (finished) {
             patch.page = 0;
             patch.started = quickDateChoices(new Date())[0].value;
         }
     }
-    ctx.save(patch, example.title + ' → ' + status);
+    return patch;
 }
 
 function storedStatus({medium, status}: Readonly<GuideExample>): string {

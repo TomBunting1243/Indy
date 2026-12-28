@@ -35,6 +35,7 @@ function freshPicker(): PickerState {
 }
 
 interface Session extends GuideVisit {
+    manualSequence?: number;
     picker?: PickerState;
     history?: Route[];
     position?: Position;
@@ -117,6 +118,16 @@ export function mountSetupGuide(parent: HTMLElement, signal: AbortSignal, tools?
     function position(): Position {
         const target = doc.activeElement;
         return {scroll: body.scrollTop, focus: target && body.contains(target) && target !== body ? identity(target) : undefined};
+    }
+
+    // Nested drafts can outlive the item list restored by Undo.
+    function nextManualId() {
+        let id: string;
+        do {
+            session.manualSequence = (session.manualSequence ?? 0) + 1;
+            id = 'manual-' + session.manualSequence;
+        } while (state.items.some(item => item.id === id));
+        return id;
     }
 
     function selectMedium(medium: GuideMedium) {
@@ -306,7 +317,7 @@ export function mountSetupGuide(parent: HTMLElement, signal: AbortSignal, tools?
         (view === 'handbook' && !backButton.hidden ? backButton : dialogTitle ?? body).focus();
         views[view](body, {
             signal: active, state, example, ...picker,
-            editing,
+            editing, nextManualId,
             go: (next, target, exercise) => {if (!active.aborted) go(next, target, exercise);},
             back: () => {if (!active.aborted) back();},
             save: (patch, text) => {if (!active.aborted) save(patch, text);},

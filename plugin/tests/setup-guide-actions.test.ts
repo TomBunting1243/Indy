@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest';
 import {installObsidianDom} from './obsidian-mock';
 import {mountSetupGuide} from '../src/setup-guide';
 import {createPractice, guideEpisodes, type GuideMedium, type GuideVisit} from '../src/setup-guide-model';
@@ -240,6 +240,111 @@ it('keeps a finished reading log across requeue, restart and Undo', () => {
     expect(book()).toMatchObject({page: 0, status: 'Reading', log: finished});
     undoAndReopen();
     expect(book()).toMatchObject({page: 320, status: 'Queue', log: finished});
+});
+
+function readFromLibrary(action: 'Move to reading' | 'Update', title = 'The Hobbit') {
+    // The picker renders result metadata with Obsidian's appendText helper.
+    if (!Object.hasOwn(HTMLElement.prototype, 'appendText')) {
+        Object.defineProperty(HTMLElement.prototype, 'appendText', {configurable: true, value: HTMLElement.prototype.append});
+        onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'appendText'); });
+    }
+    click('Add');
+    el('.jp-title').click();
+    click('Books');
+    click('Library');
+    const row = [...dialog.querySelectorAll<HTMLElement>('.jp-results [role=option]')]
+        .find(option => option.textContent?.includes(title));
+    expect(row, title).toBeDefined();
+    row!.click();
+    el('[data-value=Reading]').click();
+    click(action);
+    expect(el('.ls-add__receipt').textContent).toContain(title);
+}
+
+it.each(['Finished', 'Queue'])('restarts a completed book from %s via Add and restores the prior read on Undo', status => {
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date(2026, 0, 2, 12));
+    const book = note('book');
+    click('Update progress…');
+    enter('Started', '2025-12-01');
+    enter('Current page', '320');
+    click('Save');
+    if (status === 'Queue') move('Finished', 'Queue');
+    const prior = {...book(), log: [...book().log]};
+    expect(prior).toMatchObject({status, page: 320, started: '2025-12-01', lastFinished: '2026-01-02'});
+    expect(prior.log).toHaveLength(1);
+
+    vi.setSystemTime(new Date(2026, 0, 3, 12));
+    readFromLibrary('Move to reading');
+    expect(book()).toMatchObject({...prior, status: 'Reading', page: 0, started: '2026-01-03'});
+    click('Open');
+    click('Update progress…');
+    expect(el<HTMLInputElement>('input[aria-label="Current page"]').value).toBe('0');
+    expect(el('.setting-item-description').textContent).toContain('of 320');
+    expect(el<HTMLInputElement>('input[aria-label="Started"]').value).toBe('2026-01-03');
+    click('Cancel');
+    click('Back');
+    undoAndReopen();
+    expect(book()).toEqual(prior);
+});
+
+it('keeps partial progress and the original start date when updating Reading via Add', () => {
+    const book = note('book');
+    click('Update progress…');
+    enter('Started', '2022-09-01');
+    enter('Current page', '160');
+    click('Save');
+    const log = [...book().log];
+    readFromLibrary('Update');
+    expect(book()).toMatchObject({status: 'Reading', page: 160, started: '2022-09-01', log});
+});
+
+function queuedManualFinish() {
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date(2026, 0, 3, 12));
+    const practice = createPractice();
+    practice.view = 'note';
+    practice.id = 'manual-1';
+    practice.items.push({...practice.items.find(item => item.id === 'book')!, id: practice.id, manual: true,
+        title: 'Sample book', creator: '', year: 0, poster: '', page: 48, started: '2025-12-01'});
+    visit = {practice};
+    mount();
+    const book = () => visit.practice!.items.find(item => item.id === 'manual-1')!;
+    move('Reading', 'Finished');
+    enter('Finished', '2026-01-02');
+    click('Save');
+    move('Finished', 'Queue');
+    expect(book()).toMatchObject({status: 'Queue', page: 48, lastFinished: '2026-01-02'});
+    expect(book().started).toBeUndefined();
+    expect(book().log).toHaveLength(1);
+    return book;
+}
+
+it.each(['Add', 'status'])('resumes a requeued manual reread with no start date via %s', route => {
+    const book = queuedManualFinish();
+    const finish = book().log[0];
+    click('Update progress…');
+    enter('Current page', '17');
+    click('Save');
+    move('Reading', 'Queue');
+    const prior = {...book(), log: [...book().log]};
+    expect(prior).toMatchObject({status: 'Queue', page: 17, started: '', lastFinished: '2026-01-02'});
+    expect(prior.log).toEqual([expect.stringContaining('Page 17'), finish]);
+    if (route === 'Add') readFromLibrary('Move to reading', prior.title);
+    else move('Queue', 'Reading');
+    expect(book()).toEqual({...prior, status: 'Reading'});
+    undoAndReopen();
+    expect(book()).toEqual(prior);
+});
+
+it('starts a fresh read via Add when a requeued manual book has no progress since finishing', () => {
+    const book = queuedManualFinish();
+    const prior = {...book(), log: [...book().log]};
+    readFromLibrary('Move to reading', prior.title);
+    expect(book()).toMatchObject({status: 'Reading', page: 0, started: '2026-01-03',
+        lastFinished: prior.lastFinished, log: prior.log});
+    undoAndReopen();
+    expect(book()).toEqual(prior);
 });
 
 it('requires confirmation before finishing a book through the status menu', () => {

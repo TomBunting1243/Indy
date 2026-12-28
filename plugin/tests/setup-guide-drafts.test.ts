@@ -109,9 +109,13 @@ function button(label: string, parent = host) {
 }
 const tool = (label: string) => button(label, tools);
 const view = (expected: GuideView) => expect(el('.ls-workflow').dataset.view).toBe(expected);
-function enter(label: string, value: string) {
+function finishField(label: string) {
     const input = el<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('.library-finish [aria-label="' + label + '"]');
     expect(input.closest('[hidden]')).toBeNull();
+    return input;
+}
+function enter(label: string, value: string) {
+    const input = finishField(label);
     input.value = value;
     expect(input.value).toBe(value);
     input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', {bubbles: true}));
@@ -223,6 +227,139 @@ it.each(['Library only', 'Library and Index'])('keeps a manual movie draft submi
     view('add');
     expect(button('TMDB', el('.jp-seg-source')).getAttribute('aria-pressed')).toBe('true');
     expect(el('[data-value=Backlog]').getAttribute('aria-pressed')).toBe('true');
+});
+
+it('resumes a cancelled manual watch for the same movie but starts clean when the title changes', () => {
+    const visit: GuideVisit = {};
+    mount(visit);
+    button('Add without lookup').click();
+    type(manualTitle(), 'The Red Shoes');
+    type(quickNote(), 'Ballet recommendation');
+    button('Watched').click();
+    button('Continue').click();
+    view('activity');
+    enter('Review', 'Loved the ballet sequence');
+    enter('Viewing notes', 'Restored print');
+    enter('Watched on', 'Service or format');
+    enter('Name', 'Blu-ray');
+    enter('Grade', 'A');
+    enter('Watched', '2020-02-01');
+    button('Cancel').click();
+
+    view('manual');
+    expect(manualTitle().value).toBe('The Red Shoes');
+    type(manualTitle(), '');
+    type(manualTitle(), '  The Red Shoes  ');
+    button('Continue').click();
+    expect(finishField('Review').value).toBe('Loved the ballet sequence');
+    expect(finishField('Viewing notes').value).toBe('Restored print');
+    expect(finishField('Watched on').value).toBe('Service or format');
+    expect(finishField('Name').value).toBe('Blu-ray');
+    expect(finishField('Grade').value).toBe('A');
+    expect(finishField('Watched').value).toBe('2020-02-01');
+    button('Cancel').click();
+
+    type(manualTitle(), 'The Third Man');
+    expect(quickNote().closest('[hidden]')).toBeNull();
+    expect(quickNote().value).toBe('Ballet recommendation');
+    type(quickNote(), 'Film noir recommendation');
+    button('Continue').click();
+    view('activity');
+    expect(finishField('Review').value).toBe('');
+    expect(finishField('Viewing notes').value).toBe('');
+    expect(finishField('Watched on').value).toBe('');
+    enter('Watched on', 'Service or format');
+    expect(finishField('Name').value).toBe('');
+    enter('Watched on', '');
+    expect(finishField('Grade').value).toBe('');
+    expect(finishField('Watched').value).not.toBe('2020-02-01');
+    enter('Watched', '2021-03-02');
+    enter('Review', 'Vienna at night');
+    button('Log watch').click();
+    button('Open', el('.ls-add__receipt')).click();
+    view('note');
+    expect(el('h1').textContent).toBe('The Third Man');
+    expect(el('.ls-note').textContent).toContain('Vienna at night');
+    expect(el('.ls-note').textContent?.match(/Film noir recommendation/g)).toHaveLength(1);
+    expect(el('.ls-note').textContent).not.toContain('Ballet recommendation');
+    controller.abort();
+    const library = visit.practice!.items.filter(row => row.inLibrary);
+    expect(library.some(row => row.title.trim() === 'The Red Shoes')).toBe(false);
+    expect(library.filter(row => row.manual)).toMatchObject([
+        {title: 'The Third Man', status: 'Watched', note: 'Film noir recommendation',
+            log: ['2021-03-02 · Watched · Vienna at night']},
+    ]);
+});
+
+function returnToOuterManual() {
+    button('Back to search').click();
+    view('add');
+    tool('Back').click();
+    view('search');
+    tool('Back').click();
+    view('manual');
+}
+
+function pendingWatchAfterUndo(visit: GuideVisit = {}, firstStatus: 'Queue' | 'Watched' = 'Queue', nested = false) {
+    mount(visit);
+    button('Add without lookup').click();
+    if (nested) {
+        tool('Search').click();
+        tool('Add').click();
+        button('Add without lookup').click();
+    }
+    type(manualTitle(), 'Brief Encounter');
+    button(firstStatus).click();
+    if (firstStatus === 'Watched') {
+        button('Continue').click();
+        button('Log watch').click();
+    } else primary().click();
+    if (nested) returnToOuterManual();
+    type(manualTitle(), 'The Red Shoes');
+    button('Watched').click();
+    button('Continue').click();
+    enter('Review', 'Loved the ballet sequence');
+    button('Cancel').click();
+    expect(el('.ls-add__receipt').textContent).toContain('Brief Encounter');
+    button('Undo', el('.ls-add__receipt')).click();
+    if (nested) {
+        expect(manualTitle().value).toBe('Brief Encounter');
+        returnToOuterManual();
+    }
+    expect(manualTitle().value).toBe('The Red Shoes');
+}
+
+it.each(['The Red Shoes', 'The Third Man'])('keeps a pending manual watch tied to its title after Undo and continuing with %s', title => {
+    pendingWatchAfterUndo();
+    if (title !== 'The Red Shoes') type(manualTitle(), title);
+    button('Continue').click();
+    expect(finishField('Review').value).toBe(title === 'The Red Shoes' ? 'Loved the ballet sequence' : '');
+});
+
+it.each(['outer', 'nested'])('preserves a nested manual Add when saving a pending watch after Undo of the %s Add', origin => {
+    const visit: GuideVisit = {};
+    pendingWatchAfterUndo(visit, 'Watched', origin === 'nested');
+    tool('Search').click();
+    tool('Add').click();
+    button('Add without lookup').click();
+    type(manualTitle(), 'The Third Man');
+    type(quickNote(), 'Vienna at night');
+    button('Queue').click();
+    primary().click();
+    expect(el('.ls-add__receipt').textContent).toContain('The Third Man');
+    returnToOuterManual();
+    expect(manualTitle().value).toBe('The Red Shoes');
+    button('Continue').click();
+    expect(finishField('Review').value).toBe('Loved the ballet sequence');
+    enter('Watched', '2021-03-02');
+    button('Log watch').click();
+    controller.abort();
+    const movies = visit.practice!.items.filter(row => row.manual && row.inLibrary);
+    expect(movies).toHaveLength(2);
+    expect(movies.find(row => row.title === 'The Third Man')).toMatchObject({status: 'Queue', note: 'Vienna at night', log: []});
+    expect(movies.find(row => row.title === 'The Red Shoes')).toMatchObject({
+        status: 'Watched', log: ['2021-03-02 · Watched · Loved the ballet sequence'],
+    });
 });
 
 it('requires a dated start and prevents moving an active game out through either Add source', () => {
