@@ -1,4 +1,4 @@
-import {Platform, type TFile} from 'obsidian';
+import {Keymap, Platform, type TFile} from 'obsidian';
 import type LibraryPlugin from './main';
 import {displayDate} from './display-format';
 import {button} from './kit/button';
@@ -311,6 +311,16 @@ function uniqueEvent(entries: HistoryEvent[], event: HistoryEvent) {
     return matches.length === 1 ? matches[0] : undefined;
 }
 
+// A details read can replace the indexed events and add notes or grades.
+// Only carry a date and action that identify one occurrence on both sides.
+function enrichedEvent(before: HistoryEvent[], after: HistoryEvent[], selected: HistoryEvent) {
+    const matches = (entry: HistoryEvent) => entry.date === selected.date && entry.label === selected.label &&
+        entry.episodeCode === selected.episodeCode;
+    if (before.filter(matches).length !== 1) return;
+    const found = after.filter(matches);
+    return found.length === 1 ? found[0] : undefined;
+}
+
 function rememberEntry(plugin: LibraryPlugin, position: TimelinePosition, source: ReturnType<typeof personalTimeline>,
     title: ActivityTitle, entry: HistoryEvent, action: HTMLButtonElement) {
     const {year, medium, limit} = position, doc = action.ownerDocument;
@@ -420,7 +430,7 @@ export function renderPersonalTimeline(
     const preview = host.createEl('section', {cls: 'activity-preview', attr: {'aria-label': 'Selected title'}});
     let busy = false;
     const count = 40;
-    type Choice = Activity & {action: HTMLButtonElement};
+    type Choice = Activity & {action: HTMLButtonElement; entries: HistoryEvent[]};
     let current: Choice | undefined;
     let rows: Choice[] = [];
     const ambiguous = new Set<ActivityTitle>();
@@ -468,18 +478,18 @@ export function renderPersonalTimeline(
         button(actions, {kind: 'quiet', label: 'Full history…', signal: life, onClick: () => {
             if (valid()) inspectRow(choice);
         }}).addClass('activity-full-history');
-        const openNote = async () => {
+        const openNote = async (event: MouseEvent) => {
             if (!valid() || busy) return;
             if (!title.offer.active()) return fail();
             busy = true;
             open.disabled = true;
             try {
-                await plugin.app.workspace.getLeaf(false).openFile(title.row.file);
+                await plugin.app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(title.row.file);
                 if (showing()) close();
             } finally {busy = false;}
         };
-        const open = button(actions, {kind: 'secondary', label: 'Open note', icon: 'file-text', signal: life, onClick: () => {
-            void openNote().catch(() => fail('Couldn’t open this note. Open Timeline and try again.'));
+        const open = button(actions, {kind: 'secondary', label: 'Open note', icon: 'file-text', signal: life, onClick: event => {
+            void openNote(event).catch(() => fail('Couldn’t open this note. Open Timeline and try again.'));
         }});
         open.addClass('history-open');
         // TV reviews can hold additional dates. Only compare complete dated sequences.
@@ -574,7 +584,7 @@ export function renderPersonalTimeline(
                     const long = entry.detail.length > 9;
                     renderDetail((long ? text : action).createSpan(long ? 'activity-extra' : 'activity-detail'), entry.detail);
                 }
-                const choice = {title, entry, action, titleIndex};
+                const choice = {title, entry, action, titleIndex, entries: title.entries};
                 const index = rows.push(choice) - 1;
                 if (split) mark(action, false);
                 action.addEventListener('click', () => {
@@ -594,8 +604,10 @@ export function renderPersonalTimeline(
                 });
                 if (title === original && entry === target) focus = action;
             }
+            const selectedEntry = current && current.entries !== current.title.entries
+                ? enrichedEvent(current.entries, current.title.entries, current.entry) : current?.entry;
             const selection = split && firstNew !== undefined ? rows[firstNew]
-                : rows.find(row => row.action === focus || (row.title === current?.title && row.entry === current.entry));
+                : rows.find(row => row.action === focus || (row.title === current?.title && row.entry === selectedEntry));
             select(selection ?? rows[0]);
             if (!showing()) return;
             if (selected.length > position.limit) {

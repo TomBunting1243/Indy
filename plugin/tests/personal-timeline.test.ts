@@ -1,4 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
+import {Keymap} from 'obsidian';
 import type LibraryPlugin from '../src/main';
 import {dropTimelineResult, renderPersonalTimeline, type TimelinePosition} from '../src/personal-timeline';
 import * as history from '../src/title-history-data';
@@ -12,15 +13,17 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-async function timeline(width = 900, duplicates = false, limit = 40, singleTitle?: history.HistoryEvent[]) {
+async function timeline(width = 900, duplicates = false, limit = 40, singleTitle?: history.HistoryEvent[], movieDetails?: history.HistoryEvent[]) {
     installObsidianDom();
     const mock = createMockApp(), {raw} = mock;
     Object.assign(raw.vault, {getFolderByPath: () => mock.root});
     Object.assign(raw.metadataCache, {on: raw.vault.on, offref: raw.vault.offref});
-    const titles = (singleTitle ? ['A'] : ['A', 'B']).map(key => ({
+    const movies = movieDetails && Array.from({length: 13}, (_, i) => String.fromCharCode(65 + i));
+    const titles = (movies ?? (singleTitle ? ['A'] : ['A', 'B'])).map(key => ({
         file: mock.addFile(key + '.md', ''), title: duplicates ? 'Twin' : key, year: 2024,
-        frontmatter: {Status: 'In Progress'}
+        frontmatter: movies ? {'Date Completed': '2024-01-01'} : {Status: 'In Progress'}
     }));
+    if (movies) titles.forEach(({file}, i) => {file.stat.mtime = 100 - i;});
     const events = singleTitle ?? [
         {date: '2026-04-10', label: 'Played', note: 'First'},
         {date: '2026-04-10', label: 'Played', note: 'First'},
@@ -30,11 +33,12 @@ async function timeline(width = 900, duplicates = false, limit = 40, singleTitle
     let active = true;
     vi.spyOn(history, 'captureHistory').mockImplementation((_plugin, _medium, row) => ({
         active: () => active, invalidate: vi.fn(),
-        read: row.file.path === 'A.md' ? read : async () => [{date: '2024-01-01', label: 'Played'}]
+        read: movieDetails ? async () => row.file.path === 'M.md' ? movieDetails : [{date: '2024-01-01', label: 'Watched'}]
+            : row.file.path === 'A.md' ? read : async () => [{date: '2024-01-01', label: 'Played'}]
     }));
     const plugin = {
         app: raw, index: {isReady: true, scopedFolderPath: () => undefined,
-            rows: (medium: string) => medium === 'game' ? titles : [], on: () => () => {}},
+            rows: (medium: string) => medium === (movies ? 'movie' : 'game') ? titles : [], on: () => () => {}},
         readMediaFolderRevision: () => ({revision: 1}), watchMediaFolderRevision: () => () => {}
     } as unknown as LibraryPlugin;
     const host = document.body.createDiv('library-personal-timeline').createDiv('history-content');
@@ -50,7 +54,7 @@ async function timeline(width = 900, duplicates = false, limit = 40, singleTitle
     clear.push(() => {life.abort(); dropTimelineResult(position, true);});
     renderPersonalTimeline(plugin, host, position, life.signal, () => true, inspect, close);
     const rows = () => [...host.querySelectorAll<HTMLButtonElement>('.activity-entry')];
-    await vi.waitFor(() => expect(rows()).toHaveLength(Math.min(singleTitle?.length ?? 4, limit)));
+    await vi.waitFor(() => expect(rows()).toHaveLength(Math.min(movies?.length ?? singleTitle?.length ?? 4, limit)));
     return {host, mock, read, rows, events, position, inspect, close, titles, plugin, life,
         resize: (value: number) => {width = value; resize();}, expire: () => {active = false;}};
 }
@@ -132,11 +136,43 @@ it('distinguishes namesakes and refuses detached and changed offers', async () =
     expect(host.querySelector('.activity-preview')).toBeNull();
 });
 
-it('opens only the selected file and dismisses after opening', async () => {
-    const {host, rows, mock, titles, close} = await timeline();
-    rows()[3].click();
+it('keeps the selected watch when reading the next group enriches it and changes its position', async () => {
+    const {host, rows, mock, titles} = await timeline(900, false, 40, undefined, [
+        {date: '2025-01-01', label: 'Rewatched'},
+        {date: '2024-01-01', label: 'Watched', note: 'At home'}
+    ]);
+    rows()[12].click();
+    expect(rows()[12].textContent).toContain('M (2024)');
+    host.querySelector<HTMLButtonElement>('.activity-more-notes')!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(14));
+    expect(rows()[13].getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.activity-preview [aria-current=true]')?.textContent).toContain('At home');
     host.querySelector<HTMLButtonElement>('.history-open')!.click();
+    expect(mock.opened[0].file).toBe(titles[12].file);
+});
+
+it('does not infer a selected watch when enrichment reveals two same-day matches', async () => {
+    const {host, rows} = await timeline(900, false, 40, undefined, [
+        {date: '2024-01-01', label: 'Watched', note: 'Morning'},
+        {date: '2024-01-01', label: 'Watched', note: 'Evening'}
+    ]);
+    rows()[12].click();
+    host.querySelector<HTMLButtonElement>('.activity-more-notes')!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(14));
+    expect(rows()[0].getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.activity-preview .history-title')?.textContent).toBe('A (2024)');
+});
+
+it.each([false, true])('opens only the selected file and dismisses after opening (modified %s)', async modified => {
+    const {host, rows, mock, titles, close} = await timeline();
+    const leaf = vi.spyOn(mock.raw.workspace, 'getLeaf');
+    const mod = vi.spyOn(Keymap, 'isModEvent').mockReturnValue(modified ? 'tab' : false);
+    rows()[3].click();
+    const click = new MouseEvent('click', {metaKey: modified});
+    host.querySelector<HTMLButtonElement>('.history-open')!.dispatchEvent(click);
     await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(mod).toHaveBeenCalledWith(click);
+    expect(leaf).toHaveBeenCalledWith(modified ? 'tab' : false);
     expect(mock.opened[0].file).toBe(titles[1].file);
 });
 
