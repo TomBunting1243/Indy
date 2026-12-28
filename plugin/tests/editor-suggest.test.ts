@@ -45,6 +45,27 @@ function fixture(rows: IndexedSuggestionRow[], mobile = false) {
     }
     return {...h, index, listeners, previewRows, images, view, query, changed: (paths = rows.map(entry => entry.row.file.path)) => listeners.forEach(fn => fn(paths))};
 }
+
+it('stops after filling the kind limit and checks later kinds again when the filter narrows', () => {
+    const series = entry('The Night Show', 1, 'tv');
+    const title = vi.fn(() => series.row.title);
+    Object.defineProperty(series.row.frontmatter, 'Title', {get: title});
+    const {view} = fixture([entry('The Day'), entry('The Night'), series, entry('The Evening', 1, 'tv')]);
+    try {
+        view.prime();
+        title.mockClear();
+        const titles = (query: string, limit: number) =>
+            view.searchAll(query, limit).map(item => item.kind === 'link' ? item.row.title : '');
+        expect(titles('kind:movie,movie,tv the', 2)).toEqual(['The Day', 'The Night']);
+        expect(title).not.toHaveBeenCalled();
+        expect(titles('kind:movie,tv the n', 2)).toEqual(['The Night', 'The Night Show']);
+        expect(title).toHaveBeenCalled();
+        expect(titles('kind:tv,movie', 3)).toEqual(['The Night Show', 'The Evening', 'The Day']);
+        expect(titles('kind:movie,tv', 0)).toEqual([]);
+        expect(titles('kind:movie,tv', -1)).toEqual(['The Day']);
+    } finally {view.dispose();}
+});
+
     it('uses plural book credits as a fallback for Search and @ links', () => {
         const plural = {Authors: ['[[People/Writer|Sample Writerly]]']};
         const book = entry('Sample Book', 1, 'book', plural);
