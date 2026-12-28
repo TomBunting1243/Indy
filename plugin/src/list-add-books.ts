@@ -84,7 +84,7 @@ export async function lookupBooks(source: Catalogue, title: string, link: MediaL
         return seed ? [seed] : [];
     }
     if (!title || /^isbn(?:-1[03])?:/iu.test(title) || /https?:\/\/|[\w.-]+\.\w+\/|books\.google\./iu.test(title)) return [];
-    const {docs} = await source.search(title, {limit: 10});
+    const {docs} = await source.search(title, {limit: 10, projection: 'work'});
     return docs.filter(doc => work.test(doc.key) && doc.title?.trim()).map(openWorkSeed);
 }
 

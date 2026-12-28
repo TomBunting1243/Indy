@@ -100,7 +100,7 @@ function bookSearchProvider(_app, tp, options = {}) {
     async function searchOpenLibrary(query, limit) {
         const open = clients()?.openLibrary;
         if (!open?.search) throw new Error("OpenLibrary search failed");
-        const result = await open.search(query, {limit: Math.min(Math.max(limit, 1), 60)});
+        const result = await open.search(query, {limit: Math.min(Math.max(limit, 1), 60), projection: "work"});
         return result.docs.filter(doc => typeof doc?.title === "string" && doc.title.trim() && /^\/works\/OL\d+W$/u.test(doc.key)).map((doc, rank) =>
             mapOpenLibraryBook(doc, rank, "https://openlibrary.org"));
     }

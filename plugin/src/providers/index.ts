@@ -212,7 +212,16 @@ export function createProviders(keys: ProviderKeys, settings: () => ProviderSett
                 return value as unknown as OpenLibraryWork | OpenLibraryEdition;
             });
         },
-        async search(query: string, {page = 1, limit = 20}: {page?: number; limit?: number} = {}): Promise<OpenLibrarySearch> {active('openLibrary'); query = input('openLibrary',query); positive('openLibrary',page,500); positive('openLibrary',limit,100); const params = {q:query,page,limit,fields:"key,title,subtitle,author_name,first_publish_year,publish_date,isbn,cover_i,cover_edition_key,publisher,number_of_pages_median,subject"};
+        async search(query: string, {page = 1, limit = 20, projection}: {page?: number; limit?: number; projection?: 'work'} = {}): Promise<OpenLibrarySearch> {
+            active('openLibrary');
+            query = input('openLibrary', query);
+            positive('openLibrary', page, 500);
+            positive('openLibrary', limit, 100);
+            // Work pickers never use metadata aggregated across editions. Keep the full response for other callers.
+            const fields = projection === 'work'
+                ? 'key,title,subtitle,author_name,first_publish_year,cover_i,cover_edition_key,subject'
+                : 'key,title,subtitle,author_name,first_publish_year,publish_date,isbn,cover_i,cover_edition_key,publisher,number_of_pages_median,subject';
+            const params = {q: query, page, limit, fields};
             return readObject({provider:'openLibrary',identity:'search:' + JSON.stringify(params),url:address('https://openlibrary.org/search.json',params)}, value => {
                 if (typeof value.numFound !== 'number' || typeof value.start !== 'number') throw new ProviderError('openLibrary','payload');
                 for (const item of rows('openLibrary',value.docs)) {
