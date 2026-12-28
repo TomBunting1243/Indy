@@ -159,6 +159,14 @@ it.each(['~~~library', '````library', '  ~~~~ library  ', '> ````library', '- ~~
     expect(matchesLibraryPage(second + block('library-highlights'), 'Highlights')).toBe(false);
 });
 
+it('accepts pages with long decorative rules and distinguishes deeply nested Library fences', () => {
+    const rule = '*    '.repeat(80) + '*\n';
+    const lists = '-    '.repeat(80);
+    const page = block('library-highlights');
+    expect(matchesLibraryPage(rule + lists + 'library reading\n\n' + page, 'Highlights')).toBe(true);
+    expect(matchesLibraryPage(page + lists + '> 1. ~~~library\nview library-reviews {}\n~~~\n', 'Highlights')).toBe(false);
+});
+
 it('ignores literal fenced examples when identifying or ruling out a saved page', async () => {
     const examples = '`````markdown\n' + block('library-margins') + '~~~library\nview library-reviews {}\n~~~\n`````\n';
     expect(matchesLibraryPage(examples + oldPage.slice(1), 'Highlights')).toBe(true);

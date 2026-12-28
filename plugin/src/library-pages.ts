@@ -45,9 +45,18 @@ function pageUndo(app: App, file: TFile, path: string, content: string, session:
 // The scanner exposes each opener and hides the contents of fenced examples.
 // Count all Library blocks, even when only a strict top-level declaration can own a page.
 function inspectLibraryFences(body: string, visit: (line: string, start: number) => void) {
-    const opener = /^ {0,3}(?:(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]{1,4}) {0,3})*(?:\x60{3,}|~{3,})[ \t]*library(?:[ \t]|$)/u;
+    const prefix = /^ {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]{1,4})/u;
+    const opener = /^ {0,3}(?:\x60{3,}|~{3,})[ \t]*library(?:[ \t]|$)/u;
     inspectMarkdown(body, (line, start, hidden) => {
-        if (!hidden && opener.test(line)) visit(line, start);
+        if (hidden || !line.includes('library')) return;
+        // Consume each container once. Spaced horizontal rules can look like a long list prefix.
+        let rest = line;
+        for (;;) {
+            const marker = prefix.exec(rest);
+            if (!marker) break;
+            rest = rest.slice(marker[0].length);
+        }
+        if (opener.test(rest)) visit(line, start);
     }, {standaloneDollar:true, standaloneDetailsClose:true});
 }
 
