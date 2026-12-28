@@ -61,7 +61,7 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
     const toggleRow = controls.createDiv({cls: 'lrv-toggle'}), toggleText = toggleRow.createSpan({text: 'Questions'});
     const toggle = new ToggleComponent(toggleRow).setValue(false);
     toggleText.id = `${search.inputEl.getAttribute('aria-labelledby')}-questions`;
-    const clearQuestions = bindHighlightsQuestions(toggle, toggleText.id, filter, change, scope, active);
+    const clearQuestions = bindHighlightsQuestions(root, toggle, toggleText.id, filter, change, scope, active);
     const results = box.createDiv({cls: 'lmg-results'});
     for (let i = 0; i < 4; i++) results.createDiv({cls: 'fp-card lrv-placeholder'});
     interface Row {key: string; el: HTMLElement; entry: HighlightEntry; action: HTMLElement; source: HTMLElement; label: string; version: number; ready?: Promise<void>;}

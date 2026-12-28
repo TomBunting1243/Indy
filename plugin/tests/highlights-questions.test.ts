@@ -11,7 +11,8 @@ afterEach(() => {
 function fixture(withInput = true) {
     const scope = new Component();
     scope.load();
-    const toggle = new ToggleComponent(document.body).setValue(false);
+    const root = document.body.appendChild(document.createElement('div'));
+    const toggle = new ToggleComponent(root).setValue(false);
     const input = document.createElement('input');
     input.type = 'checkbox';
     if (withInput) toggle.toggleEl.append(input);
@@ -33,9 +34,9 @@ function fixture(withInput = true) {
     input.addEventListener('change', nativeChange);
     input.addEventListener('input', nativeChange);
     const setValue = vi.spyOn(toggle, 'setValue');
-    const clearQuestions = bindHighlightsQuestions(toggle as unknown as HostToggle, 'filter-questions', filter, change, scope, active);
+    const clearQuestions = bindHighlightsQuestions(root, toggle as unknown as HostToggle, 'filter-questions', filter, change, scope, active);
     const clear = () => {filter.questions = false; clearQuestions(); change();};
-    return {scope, toggle, input, filter, change, active, nativeChange, setValue, frames, flush, clear};
+    return {root, scope, toggle, input, filter, change, active, nativeChange, setValue, frames, flush, clear};
 }
 
 it('labels the native checkbox and repairs stale checked state after each host activation and Clear', () => {
@@ -63,6 +64,25 @@ it('labels the native checkbox and repairs stale checked state after each host a
     expect(nativeChange).not.toHaveBeenCalled();
 });
 
+it.each(['activation', 'Clear'])('repairs %s while the same Reading root is temporarily detached', action => {
+    const {root, toggle, input, filter, nativeChange, flush, clear} = fixture();
+    toggle.toggleEl.click();
+    if (action === 'Clear') {
+        flush();
+        clear();
+    }
+    const expected = action === 'activation';
+    expect(filter.questions).toBe(expected);
+    expect(input.checked).toBe(!expected);
+    root.remove();
+    expect(input.isConnected).toBe(false);
+    flush();
+    document.body.append(root);
+    expect(input.checked).toBe(expected);
+    expect(toggle.getValue()).toBe(expected);
+    expect(nativeChange).not.toHaveBeenCalled();
+});
+
 it('reads the latest filter once after rapid changes and leaves an already correct input alone', () => {
     const {toggle, input, frames, flush, clear} = fixture();
     const checked = vi.spyOn(input, 'checked', 'set');
@@ -86,7 +106,7 @@ it('keeps host-only controls usable when there is no checkbox', () => {
     expect(frames.size).toBe(0);
 });
 
-it.each(['replace', 'detach', 'inactive', 'unload'])('ignores a stale frame after %s', reason => {
+it.each(['replace', 'detach', 'move', 'remove input', 'inactive', 'unload'])('ignores a stale frame after %s', reason => {
     const {scope, toggle, input, active, frames} = fixture();
     toggle.toggleEl.click();
     const [queued] = frames.values();
@@ -96,6 +116,8 @@ it.each(['replace', 'detach', 'inactive', 'unload'])('ignores a stale frame afte
         input.replaceWith(replacement);
         document.body.append(input);
     } else if (reason === 'detach') toggle.toggleEl.remove();
+    else if (reason === 'move') document.body.append(toggle.toggleEl);
+    else if (reason === 'remove input') input.remove();
     else if (reason === 'inactive') active.mockReturnValue(false);
     else {scope.unload(); expect(frames.size).toBe(0);}
     queued(0);

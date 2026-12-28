@@ -1,7 +1,7 @@
 import type {Component, ToggleComponent} from 'obsidian';
 
 /** Obsidian owns activation. Its native checkbox can settle out of sync after Space. */
-export function bindHighlightsQuestions(toggle: ToggleComponent, labelId: string, filter: {questions: boolean},
+export function bindHighlightsQuestions(root: HTMLElement, toggle: ToggleComponent, labelId: string, filter: {questions: boolean},
     change: () => void, scope: Pick<Component, 'register'>, active: () => boolean): () => void {
     const label = toggle.toggleEl, win = label.ownerDocument.defaultView;
     const checkbox = () => label.querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -19,7 +19,8 @@ export function bindHighlightsQuestions(toggle: ToggleComponent, labelId: string
         if (!input || frame !== undefined) return;
         frame = win.requestAnimationFrame(() => {
             frame = undefined;
-            if (disposed || !active() || !input?.isConnected || toggle.toggleEl !== label || checkbox() !== input) return;
+            // Reading can detach and reattach the entire live root between frames.
+            if (disposed || !active() || !root.contains(label) || toggle.toggleEl !== label || !input || checkbox() !== input) return;
             if (input.checked !== filter.questions) input.checked = filter.questions;
         });
     };
