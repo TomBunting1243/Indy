@@ -1,3 +1,4 @@
+import {followQuickNote} from './quick-note-obstruction';
 import {bindDesktopFinishFocus} from './desktop-sheet-focus';
 import {libraryMotionReduced, onLibraryMotionChange} from './motion-preference';
 /** Opt-in Library native presentation. Native Modal retains its focus/keyboard scope. */
@@ -43,6 +44,7 @@ export class MobileSheetPresentation {
  releaseAppearance():void {this.releaseDesktopFocus?.();this.releaseDesktopFocus=undefined;this.unbind?.();this.unbind=undefined;}
  private entering=false;
  private animations: Animation[]=[]; private frame=0; private stopped=false; private closing?:Promise<void>;
+ private inlineNote?:ReturnType<typeof followQuickNote>;
  private focusedField?:{area:HTMLElement;before?:string;observer?:ResizeObserver;revealed?:string;centered?:{top:number;bottom:number}};
  private cleanup:Array<()=>void>=[]; private moved:HTMLElement[]=[]; private parent?:MobileSheetPresentation;
  private invoker:HTMLElement|null; private focusKey:string|null=null; private win:Window|null=null;
@@ -64,14 +66,16 @@ export class MobileSheetPresentation {
   this.win=win;
   this.parent=active.get(doc);
   // A child covers its parent: the parent stays under it, inert, so nothing flashes on the way in or out and one scrim dims the page.
-  if(this.parent&&this.parent!==this){this.parent.owner.containerEl.classList.add('library-sheet-suspended');this.parent.owner.containerEl.inert=true;owner.containerEl.classList.add('library-sheet-stacked');}
+  if(this.parent&&this.parent!==this){this.parent.inlineNote?.reset();this.parent.owner.containerEl.classList.add('library-sheet-suspended');this.parent.owner.containerEl.inert=true;owner.containerEl.classList.add('library-sheet-stacked');}
   active.set(doc,this);
   const blockClosing=(event:Event)=>{if(this.closing){event.preventDefault();event.stopImmediatePropagation();}};
   owner.containerEl.addEventListener('click',blockClosing,true);this.cleanup.push(()=>owner.containerEl.removeEventListener('click',blockClosing,true));
   this.layout();this.attachReviewTapAway(doc);this.attachEndCaret(doc);this.attachDrag();
   this.cleanup.push(onLibraryMotionChange(doc, reduced => {if (reduced) this.cancelAnimations();}));
   let expandedPlot:Element|null=null;
-  const apply=()=>{this.frame=0;const vv=win.visualViewport;
+  const apply=()=>{this.frame=0;
+   if(this.inlineNote?.held())return;
+   const vv=win.visualViewport;
    // One viewport owner; innerHeight/100dvh fallback when visualViewport is unavailable.
    // CSS media queries can still report the layout viewport above a phone keyboard.
    const height=vv?.height??win.innerHeight,width=vv?.width??win.innerWidth;
@@ -81,8 +85,17 @@ export class MobileSheetPresentation {
    for(const [name,value] of Object.entries(values))if(owner.modalEl.style.getPropertyValue(name)!==value)owner.modalEl.style.setProperty(name,value);
    const reading=expandedPlot;expandedPlot=null;
    if(!reading||reading!==doc.activeElement)this.revealFocus(queue);
+   if(this.inlineNote&&!this.entering){
+    if(this.stopped||this.closing||active.get(doc)!==this||owner.containerEl.inert)this.inlineNote.reset();
+    else if(this.inlineNote.update())this.revealFocus(queue);
+   }
   };
-  const queue=()=>{if(!this.frame)this.frame=win.requestAnimationFrame(apply);};apply();
+  const queue=()=>{if(!this.frame&&!this.stopped&&!this.closing)this.frame=win.requestAnimationFrame(apply);};
+  if(owner.modalEl.matches('.library-quick-sheet,.library-seen')){
+   this.inlineNote=followQuickNote(owner.modalEl,queue,area=>this.watchEndCaret(area,true));
+   this.cleanup.push(()=>this.inlineNote?.dispose());
+  }
+  apply();
   for(const [target,event] of [[win.visualViewport,'resize'],[win.visualViewport,'scroll'],[win,'orientationchange'],[win,'resize']] as const){target?.addEventListener(event,queue);this.cleanup.push(()=>target?.removeEventListener(event,queue));}
   for(const event of ['focusin','focusout','input','select']){owner.contentEl.addEventListener(event,queue);this.cleanup.push(()=>owner.contentEl.removeEventListener(event,queue));}
   if(owner.modalEl.matches('.jp-sheet')){
@@ -138,20 +151,33 @@ export class MobileSheetPresentation {
   if(!win?.ResizeObserver||!modalEl.matches('.library-finish-modal'))return;
   // A log can have both a review and a separate note. Track their scroll positions independently.
   for(const area of contentEl.querySelectorAll<HTMLTextAreaElement>(
-   '.library-quick-note-modal textarea.library-quick-note-input, '+finishEditor))this.watchEndCaret(area);
+   '.library-quick-note-modal textarea.library-quick-note-input, '+finishEditor))this.cleanup.push(this.watchEndCaret(area));
  }
- private watchEndCaret(area:HTMLTextAreaElement):void{
+ private watchEndCaret(area:HTMLTextAreaElement,inline=false):()=>void{
   const doc=area.ownerDocument,win=doc.defaultView!;
   const lifetime=new win.AbortController(),options={signal:lifetime.signal};
-  let height=0,width=0,viewport=0,frame=0,composing=false;
+  let height=0,width=0,viewport=0,frame=0,composing=false,padding='';
+  let endEdit:string|undefined,pausedEnd=false;
   let prior:{text:string;start:number;end:number;direction:string;top:number;atBottom:boolean}|undefined;
   const editing=()=>!area.readOnly&&!area.disabled&&!composing&&doc.activeElement===area&&active.get(doc)===this;
   const atBottom=()=>area.scrollHeight-height-area.scrollTop<=1;
+  const endVisible=()=>{
+   // Native insertion can stop a few pixels short of the scroll limit. Use
+   // the previous final line's midpoint only while following an actual edit.
+   if(!inline||endEdit!==area.value)return false;
+   const css=win.getComputedStyle(area);
+   return area.scrollHeight-height-area.scrollTop<=parseFloat(css.paddingBottom)+parseFloat(css.lineHeight)/2;
+  };
   const remember=()=>{
    if(!editing()){prior=undefined;return;}
    if(height!==area.clientHeight||width!==area.clientWidth)return;
+   if(inline){
+    if(area.selectionStart!==area.value.length){endEdit=undefined;pausedEnd=false;}
+    if(pausedEnd)return;
+    if(endEdit!==area.value)endEdit=undefined;
+   }
    prior={text:area.value,start:area.selectionStart,end:area.selectionEnd,direction:area.selectionDirection,
-    top:area.scrollTop,atBottom:atBottom()};
+    top:area.scrollTop,atBottom:atBottom()||endVisible()};
   };
   // A textarea exposes offsets but no line boxes. Measure the active glyph in
   // an inert copy only on shrink; wrapping can change with the side label.
@@ -169,11 +195,25 @@ export class MobileSheetPresentation {
    mirror.append(text);doc.body.append(mirror);
    try{
     range.setStart(text,offset);range.setEnd(text,offset+1);
-    const glyph=range.getBoundingClientRect();
-    if(!glyph.height)return;
-    const top=glyph.top-mirror.getBoundingClientRect().top-(line-glyph.height)/2;
-    // A reader who deliberately left the caret offscreen owns that position.
-    if(width===area.clientWidth&&(top+line<=previousTop||top>=previousTop+height))return;
+    const lineTop=()=>{
+     const glyph=range.getBoundingClientRect();
+     return glyph.height?glyph.top-mirror.getBoundingClientRect().top-(line-glyph.height)/2:undefined;
+    };
+    // A reader may have scrolled away before the notice arrived. A late
+    // safe inset can also change the line padding without changing width.
+    const current=area.clientWidth,geometryChanged=inline&&(width!==current||padding!==styles.padding);
+    if(geometryChanged){
+     mirror.style.setProperty('width',width+'px');
+     mirror.style.setProperty('padding',padding);
+    }
+    const before=lineTop();
+    if(before===undefined||((inline||width===current)&&(before+line<=previousTop||before>=previousTop+height)))return;
+    if(geometryChanged){
+     mirror.style.setProperty('width',current+'px');
+     mirror.style.setProperty('padding',styles.padding);
+    }
+    const top=geometryChanged?lineTop():before;
+    if(top===undefined)return;
     if(top<area.scrollTop+2)area.scrollTop=Math.max(0,top-2);
     else if(top+line>area.scrollTop+area.clientHeight-2)
      area.scrollTop=Math.min(area.scrollHeight-area.clientHeight,top+line+2-area.clientHeight);
@@ -183,7 +223,7 @@ export class MobileSheetPresentation {
    frame=0;
    if(this.stopped||this.closing||lifetime.signal.aborted)return;
    const next=area.clientHeight,visible=win.visualViewport?.height??win.innerHeight;
-   if(next>0&&next<height&&visible<=viewport&&editing()&&prior&&prior.text===area.value
+   if(next>0&&((next<height&&visible<=viewport)||(inline&&width!==area.clientWidth))&&editing()&&prior&&prior.text===area.value
     &&prior.start===area.selectionStart&&prior.end===area.selectionEnd&&prior.direction===area.selectionDirection){
     const limit=area.scrollHeight-next;
     if(prior.start===prior.text.length){
@@ -194,18 +234,37 @@ export class MobileSheetPresentation {
     }
    }
    height=next;width=area.clientWidth;viewport=visible;
+   if(inline)padding=win.getComputedStyle(area).padding;
    remember();
   };
   const observer=new win.ResizeObserver(()=>{
    if(!frame&&!lifetime.signal.aborted)frame=win.requestAnimationFrame(settle);
   });
-  const release=()=>{prior=undefined;};
+  const release=()=>{
+   prior=undefined;endEdit=undefined;
+   pausedEnd=inline&&area.selectionStart===area.value.length;
+  };
+  const edited=()=>{
+   if(inline&&editing()){
+    pausedEnd=false;
+    endEdit=area.selectionStart===area.value.length?area.value:undefined;
+   }
+   remember();
+  };
   area.addEventListener('focus',()=>{if(frame)win.cancelAnimationFrame(frame);release();settle();},options);
-  for(const event of ['input','select'])area.addEventListener(event,remember,options);
+  area.addEventListener('input',edited,options);
+  area.addEventListener('select',remember,options);
   area.addEventListener('scroll',()=>{
    // A gesture releases tracking. Returning to the end arms the next shrink
    // without moving the field during the gesture.
-   if(prior||(area.selectionStart===area.value.length&&atBottom()))remember();
+   if(inline&&area.selectionStart===area.value.length&&height===area.clientHeight&&width===area.clientWidth){
+    if(atBottom())pausedEnd=false;
+    else if(prior&&area.scrollTop<prior.top){release();return;}
+   }
+   // Before the first split, the middle-selection check needs the reader's
+   // actual scroll position to decide whether the selected line is visible.
+   const initialRange=inline&&area.selectionStart!==area.value.length&&!this.owner.modalEl.classList.contains('library-note-beside-actions');
+   if(prior||initialRange||(area.selectionStart===area.value.length&&atBottom()))remember();
   },options);
   doc.addEventListener('selectionchange',remember,options);
   area.addEventListener('wheel',event=>{
@@ -216,9 +275,9 @@ export class MobileSheetPresentation {
   },{...options,passive:true});
   for(const event of ['blur','touchstart','pointerdown'])area.addEventListener(event,release,{...options,passive:true});
   area.addEventListener('compositionstart',()=>{composing=true;release();},options);
-  area.addEventListener('compositionend',()=>{composing=false;remember();},options);
+  area.addEventListener('compositionend',()=>{composing=false;edited();},options);
   observer.observe(area);settle();
-  this.cleanup.push(()=>{lifetime.abort();observer.disconnect();if(frame)win.cancelAnimationFrame(frame);});
+  return ()=>{lifetime.abort();observer.disconnect();if(frame)win.cancelAnimationFrame(frame);};
  }
  private attachReviewTapAway(doc:Document):void{
   const {owner}=this,body=owner.contentEl;
@@ -308,7 +367,8 @@ export class MobileSheetPresentation {
   const foot=card?card.querySelector<HTMLElement>('.jp-peek-actions')
    :sticky?picker?.querySelector<HTMLElement>(':scope > .jp-foot')
    :owner.modalEl.querySelector<HTMLElement>('.library-mobile-sheet-footer,.jp-step>.jp-foot,.jp>.jp-foot');
-  const footerTop=(card||sticky)&&foot?.contains(el)?undefined:foot?.getBoundingClientRect().top;
+  const beside=owner.modalEl.classList.contains('library-note-beside-actions');
+  const footerTop=beside||(card||sticky)&&foot?.contains(el)?undefined:foot?.getBoundingClientRect().top;
   const bottom=Math.min(box.bottom,(vv?.offsetTop??0)+(vv?.height??win.innerHeight),footerTop&&footerTop>box.top?footerTop:Infinity);
   const top=Math.max(box.top,vv?.offsetTop??0,band??box.top);
   // A definite pixel cap keeps inline textareas inside the actual visible scroll body.
@@ -353,7 +413,7 @@ export class MobileSheetPresentation {
     const extra=setting.getBoundingClientRect().height-el.getBoundingClientRect().height;
     if(bottom-top-extra>=44)padding=Math.max(padding,extra);
    }
-   const available=Math.max(0,Math.floor(bottom-top-padding));
+   const available=Math.min(beside?56:Infinity,Math.max(0,Math.floor(bottom-top-padding)));
    const value=`${compact&&(quick||seenEditor)&&available<56?44:available}px`;
    if(el.style.getPropertyValue(fieldMaxHeight)!==value)el.style.setProperty(fieldMaxHeight,value);
   }
@@ -365,7 +425,7 @@ export class MobileSheetPresentation {
   // during caret navigation, leaving longer drafts to scroll inside the field.
   const row=(setting??(compact?el.closest('.setting-item'):null))?.getBoundingClientRect();
   const tracked=this.focusedField;
-  if(!compact&&tracked)tracked.centered=undefined;
+  if((!compact||(!title&&!beside))&&tracked)tracked.centered=undefined;
   if(setting&&row&&tracked){
    // Selection changes alone must not undo a manual scroll within this layout.
    const layout=[top,bottom,row.height,Math.round(row.top+body.scrollTop),field.height].join('/');
@@ -373,9 +433,9 @@ export class MobileSheetPresentation {
    tracked.revealed=layout;
   }
   if(row&&row.height>0&&row.height<=bottom-top&&row.top<=field.top&&row.bottom>=field.bottom){
-   // Center Title once per visible geometry. Selection changes must not
+   // Center Title or the split editor once per visible geometry. Selection changes must not
    // recenter it after the reader has scrolled the row themselves.
-   if(title&&tracked&&(tracked.centered?.top!==top||tracked.centered.bottom!==bottom)){
+   if((title||beside)&&tracked&&(tracked.centered?.top!==top||tracked.centered.bottom!==bottom)){
     tracked.centered={top,bottom};
     body.scrollTop+=(row.top+row.bottom-top-bottom)/2;
     return;
@@ -396,9 +456,14 @@ export class MobileSheetPresentation {
   }
   // Oversized non-text fields own their inner scrolling; never oscillate the outer body between their ends.
   if(field.height>bottom-top){if(field.top<top||field.top>bottom-44)body.scrollTop+=field.top-top;return;}
-  const margin=band===undefined?8:0;
-  if(field.bottom>bottom)body.scrollTop+=field.bottom-bottom+margin;
-  else if(field.top<top)body.scrollTop-=top-field.top+margin;
+  // The inline note can fit even when its row padding cannot. Leave equal
+  // room on both sides so repeated reveals don't clip alternate edges.
+  const free=band===undefined&&!beside;
+  const inlineNote=free&&compact&&(quick||seenEditor)&&el.matches('.library-qs-note > textarea.library-quick-note-input');
+  const margin=inlineNote?Math.max(0,Math.min(8,(bottom-top-field.height)/2)):free?8:0;
+  const tolerance=inlineNote?0.5:0;
+  if(field.bottom>bottom+tolerance)body.scrollTop+=field.bottom-bottom+margin;
+  else if(field.top<top-tolerance)body.scrollTop-=top-field.top+margin;
  }
  private cancelAnimations():void{for(const a of this.animations)a.cancel();this.animations=[];}
  private animate(exit:boolean):Promise<void>{const {owner,win}=this,transform=win?.getComputedStyle(owner.modalEl).transform;this.cancelAnimations();if(!win||libraryMotionReduced(this.owner.modalEl)||typeof owner.modalEl.animate!=='function')return Promise.resolve();const css=win.getComputedStyle(owner.modalEl);

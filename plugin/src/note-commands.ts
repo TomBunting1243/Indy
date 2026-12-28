@@ -10,7 +10,7 @@ import {NotePicker,type PickerRow} from './note-picker';
 
 
 
-import {MarkdownView,Notice,type App,type Plugin,type TFile} from 'obsidian';
+import {MarkdownView,Notice,Platform,type App,type Plugin,type TFile} from 'obsidian';
 import {displayGrade,displayStatus,gradeOffered} from './display-format';
 import {editorMedia,type EditorMedia} from './editor-media';
 import {GRADES} from './media-lens-schemas';
@@ -147,6 +147,43 @@ function pageItems(note:NoteContext):PageItem[] {
  if(!scoped&&actions.deleteNote)rows.push({id:'delete',label:'Delete note…',icon:'trash-2',warning:true,run:()=>actions.deleteNote(file)});
  return rows;
 }
+// Focused native prompts clip placeholder text even with text-overflow: ellipsis.
+function fitPageLabel(input:HTMLInputElement,label:string){
+ const doc=input.ownerDocument,win=doc.defaultView;
+ if(!win?.ResizeObserver)return;
+ const observer=new win.ResizeObserver(()=>{
+  if(!input.isConnected)return;
+  const box=input.getBoundingClientRect(),style=win.getComputedStyle(input);
+  const clear=input.closest('.prompt-input-container')?.querySelector('.search-input-clear-button')?.getBoundingClientRect();
+  const px=(v:string)=>parseFloat(v)||0;
+  const left=box.left+px(style.borderLeftWidth)+px(style.paddingLeft)+px(style.textIndent);
+  const right=box.right-px(style.borderRightWidth)-px(style.paddingRight);
+  const width=(clear?.width?Math.min(right,clear.left):right)-left;
+  if(width<=0)return;
+  const context=doc.createElement('canvas').getContext('2d');
+  if(!context)return;
+  const hint=win.getComputedStyle(input,'::placeholder');
+  context.font=hint.font||[hint.fontStyle,hint.fontWeight,hint.fontSize,hint.fontFamily].join(' ');
+  if(hint.letterSpacing!=='normal')context.letterSpacing=hint.letterSpacing;
+  const fits=(text:string)=>context.measureText(text).width<=width;
+  let text=label;
+  if(!fits(label)){
+   const suffix=/(?: \(Season \d+\))?(?: \(\d{4}\))?$/iu.exec(label)![0];
+   const end=fits('…'+suffix)?'…'+suffix:'…';
+   let prefix='',word='';
+   for(const {segment} of new Intl.Segmenter().segment(label.slice(0,label.length-suffix.length))){
+    if(!segment.trim())word=prefix.trimEnd();
+    if(!fits(prefix+segment+end))break;
+    prefix+=segment;
+   }
+   text=(word||prefix.trimEnd())+end;
+  }
+  if(input.placeholder!==text)input.placeholder=text;
+ });
+ observer.observe(input);
+ return observer;
+}
+
 async function openPagePicker(note:NoteContext){
  const modified=note.file.stat?.mtime,shown=JSON.stringify(note.fm);
  let items=pageItems(note);
@@ -165,7 +202,13 @@ async function openPagePicker(note:NoteContext){
  const year=note.media?.year||/\((\d{4})\)(?: \(Folio\))?$/u.exec(note.file.basename)?.[1];
  const label=title(note)+(year&&!title(note).endsWith('('+year+')')?' ('+year+')':'');
  const rows=items.map(item=>({value:item.id,label:item.label,on:false,warning:item.warning}));
- new NotePicker(note.app,'Page actions · '+label,rows,row=>{
+ const mobile=Platform.isMobile||note.app.workspace.containerEl.ownerDocument.body.classList.contains('is-mobile');
+ const name='Page actions · '+label;
+ let resize:ResizeObserver|undefined;
+ class PagePicker extends NotePicker {
+  onClose(){resize?.disconnect();super.onClose();}
+ }
+ const actions=new PagePicker(note.app,mobile?label:name,rows,row=>{
   void Promise.resolve().then(()=>{
    const item=items.find(entry=>entry.id===row.value);
    const fresh=note.active()?note.refresh():null;
@@ -175,7 +218,12 @@ async function openPagePicker(note:NoteContext){
    }
    return item.run();
   }).catch(fail);
- }).open();
+ });
+ if(mobile){
+  actions.inputEl.setAttribute('aria-label',name);
+  resize=fitPageLabel(actions.inputEl,label);
+ }
+ actions.open();
 }
 
 export const NOTE_COMMANDS:readonly NoteCommand[]=[

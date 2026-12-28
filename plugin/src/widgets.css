@@ -461,8 +461,8 @@ body.is-mobile .modal.library-shots-modal .library-shots-grid {
         &.is-blue { --lens-tone: var(--color-blue); }
         &.is-purple { --lens-tone: var(--color-purple); }
         color: color-mix(in srgb, var(--lens-tone) 48%, var(--text-normal));
-        /* The shared dark tint uses currentColor. Keep the original status hue. */
-        &:is(.theme-dark *) { background-color: color-mix(in srgb, var(--lens-tone) 20%, transparent); }
+        /* Keep the status tint stable when the row is pressed. */
+        &:is(.theme-dark *) { background-color: color-mix(in srgb, var(--lens-tone) 20%, var(--background-primary)); }
     }
     & > :is(.modal-close-button,.modal-header-button:has(svg.lucide-x)) { top: 16px; }
     & .fp-lens-picker .jp.is-inline > .jp-bar {
@@ -633,6 +633,13 @@ body.is-mobile .library-mobile-sheet.library-checkup.library-sheet-short:not(.li
 .library-title-wiki .library-title-wiki-sections label.level-5{padding-inline-start:48px}
 .library-title-wiki .library-title-wiki-sections label.level-6{padding-inline-start:64px}
 .library-title-wiki .library-title-wiki-sections .fd-actions{margin:8px 0;justify-content:space-between}
+body.is-mobile .library-title-wiki .library-title-wiki-sections > .fd-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fd-space-2, 8px);
+    justify-content: flex-start;
+}
 .library-title-wiki .library-title-wiki-sections .fd-btn{min-height:44px;white-space:normal}
 .library-title-wiki .library-title-wiki-preview .library-wiki-p{white-space:pre-line}
 .library-title-wiki .is-first-load{animation:library-title-wiki-in 120ms ease-out}

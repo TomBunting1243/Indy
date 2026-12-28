@@ -49,7 +49,9 @@ class MovieStillsPicker extends MobileModal {
             tile.addEventListener('click', () => {
                 if (tile.disabled) return;
                 this.selectedPaths = this.selectedPaths.includes(path) ? this.selectedPaths.filter(selected => selected !== path) : [...this.selectedPaths, path];
-                save.disabled = !this.selectedPaths.length;
+                const count = this.selectedPaths.length;
+                save.disabled = count === 0;
+                save.setText(count === 0 ? 'Add stills' : count === 1 ? 'Add 1 still' : 'Add ' + count + ' stills');
                 for (const item of tiles) {
                     const position = this.selectedPaths.indexOf(item.path) + 1;
                     item.tile.setAttr('aria-pressed', String(position > 0));

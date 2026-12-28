@@ -82,8 +82,54 @@ it('reserves scrollbar clearance only on mobile inline lists with multiple Libra
     list.firstElementChild!.classList.add('library-editor-suggest-row');
     expect(clearance()).toBeUndefined();
     list.lastElementChild!.classList.add('library-editor-suggest-row');
-    expect(clearance()?.style.paddingInlineEnd).toBe('10px');
+    expect(clearance()?.style.paddingInlineEnd).toBe('16px');
     expect(clearance()?.style.overflow).toBe('');
     host.className = '';
     expect(clearance()).toBeUndefined();
+});
+
+it('keeps Queue readable across dark mobile inline selection states outside forced colors', () => {
+    const css = new CSSStyleSheet();
+    css.replaceSync(readFileSync('src/editor-surfaces.css', 'utf8'));
+    const media = Array.from(css.cssRules).find((rule): rule is CSSMediaRule =>
+        'conditionText' in rule && rule.conditionText === '(forced-colors: none)')!;
+    const blue = Array.from(media.cssRules).find((rule): rule is CSSStyleRule =>
+        'selectorText' in rule && String(rule.selectorText).endsWith('.library-editor-suggest-status.is-blue'));
+    expect(blue?.selectorText).toBe('body.is-mobile.theme-dark .suggestion-container .library-editor-suggest-row .library-editor-suggest-status.is-blue');
+    expect(blue?.style.color).toBe('color-mix(in srgb, var(--color-blue) 60%, var(--text-normal))');
+
+    // Scan 60 painted blue and computed blue, with normal text #dadada.
+    const linear = (channel: number) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    for (const source of [[53, 120, 247], [2, 122, 255]]) {
+        const [r, g, b] = source.map(channel => linear(Math.round(channel * 0.6 + 218 * 0.4)));
+        const foreground = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for (const background of [0x1b, 0x2a, 0x30]) {
+            expect((foreground + 0.05) / (linear(background) + 0.05)).toBeGreaterThanOrEqual(4.5);
+        }
+    }
+});
+
+it('protects Watching in both light rows while retaining the existing selected dark rule', () => {
+    const css = new CSSStyleSheet();
+    css.replaceSync(readFileSync('src/editor-surfaces.css', 'utf8'));
+    const media = Array.from(css.cssRules).find((rule): rule is CSSMediaRule =>
+        'conditionText' in rule && rule.conditionText === '(forced-colors: none)')!;
+    const green = Array.from(media.cssRules).find((rule): rule is CSSStyleRule =>
+        'selectorText' in rule && String(rule.selectorText).includes('.library-editor-suggest-status.is-green'))!;
+    expect(green.style.color).toBe('color-mix(in srgb, var(--color-green) 50%, var(--color-base-100))');
+    const body = document.createElement('body');
+    body.innerHTML = '<div class="suggestion-container"><div class="library-editor-suggest-row"><span class="library-editor-suggest-status is-green"></span></div></div>';
+    const status = body.querySelector('span')!;
+    for (const theme of ['theme-dark', 'theme-light']) {
+        body.className = 'is-mobile ' + theme;
+        status.parentElement!.classList.remove('is-selected');
+        expect(status.matches(green.selectorText)).toBe(theme === 'theme-light');
+        status.parentElement!.classList.add('is-selected');
+        expect(status.matches(green.selectorText)).toBe(true);
+        body.classList.remove('is-mobile');
+        expect(status.matches(green.selectorText)).toBe(false);
+    }
 });

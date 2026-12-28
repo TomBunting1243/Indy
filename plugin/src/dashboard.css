@@ -447,6 +447,7 @@ body.show-inline-title .markdown-source-view.mod-cm6 .cm-sizer>.inline-title.lib
 }
 
 body.is-mobile .fp-lens-picker > .jp.is-inline > .jp-search-filters {
+  &:is(.theme-light *) > .jp-token:not(.is-negated) { color: color-mix(in srgb, var(--text-accent) 52%, var(--text-normal)); }
   & > .jp-token.is-negated { color: color-mix(in srgb, var(--color-red) 46%, var(--text-normal)); }
   & > .jp-token > button { opacity: 1; }
 }
