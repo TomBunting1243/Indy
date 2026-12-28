@@ -22,6 +22,8 @@ export interface ToastAction {
 }
 /** The Notice (or a test double) a toast paints into. */
 export interface ToastHost {
+    /** A sheet owns this surface. Only its initial receipt belongs here. */
+    readonly inline?: boolean;
     hide?(): void;
     setMessage?(content: string | DocumentFragment): unknown;
     containerEl?: HTMLElement;
@@ -143,7 +145,9 @@ function bindContents(doc: Document, key: WindowKey, host: ToastHost, roots: HTM
 }
 
 export interface RecentChange {readonly id: number; readonly label: string; readonly action: string; readonly at: number; stale: boolean; busy: boolean;}
-type RecordedChange = RecentChange & {host: ToastHost; run: () => Promise<void>; press?: () => Promise<void>; options: ToastOptions};
+// The caller owns the feedback surface only for this attempt.
+export type RecentFeedback = (change: RecentChange, failure?: string) => boolean;
+type RecordedChange = RecentChange & {host?: ToastHost; run: () => Promise<void>; press?: (report?: RecentFeedback) => Promise<void>; options: ToastOptions};
 let changes: RecordedChange[] = [], nextId = 0;
 const listeners = new Set<() => void>();
 const changed = () => {for (const fn of listeners) fn();};
@@ -163,21 +167,29 @@ function retryableUndo(error: unknown): boolean {
     );
 }
 
-export async function undoRecent(id: number): Promise<void> {
+function reported(report: RecentFeedback | undefined, entry: RecentChange | undefined, failure?: string): boolean {
+    if (!report || !entry) return false;
+    try {return report(entry, failure);}
+    catch {return false;} // A renderer failure falls back to the receipt, never to the writer.
+}
+
+export async function undoRecent(id: number, report?: RecentFeedback): Promise<void> {
     const entry = changes.find(change => change.id === id);
     if (!entry || entry.stale || entry.busy || entry.options.active?.() === false) return;
-    if (entry.press) {await entry.press(); return;}
+    if (entry.press) {await entry.press(report); return;}
     const owner = session;
     try {
         await entry.run();
-        if (owner !== session || entry.options.active?.() === false) return;
-        open(`Undid ${entry.label}`, [], {...entry.options, host: undefined, duration: DONE}, 'check', false, origins.get(entry));
     } catch (error) {
         if (owner !== session || entry.options.active?.() === false) return;
         const reportError = retryableUndo(error) || error instanceof Error && ('uncertainPaths' in error || 'hasPartialWrites' in error);
         const message = undoFailure(error, entry.label);
+        if (reported(report, entry, message)) return;
         open(message, [], {...entry.options, host: undefined, duration: FAILED}, 'alert-circle', reportError, origins.get(entry));
+        return;
     }
+    if (owner !== session || entry.options.active?.() === false || reported(report, entry)) return;
+    open(`Undid ${entry.label}`, [], {...entry.options, host: undefined, duration: DONE}, 'check', false, origins.get(entry));
 }
 export async function undoLast(): Promise<void> {
     const entry = changes.find(change => !change.stale);
@@ -187,7 +199,9 @@ export async function undoLast(): Promise<void> {
 function record(label: string, action: ToastAction, host: ToastHost, options: ToastOptions): RecordedChange {
     const prior = changes.find(change => change.host === (options.host ?? host));
     let pending: Promise<void> | undefined;
-    const entry: RecordedChange = {id: prior?.id ?? ++nextId, label, action: action.text, at: Date.now(), stale: false, busy: false, host, options,
+    const entry: RecordedChange = {id: prior?.id ?? ++nextId, label, action: action.text, at: Date.now(), stale: false, busy: false,
+        // Dedicated inline controls expire with their sheet. History uses the normal notice route.
+        host: host.inline ? undefined : host, options: host.inline ? {...options, host: undefined} : options,
         run: () => {
             if (pending) return pending;
             entry.busy = true;
@@ -252,17 +266,18 @@ function nativeToast(label: string, actions: ToastAction[], options: ToastOption
     };
     const offer = (action: ToastAction, recorded: boolean, title = action.text) => {
         const offered = host;
-        const press = async (fromHistory: boolean) => {
+        const press = async (fromHistory: boolean, report?: RecentFeedback) => {
             if (closed || busy || offered !== host || !active()) return;
             busy = true;
-            if (fromHistory) offered.hide();
-            try {
-                await (recorded && entry ? entry.run() : action.run());
-                if (action.done) result(action.done, DONE);
-                else close();
-            } catch (error) {
-                if (closed || !active()) return;
+            const failed = (error: unknown) => {
+                if (!active()) return;
                 const message = actionFailure(action, error);
+                if (reported(report, entry, message)) {close(); return;}
+                if (closed) {
+                    // A coalesced successor owns its own controls. Keep late feedback separate.
+                    if (report) new Notice(message, FAILED);
+                    return;
+                }
                 if (!retryableUndo(error)) {result(message, FAILED); return;}
                 // Keep the same guarded continuation and history ID. Never replay
                 // sibling actions or reconstruct the original batch.
@@ -270,10 +285,19 @@ function nativeToast(label: string, actions: ToastAction[], options: ToastOption
                 nativeReceipts.set(host, toast);
                 if (entry) entry.host = host;
                 offer(action, recorded, action.text === 'Undo' ? 'Retry Undo' : action.text);
+            };
+            try {
+                if (fromHistory) offered.hide();
+                try {await (recorded && entry ? entry.run() : action.run());}
+                catch (error) {failed(error); return;}
+                if (closed || !active()) return;
+                if (reported(report, entry) || !action.done) close();
+                else result(action.done, DONE);
             } finally {busy = false;}
         };
+        offered.containerEl?.setAttribute('data-library-native-action', '');
         offered.addButton(title, () => {void press(false);});
-        if (recorded && entry) entry.press = () => press(true);
+        if (recorded && entry) entry.press = report => press(true, report);
     };
     nativeReceipts.set(host, toast);
     for (const action of actions) offer(action, action === original);
@@ -290,7 +314,7 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
     const duration = options.duration ?? SHOW;
     // Injected legacy renderers, persistent recovery and service controllers
     // retain their existing in-place controls and ownership.
-    if (!options.create && (duration > 0 || !actions.length) && !actions.some(action => action.live)
+    if (!options.host?.inline && !options.create && (duration > 0 || !actions.length) && !actions.some(action => action.live)
         && typeof (Notice.prototype as Partial<ActionNotice>).addButton === 'function') {
         return nativeToast(label, actions, options, duration);
     }
@@ -340,7 +364,7 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
     settleNotice(box);
     const failure = (message: string, alongside = false) =>
         open(message, [], {doc, create: options.create, duration: FAILED, active: options.active}, 'alert-circle', alongside, key);
-    const press = (action: ToastAction): Promise<void> => {
+    const press = (action: ToastAction, report?: RecentFeedback): Promise<void> => {
         if (hidden || settled || !active()) return Promise.resolve();
         const undoing = action.text === 'Undo' || action.text === 'Retry Undo';
         const feedback = (error: unknown) => actionFailure(action, error);
@@ -352,12 +376,18 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
         if (busy) return Promise.resolve();
         busy = true; win.clearTimeout(timer);
         for (const button of Array.from(host.messageEl?.querySelectorAll<HTMLButtonElement>('.library-toast-action') ?? [])) button.disabled = true;
-        const finish = () => {busy = false; if (!active()) {toast.hide(); return;} if (action.done) toast.done(action.done); else toast.hide();};
+        const finish = () => {
+            busy = false;
+            if (!active() || reported(report, entry) || !action.done) toast.hide();
+            else toast.done(action.done);
+        };
         const failed = (error: unknown) => {
             busy = false;
             if (!active()) {toast.hide(); return;}
+            const message = feedback(error);
+            if (reported(report, entry, message)) {toast.hide(); return;}
             if (retryableUndo(error) && !hidden && paintable) {
-                fill(paint(feedback(error), 'alert-circle', actions));
+                fill(paint(message, 'alert-circle', actions));
                 box?.addClass?.('is-failed');
                 if (duration > 0) timer = win.setTimeout(() => toast.hide(), FAILED);
                 return;
@@ -365,10 +395,10 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
             // A toast that waits for you (a retained draft's Reopen) stays: the failure shows beside it and the action can be tried again.
             if (duration === 0 && !undoing) {
                 for (const button of Array.from(host.messageEl?.querySelectorAll<HTMLButtonElement>('.library-toast-action') ?? [])) button.disabled = false;
-                failure(feedback(error), true);
+                failure(message, true);
                 return;
             }
-            toast.fail(feedback(error));
+            toast.fail(message);
         };
         try {return Promise.resolve(action.run()).then(finish, failed);} catch (error) {failed(error); return Promise.resolve();}
     };
@@ -436,7 +466,7 @@ function open(label: string, actions: ToastAction[], options: ToastOptions, mark
         current = toast;
     }
     if (duration > 0) timer = win.setTimeout(() => toast.hide(), duration);
-    if (entry) {entry.press = () => press(actions.find(action => action.run === entry.run)!); changed();}
+    if (entry) {entry.press = report => press(actions.find(action => action.run === entry.run)!, report); changed();}
     return toast;
 }
 

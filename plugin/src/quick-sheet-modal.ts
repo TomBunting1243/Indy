@@ -164,7 +164,15 @@ export class QuickSheetBody {
   // 1 · Identity: the cover, the title with its year, and the facts the card shows.
   const identity=root.createDiv({cls:'library-qs-identity'}),art=identity.createDiv({cls:'library-qs-art'}),src=this.deps.images.display(cardPoster(file,fm),'card',file.path);
   if(src){artGlow(this.host.modalEl,src);const img=art.createEl('img',{attr:{src,alt:'',decoding:'async'}});img.onerror=()=>{img.remove();artGlow(this.host.modalEl,null);art.addClass('is-art-missing');setIcon(art,ICON[media.kind]??ICON[media.medium??'']??'file-text');};}else{art.addClass('is-art-missing');setIcon(art,ICON[media.kind]??ICON[media.medium??'']??'file-text');}
-  const copy=identity.createDiv({cls:'library-qs-copy'}),title=copy.createDiv({cls:'library-qs-title',text:media.title});if(media.year)title.createSpan({cls:'library-qs-year',text:' '+media.year});
+  const copy=identity.createDiv({cls:'library-qs-copy'}),title=copy.createDiv({cls:'library-qs-title'});
+  const season=media.kind==='tv-season'&&/\(Season \d+\)$/iu.exec(media.title);
+  if(season){
+   title.append(media.title.slice(0,season.index));
+   title.createSpan({cls:'library-qs-season',text:season[0]});
+  }else if(media.year&&root.ownerDocument.body.classList.contains('is-mobile')){
+   title.createSpan({cls:'library-qs-name',text:media.title});
+  }else title.setText(media.title);
+  if(media.year)title.createSpan({cls:'library-qs-year',text:' '+media.year});
   const facts=mediaFacts(media);if(facts)copy.createDiv({cls:'library-qs-meta',text:facts});
   // Identity stays in the scrolling body; native Close remains in the fixed sheet chrome.
   if(showPlot&&media.medium)void this.loadPlot(identity);
@@ -781,7 +789,9 @@ export class QuickSheetBody {
  mountReview(group:HTMLElement):HTMLElement {
   const {app,file}=this.deps,row=new Setting(group).setName('Review');row.settingEl.addClass('library-qs-review');
   const state=(code:string)=>{row.settingEl.dataset.reviewSave=code;};
-  const area=new TextAreaComponent(row.controlEl);area.inputEl.rows=3;area.setDisabled(true);describeAutosave(row.settingEl,area.inputEl);
+  const area=new TextAreaComponent(row.controlEl);area.inputEl.rows=3;area.setDisabled(true);
+  area.inputEl.setAttribute('aria-label','Review');
+  describeAutosave(row.settingEl,area.inputEl);
   const refusal=row.settingEl.querySelector('.setting-item-info')?.createDiv({cls:'setting-item-description',attr:{role:'status'}});
   let saved='',owned:string|undefined,ready=false,revision=0,inputRevision=0,requested:string|undefined,attempted:{value:string;version:number}|undefined;
   area.inputEl.addEventListener('input',()=>{if(this.active())inputRevision++;});

@@ -71,10 +71,11 @@ describe('native Movie stills', () => {
     it('adds selected images in order through the sheet and Undoes the original bytes', async () => {
         const f = fixture(), pending = f.stills();
         await vi.waitFor(() => expect(button('Add stills')?.disabled).toBe(true));
+        for (const img of document.querySelectorAll('.library-shot-tile img')) img.dispatchEvent(new Event('load'));
         document.querySelector<HTMLButtonElement>('[aria-label="Still 2"]')!.click();
         document.querySelector<HTMLButtonElement>('[aria-label="Still 1"]')!.click();
         expect(f.writes).toEqual([]);
-        button('Add stills')!.click();
+        button('Add 2 stills')!.click();
         await pending;
         expect(f.metadata.images).toHaveBeenCalledExactlyOnceWith(17);
         const after = await f.app.vault.adapter.read(moviePath);
@@ -93,15 +94,66 @@ describe('native Movie stills', () => {
         const hostSelection = window.getSelection()!;
         Object.assign(modal, {selection: hostSelection});
         const tiles = [...document.querySelectorAll<HTMLButtonElement>('.library-shot-tile')];
+        for (const tile of tiles) tile.querySelector('img')!.dispatchEvent(new Event('load'));
         tiles[1].click();
+        expect(button('Add 1 still')?.disabled).toBe(false);
         tiles[0].click();
+        expect(button('Add 2 stills')?.disabled).toBe(false);
         expect(tiles.map(tile => tile.textContent)).toEqual(['2', '1']);
         tiles[1].click();
+        expect(button('Add 1 still')?.disabled).toBe(false);
         expect(tiles.map(tile => tile.textContent)).toEqual(['1', '']);
         tiles[0].click();
         expect(button('Add stills')?.disabled).toBe(true);
         expect(Reflect.get(modal, 'selection')).toBe(hostSelection);
         button('Cancel')!.click();
+        await pending;
+        expect(f.writes).toEqual([]);
+    });
+
+    it('selects only loaded stills and keeps focus, order and scroll through a partial failure', async () => {
+        const f = fixture({images: async () => ({backdrops: ['one','two','three'].map(name => image('/' + name + '.jpg'))})});
+        const pending = f.stills();
+        await vi.waitFor(() => expect(button('Add stills')?.disabled).toBe(true));
+        const [first, second, third] = document.querySelectorAll<HTMLButtonElement>('.library-shot-tile');
+        const scroll = first.parentElement!.parentElement!;
+        first.click();
+        expect(first.disabled).toBe(true);
+        expect(first.getAttribute('aria-pressed')).toBe('false');
+        expect(button('Add stills')!.disabled).toBe(true);
+        for (const tile of [third, second]) {
+            const img = tile.querySelector('img')!;
+            expect(img.getAttribute('loading')).toBe('lazy');
+            img.dispatchEvent(new Event('load'));
+            tile.click();
+        }
+        second.focus();
+        scroll.scrollTop = 100;
+        first.querySelector('img')!.dispatchEvent(new Event('error'));
+        expect(first.isConnected).toBe(false);
+        expect(document.querySelector('.library-shots-status')?.textContent).toBe('1 still unavailable');
+        expect(document.activeElement).toBe(second);
+        expect(scroll.scrollTop).toBe(100);
+        expect([third.textContent, second.textContent]).toEqual(['1','2']);
+        expect(button('Add 2 stills')?.disabled).toBe(false);
+        button('Cancel')!.click();
+        await pending;
+        expect(f.writes).toEqual([]);
+    });
+
+    it('offers only Close once every still has failed', async () => {
+        const f = fixture(), pending = f.stills();
+        await vi.waitFor(() => expect(button('Add stills')?.disabled).toBe(true));
+        const [first, last] = document.querySelectorAll('.library-shot-tile img');
+        first.dispatchEvent(new Event('error'));
+        expect(button('Add stills')?.disabled).toBe(true);
+        expect(button('Cancel')?.disabled).toBe(false);
+        last.dispatchEvent(new Event('error'));
+        expect(document.querySelector('.library-shot-tile')).toBeNull();
+        expect(document.querySelector('.library-shots-status')?.textContent).toBe('Couldn’t load stills. Check your connection and try again.');
+        expect(button('Add stills')).toBeUndefined();
+        expect(button('Cancel')).toBeUndefined();
+        button('Close')!.click();
         await pending;
         expect(f.writes).toEqual([]);
     });

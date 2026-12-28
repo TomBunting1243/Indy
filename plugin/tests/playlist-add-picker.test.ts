@@ -9,7 +9,7 @@ vi.mock('../src/mobile-sheet', () => ({MobileSuggestModal: class {
     setPlaceholder() {} selectSuggestion(row: PlaylistAddItem) {this.selected(row);} close() {this.modalEl.remove();}
 }}));
 installObsidianDom();
-afterEach(() => {vi.useRealTimers(); document.body.replaceChildren();});
+afterEach(() => {vi.useRealTimers(); document.body.classList.remove('is-mobile'); document.body.replaceChildren();});
 function fixture(medium: 'movie' | 'book' | 'game' = 'movie') {
     vi.useFakeTimers(); const mock = createMockApp(), files = [new TFile('Library/Movies/Helm.md'), new TFile('Library/Movies/Helmsman.md')];
     mock.addFile('Library/Movies/Owned.md', '');
@@ -23,6 +23,23 @@ function fixture(medium: 'movie' | 'book' | 'game' = 'movie') {
     return {modal, get, search, request, books, library, catalogue, files};
 }
 describe('playlist catalogue picker', () => {
+    it.each(['movie', 'game', 'book'] as const)('distinguishes an empty mobile %s library from a search miss', medium => {
+        const desktop = fixture(medium);
+        expect(desktop.get('z')).toEqual([]);
+        expect(desktop.modal.emptyStateText).toBe("Every title's already here");
+        document.body.classList.add('is-mobile');
+        const mobile = fixture(medium);
+        expect(mobile.get(' z ')).toEqual([]);
+        expect(mobile.modal.emptyStateText).toBe('No matching titles');
+        expect(mobile.get('h')).toHaveLength(2);
+        const empty = new PlaylistAddPicker(createMockApp().app, [], medium, {} as never, 'Test', vi.fn(), vi.fn());
+        for (const query of ['', 'x', '  ']) {
+            expect(empty.getSuggestions(query)).toEqual([]);
+            expect(empty.emptyStateText).toBe(query.trim() ? 'No matching titles' : 'No more titles to add from your library');
+        }
+        expect(mobile.get('zz')).toEqual([{kind: 'status', text: expect.stringMatching(/^Searching /u)}]);
+        mobile.modal.close();
+    });
     it('lists all library files on empty input, fuzzy matches on one character and never fetches below two', async () => {
         const f = fixture(); expect(f.get('')).toEqual(f.files.map(file => ({kind: 'library', file})));
         expect(f.get('h')).toHaveLength(2); await vi.advanceTimersByTimeAsync(300); expect(f.search).not.toHaveBeenCalled();

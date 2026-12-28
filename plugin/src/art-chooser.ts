@@ -126,24 +126,45 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
             onOpen(): void {
                 this.modalEl.addClasses(['library-art-modal', 'library-ui', `is-${role}`]);
                 this.setTitle(role === 'poster' ? 'Change poster' : 'Change banner');
-                this.contentEl.createEl('p', {cls: 'library-document-path', text: 'Save in ' + artFolder(file)});
-                const body = this.contentEl.createDiv({cls: 'library-art-body'}), errorEl = this.contentEl.createDiv({cls: 'library-art-error'});
-                const download = this.contentEl.createEl('button', {text: 'Download current poster', cls: 'library-art-download', attr: {type: 'button'}});
-                download.hidden = true;
+                const mobilePoster = role === 'poster' && this.modalEl.classList.contains('library-mobile-sheet');
+                const destinationRow = mobilePoster ? this.contentEl.createDiv({cls: 'library-art-destination'}) : undefined;
+                const destination = (destinationRow ?? this.contentEl).createEl('p', {cls: 'library-document-path', text: 'Save in ' + artFolder(file)});
+                const body = this.contentEl.createDiv({cls: 'library-art-body'});
+                const errorEl = this.contentEl.createDiv({cls: 'library-art-error', attr: {role: 'alert', 'aria-atomic': 'true'}});
+                const download = (destinationRow ?? this.contentEl).createEl('button', {text: 'Download current poster', cls: 'library-art-download', attr: {type: 'button'}});
                 let currentUrl: string | null = null;
+                let loading = false;
+                let retry: HTMLButtonElement | undefined;
                 const actions = this.contentEl.createDiv({cls: 'modal-button-container'});
                 const cancel = actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
                 cancel.addEventListener('click', () => this.close());
                 const primary = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
                 const sync = () => {
-                    download.disabled = !currentUrl || this.saving || this.uncertain;
-                    primary.disabled = !this.picked || this.saving || this.uncertain;
-                    primary.setText(this.saving ? 'Saving…' : role === 'poster' ? 'Use this poster' : 'Use this banner');
+                    const tiles = body.querySelectorAll<HTMLButtonElement>('button[data-id]');
                     const more = body.querySelector<HTMLButtonElement>('.library-art-more');
-                    if (more) more.disabled = this.saving || this.uncertain;
-                    for (const tile of Array.from(body.querySelectorAll<HTMLButtonElement>('button[data-id]'))) {
+                    if (more) {
+                        if (this.uncertain) more.hidden = true;
+                        more.disabled = more.hidden || this.saving;
+                    }
+                    if (retry) {
+                        retry.hidden = this.uncertain;
+                        retry.disabled = this.saving || this.uncertain;
+                    }
+                    download.hidden = !currentUrl || this.uncertain;
+                    download.disabled = download.hidden || this.saving;
+                    primary.hidden = !tiles.length || this.uncertain;
+                    primary.disabled = primary.hidden || !this.picked || this.saving;
+                    primary.setText(this.saving ? 'Saving…' : role === 'poster' ? 'Use this poster' : 'Use this banner');
+                    const canChoose = !primary.hidden || more?.hidden === false;
+                    destination.hidden = this.uncertain || (!loading && !canChoose && download.hidden);
+                    if (destinationRow) destinationRow.hidden = destination.hidden;
+                    const closeOnly = destination.hidden && (!retry || retry.hidden);
+                    cancel.setText(closeOnly ? 'Close' : 'Cancel');
+                    cancel.toggleClass('library-art-close', closeOnly);
+                    for (const tile of Array.from(tiles)) {
                         const picked = tile.dataset.id === this.picked?.id;
-                        tile.toggleClass('is-picked', picked); tile.setAttr('aria-pressed', String(picked)); tile.disabled = this.saving || this.uncertain;
+                        tile.toggleClass('is-picked', picked); tile.setAttr('aria-pressed', String(picked));
+                        tile.disabled = this.saving || this.uncertain || !tile.classList.contains('is-loaded');
                     }
                 };
                 const save = (run: () => Promise<() => Promise<void>>) => {
@@ -154,9 +175,20 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         if (this.closed) return;
                         this.saving = false; cancel.disabled = false;
                         this.uncertain = error instanceof AttachmentChanged || error instanceof Error && 'hasPartialWrites' in error;
+                        if (this.uncertain) {
+                            // Downloading the current poster can finish before alternatives arrive.
+                            // Retire that lookup before revealing the recovery instructions.
+                            this.generation++;
+                            body.hidden = true;
+                            if (loading) body.empty();
+                            loading = false;
+                            this.picked = null;
+                            currentUrl = null;
+                        }
                         errorEl.setText(this.uncertain && error instanceof Error ? error.message
                             : role === 'poster' ? 'Couldn’t save that poster · try again' : 'Couldn’t save that banner · try again');
                         sync();
+                        errorEl.scrollIntoView?.({block: 'start'});
                     });
                 };
                 primary.addEventListener('click', () => {
@@ -169,7 +201,9 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                     save(() => writeCurrentPoster(note, lookup, url, sources, edits, options, (target, init) => this.modalEl.ownerDocument.defaultView!.fetch(target, init)));
                 });
                 const load = async () => {
-                    const generation = ++this.generation; this.picked = null; body.empty(); errorEl.empty(); primary.hidden = false; sync();
+                    if (this.saving || this.uncertain || this.closed || loading) return;
+                    loading = true; retry = undefined; currentUrl = null;
+                    const generation = ++this.generation; this.picked = null; body.empty(); errorEl.empty(); sync();
                     const skeleton = body.createDiv({cls: 'library-shots-grid library-art-grid'});
                     for (let i = 0; i < 8; i++) skeleton.createDiv({cls: 'library-shot-tile is-placeholder'});
                     try {
@@ -182,7 +216,6 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             await this.lookup.verify();
                             if (this.closed || generation !== this.generation) return;
                             currentUrl = currentPosterUrl(kind, this.note.fm);
-                            download.hidden = !currentUrl;
                             sync();
                         }
                         const loaded = (await sources.load(file, kind, role, this.lookup)).flatMap(option => {
@@ -195,22 +228,40 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         this.lookup.check();
                         body.empty();
                         const {fm} = this.note;
-                        const current = stringValue((role === 'poster' ? fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url : fm.display_banner ?? fm.Banner ?? fm.banner ?? fm.banner_url) ?? '');
+                        const current = stringValue((role === 'poster'
+                            ? fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url ?? currentPosterUrl(kind, fm)
+                            : fm.display_banner ?? fm.Banner ?? fm.banner ?? fm.banner_url) ?? '');
                         const currentSrc = createImages(app).display(current, role === 'poster' ? 'cover' : 'banner', file.path);
-                        if (currentSrc) {
-                            body.createDiv({cls: 'library-art-heading', text: 'Current'});
-                            const grid = body.createDiv({cls: 'library-shots-grid library-art-grid'}), tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
-                            this.image(tile, currentSrc, 'Current');
+                        if (current.trim()) {
+                            const reference = mobilePoster ? body.createDiv({cls: 'library-art-reference'}) : body;
+                            const heading = reference.createDiv({cls: 'library-art-heading', text: 'Current'});
+                            const unavailable = () => {
+                                heading.setAttr('role', 'status');
+                                heading.setAttr('aria-live', 'polite');
+                                heading.setText(`Current ${role} preview unavailable.`);
+                            };
+                            if (!currentSrc) unavailable();
+                            else {
+                                const grid = reference.createDiv({cls: 'library-shots-grid library-art-grid'});
+                                const tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
+                                // Capture a non-bubbling image error before assigning the source.
+                                tile.addEventListener('error', event => {
+                                    if (this.closed || generation !== this.generation || !body.contains(reference) || grid.parentElement !== reference
+                                        || heading.parentElement !== reference || event.target !== tile.querySelector('img')) return;
+                                    grid.remove();
+                                    unavailable();
+                                }, {capture: true, once: true});
+                                this.image(tile, currentSrc, 'Current');
+                            }
                         }
                         const identity = artIdentity(current);
                         const options = current ? loaded.filter(option => artIdentity(option.full) !== identity && artIdentity(option.thumb) !== identity) : loaded;
-                        const empty = () => {
-                            if (!current) primary.hidden = true;
+                        if (!options.length) {
                             body.createDiv({cls: 'library-shots-empty', text: current
                                 ? role === 'poster' ? 'No other posters found' : 'No other banners found'
                                 : role === 'poster' ? 'No posters found for this title' : 'No banners found for this title'});
-                        };
-                        if (!options.length) {empty(); return;}
+                            return;
+                        }
                         // A custom image grid follows the screenshot chooser; no native control picks art.
                         const both = options.some(o => o.group === 'English') && options.some(o => o.group === 'Other');
                         const groups = new Map<string, {grid: HTMLElement; heading?: HTMLElement}>(), failed = new Set<string>(), drawn = new Set<string>();
@@ -223,51 +274,72 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             for (const [group, section] of groups) {
                                 const count = options.filter(o => o.group === group && !failed.has(o.id)).length;
                                 section.heading?.setText(`${group}  ${count}`);
-                                if (section.heading) section.heading.hidden = count === 0;
+                                // Undrawn options still count toward Show all. Mounted tiles can be waiting for lazy images.
+                                if (mobilePoster) section.grid.hidden = !section.grid.childElementCount;
+                                if (section.heading) section.heading.hidden = count === 0 || section.grid.hidden;
                             }
                             const live = options.filter(o => !failed.has(o.id));
                             more.setText(`Show all ${live.length}`); more.hidden = live.every(o => drawn.has(o.id));
-                            if (!live.length) {for (const {grid} of groups.values()) grid.remove(); empty();}
+                            if (!live.length) {
+                                for (const {grid} of groups.values()) grid.remove();
+                                body.createDiv({cls: 'library-shots-empty', text: role === 'poster'
+                                    ? 'Couldn’t load poster previews. Check your connection and try again.'
+                                    : 'Couldn’t load banner previews. Check your connection and try again.'});
+                            }
                         };
                         const draw = (option: ArtOption, index: number) => {
                             if (drawn.has(option.id) || failed.has(option.id)) return;
                             drawn.add(option.id);
                             const tile = groups.get(option.group)!.grid.createEl('button', {cls: 'library-shot-tile', attr: {type: 'button', 'data-id': option.id, 'aria-pressed': 'false'}});
-                            this.image(tile, option.thumb, `${role === 'poster' ? 'Poster' : 'Banner'} ${index + 1}`).addEventListener('error', () => {
+                            tile.disabled = true;
+                            const ready = () => {tile.disabled = this.saving || this.uncertain || this.closed || failed.has(option.id);};
+                            this.image(tile, option.thumb, `${role === 'poster' ? 'Poster' : 'Banner'} ${index + 1}`, ready).addEventListener('error', () => {
+                                if (this.closed || generation !== this.generation) return;
                                 failed.add(option.id); tile.remove(); if (this.picked?.id === option.id) this.picked = null; counts(); sync();
                             }, {once: true});
-                            tile.addEventListener('click', () => {if (this.saving || this.uncertain) return; this.picked = this.picked?.id === option.id ? null : option; errorEl.empty(); sync();});
+                            tile.addEventListener('click', () => {
+                                if (tile.disabled || this.closed || this.saving || this.uncertain || failed.has(option.id)) return;
+                                this.picked = this.picked?.id === option.id ? null : option;
+                                errorEl.empty(); sync();
+                            });
                         };
                         options.slice(0, 24).forEach(draw); counts();
-                        more.addEventListener('click', () => {if (this.saving || this.uncertain) return; options.forEach(draw); counts(); sync();}); sync();
+                        more.addEventListener('click', () => {if (more.disabled) return; options.forEach(draw); counts(); sync();});
                     } catch (cause) {
                         if (this.closed || generation !== this.generation) return;
                         const error = await checkedFailure(cause, this.lookup);
                         if (this.closed || generation !== this.generation) return;
-                        body.empty(); primary.hidden = true;
+                        body.empty();
                         if (error instanceof BookArtUnavailable) {
                             body.createDiv({cls: 'library-shots-empty', text: error.message});
                             return;
                         }
                         if (!this.note || error instanceof AttachmentChanged) {
                             this.uncertain = true;
-                            sync();
                             body.createDiv({cls: 'library-shots-empty', text: error instanceof AttachmentChanged
                                 ? error.message : 'The title is unavailable. Reopen the note and choose again.'});
                             return;
                         }
                         const message = error instanceof Error && /^(?:TMDB|IGDB) isn’t set up in Library’s settings$/u.test(error.message) ? error.message : role === 'poster' ? 'Couldn’t load posters · try again' : 'Couldn’t load banners · try again';
                         body.createDiv({cls: 'library-shots-empty', text: message});
-                        body.createEl('button', {text: 'Try again', attr: {type: 'button'}}).addEventListener('click', () => void load());
+                        retry = body.createEl('button', {text: 'Try again', attr: {type: 'button'}});
+                        retry.addEventListener('click', () => void load());
+                    } finally {
+                        if (!this.closed && generation === this.generation) {
+                            loading = false;
+                            sync();
+                        }
                     }
                 };
                 void load();
             }
-            private image(tile: HTMLElement, src: string, label: string): HTMLImageElement {
+            private image(tile: HTMLElement, src: string, label: string, ready?: () => void): HTMLImageElement {
                 const selectable = tile.matches('button');
-                const image = tile.createEl('img', {attr: {src, alt: selectable ? '' : label, loading: 'lazy', decoding: 'async'}});
-                image.addEventListener('load', () => tile.addClass('is-loaded'), {once: true});
-                if (image.complete && image.naturalWidth) tile.addClass('is-loaded');
+                const image = tile.createEl('img', {attr: {alt: selectable ? '' : label, loading: 'lazy', decoding: 'async'}});
+                const loaded = () => {tile.addClass('is-loaded'); ready?.();};
+                image.addEventListener('load', loaded, {once: true});
+                image.src = src;
+                if (image.complete && image.naturalWidth) loaded();
                 if (selectable) {
                     setIcon(tile.createSpan({cls: 'library-shot-check'}), 'check');
                     tile.createSpan({cls: 'library-visually-hidden', text: label});

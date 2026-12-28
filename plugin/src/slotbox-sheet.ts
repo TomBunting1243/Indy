@@ -1,4 +1,5 @@
-import {ButtonComponent, DropdownComponent, Notice, Setting, SettingGroup, SuggestModal, TextAreaComponent, type App, type TFile, type TextComponent} from 'obsidian';
+import {ButtonComponent, DropdownComponent, Notice, Setting, SettingGroup, TextAreaComponent, type App, type TFile, type TextComponent} from 'obsidian';
+import {NativePrompt} from './native-prompt';
 import {button} from './kit/button';
 import {DraftModal, guardDraft} from './draft-guard';
 import {bindOwnedRoot} from './mobile-sheet';
@@ -42,7 +43,9 @@ export class SlotboxSheet extends DraftModal {
             input = text.setValue(title).onChange(value => {title = value; error.empty(); update();});
         });
         const row = group.createDiv({cls: 'setting-item library-slotbox-thought'});
-        const area = new TextAreaComponent(row).setPlaceholder('Your thought').onChange(value => {thought = value;});
+        const label = row.createEl('label');
+        label.createSpan({cls: 'setting-item-name', text: 'Your thought'});
+        const area = new TextAreaComponent(label).setPlaceholder('Optional').onChange(value => {thought = value;});
         area.inputEl.setAttribute('aria-label', 'Your thought');
 
         // List folder handles only on an explicit sheet open. A dropdown change is still a draft.
@@ -109,7 +112,8 @@ export class SlotboxSheet extends DraftModal {
             save.setDisabled(blocked || pending() || !path || checking || !!existing);
             let text = path ?? (draft ? 'Choose a valid title' : 'Choose an existing folder on this device');
             if (!choices.size) text = 'Create a folder in your vault, then reopen this sheet';
-            else if (pending() && !draft) text = 'Stop using this folder on this device';
+            else if (pending() && !draft) text = 'Select “Save choice” to stop using this folder on this device.';
+            else if (pending() && draft) text = (path ?? draft.path + '\nChoose a valid title.') + '\nSelect “Save choice” before saving the note.';
             else if (!pending() && existing) text = 'Already saved in ' + existing;
             if (!ready) text = bookUnavailable;
             else if (stale) text = changedFolder;
@@ -136,6 +140,13 @@ export class SlotboxSheet extends DraftModal {
         this.draftGuard = guardDraft(this, 'activity', () => input.inputEl.value !== initialTitle || !!area.inputEl.value);
         this.cleanup = () => {owner.abort(); off(); this.draftGuard?.dispose();};
         refresh();
+        if (this.modalEl.hasClass('library-mobile-sheet')) {
+            // Start at the passage. Leave later focus and caret reveal to the sheet.
+            this.titleEl.tabIndex = -1;
+            this.titleEl.focus({preventScroll: true});
+            this.contentEl.scrollTop = 0;
+            return;
+        }
         this.frame = this.modalEl.ownerDocument.defaultView?.requestAnimationFrame(() => {
             this.frame = 0;
             if (applied) area.inputEl.focus({preventScroll: true});
@@ -149,18 +160,18 @@ export class SlotboxSheet extends DraftModal {
     }
 }
 
-class HighlightPicker extends SuggestModal<Highlight> {
+class HighlightPicker extends NativePrompt<Highlight> {
     private readonly folder?: HighlightFolder;
     private releaseLook?: () => void;
     constructor(app: App, private file: TFile, private highlights: readonly Highlight[], private index: SlotboxIndex,
         private current: () => boolean, allSaved: boolean) {
         super(app);
         this.folder = index.folder();
-        this.setPlaceholder(allSaved ? 'Choose a saved highlight' : `${highlights.length} unsaved highlights`);
+        this.setPlaceholder(allSaved ? 'Choose a saved highlight' : `${highlights.length} unsaved highlight${highlights.length === 1 ? '' : 's'}`);
     }
     onOpen(): void {
-        void super.onOpen();
         this.modalEl.addClass('library-highlight-picker');
+        super.onOpen();
         this.releaseLook ??= bindOwnedRoot(this.app, this.modalEl);
     }
     onClose(): void {
@@ -168,7 +179,11 @@ class HighlightPicker extends SuggestModal<Highlight> {
         super.onClose();
     }
     getSuggestions(query: string): Highlight[] {return this.highlights.filter(h => plainQuote(h.quote).toLocaleLowerCase().includes(query.toLocaleLowerCase()));}
-    renderSuggestion(highlight: Highlight, el: HTMLElement): void {el.setText(plainQuote(highlight.quote).slice(0, 90));}
+    renderSuggestion(highlight: Highlight, el: HTMLElement): void {
+        const text = plainQuote(highlight.quote);
+        el.setAttribute('aria-label', text);
+        el.createDiv({cls: 'library-highlight-excerpt', text});
+    }
     onChooseSuggestion(highlight: Highlight): void {
         if (this.current() && this.index.folder() === this.folder) {
             new SlotboxSheet(this.app, this.file, highlight, this.index, undefined, this.current).open();

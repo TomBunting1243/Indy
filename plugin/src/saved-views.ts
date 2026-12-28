@@ -1,3 +1,4 @@
+import {bindHistoryDismiss} from './history-dismiss';
 import {offerPlaylist, snapshotRows} from './search-playlist-entry';
 import {Menu, TFile} from 'obsidian';
 import {MEDIA} from './dashboard-media';
@@ -103,7 +104,7 @@ export class SavedViews extends MobileModal {
 
     // Measure only inside this sheet. Desktop scrolls the modal, while other
     // presentations can scroll its content. Never retain a node across draws.
-    private rowPosition(item: HTMLButtonElement) {
+    private rowPosition(item: HTMLElement) {
         const win = item.ownerDocument.defaultView;
         if (!win || !this.modalEl.contains(item)) return;
         for (let port = item.parentElement; port; port = port.parentElement) {
@@ -228,19 +229,11 @@ export class SavedViews extends MobileModal {
         this.contentEl.empty();
         const root = this.contentEl.createDiv('history-body fd');
         const nav = root.createDiv('history-nav');
-        // Keep a keyboard-reachable Done when the desktop host supplies its own visible close.
-        const close = this.modalEl.querySelector<HTMLElement>('.modal-close-button:not([disabled],[hidden],[aria-disabled="true"])');
-        const win = root.ownerDocument.defaultView;
-        if (!viewing && close && win && !this.modalEl.matches('.library-mobile-sheet, .is-mobile *')
-            && !win.matchMedia?.('(any-pointer: coarse)').matches) {
-            const rect = close.getBoundingClientRect(), style = win.getComputedStyle(close);
-            if (rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.pointerEvents !== 'none'
-                && style.opacity !== '0') nav.addClass('saved-keyboard-dismiss');
-        }
         const back = viewing && button(nav, {kind: 'quiet', label: 'Back', icon: 'chevron-left', signal, onClick: () => {
             if (current() && !this.busy) this.load(undefined, viewing);
         }});
         const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => {if (current()) this.close();}});
+        bindHistoryDismiss(this.modalEl, done, signal, !viewing);
         const failure = !store.available && stateLine(root, {kind: 'failed', signal,
             text: 'Saved searches are unavailable. Check your local data or search file.',
             action: {label: 'Try again', onClick: () => {if (current()) this.load();}}});
@@ -389,11 +382,30 @@ export class SavedViews extends MobileModal {
             } else destination?.focus();
             return destination;
         };
+        // The keyboard can leave room for exactly the filter and one row.
+        // Reposition only on focus, a changed query or a resized local port.
+        const revealFilter = () => {
+            if (!current() || input.ownerDocument.activeElement !== input || !this.modalEl.classList.contains('library-sheet-compact')) return;
+            const position = this.rowPosition(input);
+            if (position) position.port.scrollTop += position.offset - 8;
+        };
+        const Observer = input.ownerDocument.defaultView?.ResizeObserver;
+        if (this.modalEl.classList.contains('library-mobile-sheet')) {
+            input.addEventListener('focus', revealFilter, {signal});
+            if (Observer) {
+                const resize = new Observer(revealFilter);
+                resize.observe(this.contentEl);
+                signal.addEventListener('abort', () => resize.disconnect(), {once: true});
+            }
+        }
+        let lastQuery = input.value;
         input.addEventListener('input', () => {
             if (!current() || this.busy) return;
             limit = pageSize;
             if (!viewing) {this.limit = limit; this.filter = input.value;}
             paint();
+            if (input.value !== lastQuery) revealFilter();
+            lastQuery = input.value;
         });
         if (!paint(restore)) {
             this.modalEl.scrollTop = 0;

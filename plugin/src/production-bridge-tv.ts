@@ -836,6 +836,10 @@ export class TvProductionBridge implements ProductionBridge {
                     const episodes = scope?.episodes ?? await this.deps.episodesOf(file);
                     checkReview();
                     if (current && !current()) return undefined;
+                    if (!episodes.length) {
+                        undoNotice('No episodes in this season');
+                        return undefined;
+                    }
                     const items: PickerEpisode[] = episodes.map(e => ({n: e.n, title: e.title ?? `Episode ${e.n}`, code: e.code ?? '', aired: e.aired ?? '', watched: Boolean(e.watched), watchedDate: e.watchedDate ?? '', grade: e.grade ?? ''}));
                     new EpisodePicker(app, items, item => this.deps.isAired(episodes.find(e => e.n === item.n)!), item => {
                         const episode = episodes.find(e => e.n === item.n);

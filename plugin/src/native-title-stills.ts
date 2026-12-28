@@ -1,3 +1,4 @@
+import {shotPreviews} from './shot-previews';
 import {Notice, type App, type TFile} from 'obsidian';
 import {MobileModal} from './mobile-sheet';
 import {imageSection} from './image-section';
@@ -31,7 +32,8 @@ class MovieStillsPicker extends MobileModal {
         this.modalEl.addClass('library-shots-modal');
         const grid = this.contentEl.createDiv({cls: 'library-shots-grid'});
         const actions = this.contentEl.createDiv({cls: 'modal-button-container'});
-        actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}}).addEventListener('click', () => this.close());
+        const cancel = actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
+        cancel.addEventListener('click', () => this.close());
         const save = actions.createEl('button', {text: 'Add stills', cls: 'mod-cta', attr: {type: 'button'}});
         save.disabled = true;
         save.addEventListener('click', () => {
@@ -39,14 +41,17 @@ class MovieStillsPicker extends MobileModal {
             this.result = [...this.selectedPaths];
             this.close();
         });
+        const preview = shotPreviews(grid, 'stills', this.paths.length, {cancel, primary: save});
         const tiles = this.paths.map((path, index) => {
             const tile = grid.createEl('button', {cls: 'library-shot-tile', attr: {type: 'button', 'aria-pressed': 'false', 'aria-label': 'Still ' + (index + 1)}});
-            const img = tile.createEl('img', {attr: {src: imageUrl(path, 300), alt: '', loading: 'lazy', decoding: 'async'}});
-            img.addEventListener('load', () => tile.addClass('is-loaded'), {once: true});
+            preview(tile, imageUrl(path, 300));
             const badge = tile.createSpan({cls: 'library-shot-order'});
             tile.addEventListener('click', () => {
+                if (tile.disabled) return;
                 this.selectedPaths = this.selectedPaths.includes(path) ? this.selectedPaths.filter(selected => selected !== path) : [...this.selectedPaths, path];
-                save.disabled = !this.selectedPaths.length;
+                const count = this.selectedPaths.length;
+                save.disabled = count === 0;
+                save.setText(count === 0 ? 'Add stills' : count === 1 ? 'Add 1 still' : 'Add ' + count + ' stills');
                 for (const item of tiles) {
                     const position = this.selectedPaths.indexOf(item.path) + 1;
                     item.tile.setAttr('aria-pressed', String(position > 0));

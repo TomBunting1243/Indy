@@ -97,6 +97,18 @@ body:not(.is-mobile) .modal.library-setup-metadata {
   color: var(--text-on-accent);
   &:hover { background-color: oklch(from var(--interactive-accent-hover) min(l, .46) c h); }
 }
+@media (forced-colors: none) {
+  body.is-mobile.theme-dark .modal.library-setup-metadata > .metadata-actions > button.mod-cta:enabled:not([aria-disabled="true"], .mod-warning, .mod-destructive) {
+    /* A light host accent may supply dark text. Pair the capped fill with white. */
+    background-color: color-mix(in srgb, var(--interactive-accent) 45%, black);
+    background-color: oklch(from var(--interactive-accent) min(l, .51) c h);
+    color: white;
+    &:is(:hover, :active) {
+      background-color: color-mix(in srgb, var(--interactive-accent-hover) 40%, black);
+      background-color: oklch(from var(--interactive-accent-hover) min(l, .46) c h);
+    }
+  }
+}
 .is-mobile .modal.library-setup-metadata {
   & .modal-header { justify-content: flex-start; }
   & .modal-title { flex: 1; margin-inline-start: 0; text-align: start; }
@@ -108,55 +120,45 @@ body:not(.is-mobile) .modal.library-setup-metadata {
 body.is-mobile .modal-container:has(> .modal.library-setup-metadata) {
   padding: 0;
 }
+/* The setup guide replaces the content in this same native modal. */
 body.is-mobile .modal.library-setup-metadata {
-  --setup-top: max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px));
-  --setup-bottom: max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px));
-  position: fixed;
-  inset: 0;
-  box-sizing: border-box;
+  /* Native modal outside .library-kit. Supply the spacing used by the shared setup shell. */
+  --fd-space-2: 8px;
+  --fd-space-3: 12px;
+  --fd-space-4: 16px;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100dvh;
-  max-width: none;
-  max-height: 100dvh;
-  margin: 0;
-  padding: var(--setup-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-  & .modal-header {
-    flex: none;
+  & :is(a, button.metadata-help) { color: var(--fv-accent-ink, color-mix(in srgb, var(--link-color) 62%, var(--text-normal))); }
+  & > .modal-content {
+    flex: 1;
+    margin: 0;
+    max-height: none;
+    padding-block: 0 var(--fd-space-4);
+    overscroll-behavior: contain;
+  }
+  & > .modal-header {
     display: flex;
     align-items: center;
-    position: static;
-    min-height: 60px;
-    margin: 0;
-    padding: 8px 68px 8px 16px;
-  }
-  & .modal-title {
-    display: block;
-    min-width: 0;
+    flex: none;
     position: static;
     margin: 0;
-    padding: 0;
-    transform: none;
-    translate: none;
+    padding: var(--setup-gap) calc(var(--setup-right) + 44px + var(--fd-space-2)) var(--fd-space-2) var(--setup-left);
+    min-height: calc(44px + var(--setup-gap) + var(--fd-space-2));
+    box-sizing: border-box;
   }
+  & .modal-title { display: block; min-width: 0; position: static; margin: 0; padding: 0; transform: none; translate: none; }
   & :is(.modal-close-button, .modal-header-button:has(.lucide-x)) {
     position: absolute;
-    inset: calc(var(--setup-top) + 8px) max(12px, env(safe-area-inset-right)) auto auto;
+    inset: var(--setup-gap) var(--setup-right) auto auto;
     width: 44px;
     height: 44px;
-    margin: 0;
     padding: 0;
+    margin: 0;
     transform: none;
     display: grid;
     place-items: center;
     &::before, & svg { position: static; inset: auto; margin: 0; transform: none; mask-position: center; }
   }
-  & .modal-content { flex: 1; margin: 0; padding: 8px 16px 16px; }
-  & .metadata-actions { padding: 8px 16px max(8px, var(--setup-bottom)); }
 }
 
 .modal.library-setup-metadata.is-guided-setup {

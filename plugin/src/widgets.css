@@ -281,6 +281,9 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 
 .library-shots-modal{width:min(820px,calc(100vw - 32px))}
 .library-art-modal{width:min(820px,calc(100vw - 32px))}
+/* Native button styles can override hidden, including after the phone footer moves. */
+.modal.library-art-modal [hidden]{display:none!important}
+.modal.library-art-modal .modal-button-container > button.library-art-close{flex:1 1 100%;width:100%;max-width:none}
 .library-art-body{max-height:min(60vh,560px);overflow-y:auto;padding:3px}
 .is-mobile .library-art-body{max-height:none;overflow:visible}
 .library-art-modal .library-art-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-height:none;overflow:visible}
@@ -291,12 +294,96 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-art-modal .library-art-current{cursor:default;transform:none}
 .library-art-modal button.library-shot-tile:focus-visible{outline:2px dashed var(--text-normal);outline-offset:3px}
 .library-art-heading{font-size:var(--folio-type-13);font-weight:500;color:var(--text-muted);margin:12px 0 8px}
-.library-art-error{font-size:var(--folio-type-13);color:var(--text-error);margin-top:12px}
+.library-art-error{font-size:var(--folio-type-13);color:var(--text-error);margin-top:12px;overflow-wrap:anywhere;scroll-margin-block-start:12px;flex:none}
 .library-art-more{margin-top:12px}
 @media(max-width:600px){.library-art-modal .library-art-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.library-art-modal.is-banner .library-art-grid{grid-template-columns:minmax(0,1fr)}}
 .library-shots-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:min(60vh,560px);overflow-y:auto;padding:3px}
 .is-mobile .library-shots-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:none}
 .library-shots-grid.is-empty{display:block}
+/* Size covers against the space left between the sheet header and actions.
+   Keep empty tracks so a sparse group uses the same scale as a full row. */
+body.is-mobile .modal.library-mobile-sheet.library-art-modal.is-poster.library-sheet-short {
+    & > .modal-content {
+        container-type: size;
+        padding-top: 4px;
+    }
+    & .library-art-destination {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-inline: 6px;
+    }
+    & .library-document-path {
+        min-width: 0;
+        margin: 0;
+        line-height: 1.25;
+    }
+    & .library-art-download { width: auto; }
+    & .library-art-grid {
+        --poster-width: clamp(44px, calc((100cqh - 1.25em - 2px) * 2 / 3), 108px);
+        grid-template-columns: repeat(auto-fill, var(--poster-width));
+        grid-auto-rows: max-content;
+        justify-content: center;
+        gap: 8px;
+        overflow: visible;
+    }
+    & .library-art-reference {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-inline-start: 3px;
+    }
+    & .library-art-reference > .library-art-heading { margin: 0; }
+    & .library-art-reference > .library-art-grid {
+        grid-template-columns: clamp(44px, calc((100cqh - 48px) * 2 / 3), 80px);
+    }
+}
+/* The mobile sheet owns scrolling. Its flex column must not compress image
+   rows to the minimum button height. Poster and banner grids are separate. */
+.modal.library-shots-modal .library-shots-grid {
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 8px;
+    padding: 4px;
+}
+body.is-mobile .modal.library-shots-modal .library-shots-grid {
+    flex: none;
+    overflow: visible;
+    max-height: none;
+}
+@media (min-width: 600px) {
+    body.is-mobile .modal.library-shots-modal .library-shots-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.modal.library-shots-modal .library-shots-grid > .library-shot-tile {
+    box-sizing: border-box;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border-radius: var(--folio-radius-m, 8px);
+    aspect-ratio: 16 / 9;
+    & > img { position: absolute; inset: 0; }
+    &:disabled { cursor: default; }
+    &.is-picked { box-shadow: 0 0 0 3px var(--interactive-accent); }
+    &:focus-visible { outline: 2px dashed var(--text-normal); outline-offset: -4px; }
+}
+.modal.library-shots-modal .modal-button-container > button.library-shots-close {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+}
+.library-shots-modal :is(.library-shots-status, .library-shots-empty) {
+    overflow-wrap: anywhere;
+    scroll-margin-block: 12px;
+}
+.library-shots-modal .library-shots-status:not(:empty) {
+    flex: none;
+    padding: 12px 4px;
+    font-size: var(--folio-type-13);
+    color: var(--text-muted);
+    text-align: center;
+}
 .library-shots-empty{padding:24px 0;font-size:var(--folio-type-13);color:var(--text-muted);text-align:center}
 .library-shot-tile{position:relative;display:block;width:100%;height:auto;aspect-ratio:16/9;padding:0;border:0;border-radius:var(--folio-radius-s);overflow:hidden;background:var(--background-modifier-hover);box-shadow:none;cursor:var(--cursor);transition:transform var(--folio-motion-press) var(--folio-ease)}
 .library-shot-tile img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity var(--folio-motion-fade) var(--folio-ease)}
@@ -376,7 +463,88 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-lens-sheet .jp.is-inline{border:0;border-radius:0;background:transparent}
 .library-lens-sheet .jp.is-inline .jp-head{padding-right:64px}
 .is-mobile .library-lens-sheet .modal-header-button{width:44px;height:44px}
-.is-mobile .library-lens-sheet{width:100%;max-width:100%;align-self:flex-end;margin:0;padding-bottom:env(safe-area-inset-bottom);border-radius:var(--folio-radius-l) var(--folio-radius-l) 0 0}
+.is-mobile .library-lens-sheet{width:100%;max-width:100%;align-self:flex-end;margin:0;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));border-radius:var(--folio-radius-l) var(--folio-radius-l) 0 0}
+/* One 44px row for search and the host close icon. Reserve 12px between
+   the field and Close so the outer focus outline still leaves 8px. */
+.is-mobile .modal.library-mobile-sheet.library-lens-sheet {
+    & .jp-row .jp-badge.is-inline:is(.is-green,.is-orange,.is-blue,.is-purple) {
+        &.is-green { --lens-tone: var(--color-green); }
+        &.is-orange { --lens-tone: var(--color-orange); }
+        &.is-blue { --lens-tone: var(--color-blue); }
+        &.is-purple { --lens-tone: var(--color-purple); }
+        color: color-mix(in srgb, var(--lens-tone) 48%, var(--text-normal));
+        /* Keep the status tint stable when the row is pressed. */
+        &:is(.theme-dark *) { background-color: color-mix(in srgb, var(--lens-tone) 20%, var(--background-primary)); }
+    }
+    & > :is(.modal-close-button,.modal-header-button:has(svg.lucide-x)) { top: 16px; }
+    & .fp-lens-picker .jp.is-inline > .jp-bar {
+        padding: 16px 72px 4px 16px;
+        & > .jp-field {
+            min-height: 44px;
+            border: 0;
+            padding-block: 0;
+            &:not(:focus-within) { box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
+        }
+        & > .jp-field > input.jp-input { height: 44px; }
+    }
+}
+.modal.library-lens-sheet .fp-lens-picker .jp.is-inline > .jp-bar > .jp-field:focus-within {
+    border-color: transparent;
+    outline: 2px solid var(--lib-ring, var(--text-normal));
+    outline-offset: 2px;
+    box-shadow: none;
+    & > input.jp-input:focus { outline: none; box-shadow: none; }
+    @media (forced-colors: active) { outline-color: Highlight; }
+}
+
+/* Inline Lens naming occupies the sheet body below Movies and native Close.
+   Keep the prompt itself scrollable when the keyboard shortens the sheet. */
+body.is-mobile .modal.library-mobile-sheet.library-lens-sheet > .modal-content:has(.library-lens-naming) {
+    padding-block: 0;
+    overflow: hidden;
+    & .library-lens-sheet-body, & .fp-lens-picker, & .jp.is-inline:has(> .library-lens-naming) {
+        height: 100%;
+        min-height: 0;
+    }
+    & .jp.is-inline:has(> .library-lens-naming) {
+        & > .jp-head { flex: none; min-height: 68px; padding: 16px 72px 8px 16px; }
+        & > [inert]:not(.jp-head) { display: none; }
+    }
+    & .library-lens-naming {
+        position: static;
+        flex: 1 1 0;
+        min-height: 0;
+        align-items: stretch;
+        background: var(--modal-background, var(--background-primary));
+        & > .jp-peek-card.is-prompt {
+            width: 100%;
+            max-height: 100%;
+            padding: 12px 16px 16px;
+            grid-template-columns: minmax(0, 1fr);
+            align-content: start;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            background: inherit;
+            border-radius: 0;
+            box-shadow: none;
+            animation: none;
+        }
+        & input.jp-prompt-input { min-width: 0; height: 44px; }
+        & .jp-peek-actions { margin-top: 4px; }
+        & .jp-peek-actions > button { flex: 1 1 0; min-height: 44px; }
+        & .jp-peek-actions > .mod-cta:enabled {
+            background-image: none;
+            background-color: color-mix(in srgb, var(--interactive-accent) 45%, black);
+            background-color: oklch(from var(--interactive-accent) min(l, .51) c h);
+            color: white;
+        }
+        @media (min-width: 600px) {
+            & > .jp-peek-card.is-prompt { grid-template-columns: minmax(0, 1fr) auto; }
+            & .jp-peek-title { grid-column: 1 / -1; }
+            & .jp-peek-actions { margin-top: 0; min-width: 180px; }
+        }
+    }
+}
 
 [data-library-source]{transition:opacity var(--folio-motion-fade) var(--folio-ease)}
 [data-library-source].is-source-leaving{opacity:0;pointer-events:none}
@@ -419,6 +587,20 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-read-next-label{font-size:var(--folio-type-13);font-weight:var(--font-medium,500);color:var(--text-muted);margin:16px 0 8px}
 /* Checkup uses native Setting rows; the compare cards have no native equivalent. */
 .library-checkup .setting-item { min-height: 44px; }
+/* Let the sheet scroll the whole list and Review together. Only the outer
+   group clips its rounded corners, at the full height of all its rows. */
+body.is-mobile .library-mobile-sheet.library-checkup > .modal-content > :is(.setting-group, .library-checkup-quiet) {
+    flex: none;
+}
+body.is-mobile .library-mobile-sheet.library-checkup > .modal-content .setting-items {
+    flex: none;
+    overflow: visible;
+}
+body.is-mobile .library-mobile-sheet.library-checkup.library-sheet-short:not(.library-sheet-compact) .setting-item[data-rule] {
+    box-sizing: border-box;
+    min-height: 46px;
+    padding-block: 1px;
+}
 .library-checkup [data-rule] { cursor: pointer; transition: transform 80ms ease; }
 .library-checkup [data-rule]:active { transform: scale(0.97); }
 .library-checkup [data-rule]:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
@@ -427,8 +609,8 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-checkup-error { color: var(--text-error); }
 .library-checkup-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px; }
 .library-checkup-empty svg { color: var(--color-green); }
-.library-checkup-quiet { color: var(--text-muted); font-size: 12px; padding-top: 12px; }
-.library-checkup-quiet button { min-height: 44px; color: var(--text-accent); background: transparent; box-shadow: none; }
+.library-checkup-quiet { color: var(--text-muted); font-size: var(--folio-type-13); padding-top: 12px; }
+.library-checkup-quiet button { min-height: 44px; color: var(--fv-accent-ink, color-mix(in srgb, var(--text-accent) 58%, var(--text-normal))); background: transparent; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
     .library-checkup [data-rule] { transition: none; }
     .library-checkup [data-rule]:active { transform: none; }
@@ -465,6 +647,7 @@ body.theme-dark{--folio-callout-bg:color-mix(in srgb,var(--text-normal) 7%,var(-
 .library-title-wiki .library-title-wiki-body{container:wiki-body / inline-size}
 .library-title-wiki .library-title-wiki-body .fd-actions{margin:8px 0;gap:var(--fd-space-2);flex-wrap:wrap}
 .library-title-wiki .library-title-wiki-sections .fd-actions:first-of-type{justify-content:space-between}
+body.is-mobile .library-title-wiki .library-title-wiki-sections > .fd-actions:first-of-type { justify-content: flex-start; }
 .library-title-wiki .library-title-wiki-body .fd-btn{min-height:44px;min-inline-size:min(100%,44px);max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .library-title-wiki .library-title-wiki-body .library-title-wiki-keep{margin-inline-start:auto}
 @container wiki-body (max-width:420px){.library-title-wiki .library-title-wiki-keep{width:100%}}

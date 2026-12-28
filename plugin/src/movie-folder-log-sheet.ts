@@ -14,7 +14,7 @@ import {linkSheetHeading} from './sheet-dialog-heading';
 import {bindSheetClose} from './sheet-field-focus';
 import {openMovieFolderLog, type MovieFolderLogDraft} from './movie-folder-log';
 import {movieViewingNoteError, validMovieViewingNote} from './movie-viewing-note';
-import {bindWatchSave, bindViewingNoteValidity} from './movie-log-sheet';
+import {bindWatchSave, bindViewingNoteValidity, bindWatchDateHint, bindWatchVenueHint} from './movie-log-sheet';
 import {validWatchDate} from './movie-rewatch';
 import {attachQuickDates} from './quick-dates';
 import {tvToday} from './tv-writer-core';
@@ -45,6 +45,7 @@ export async function openMovieFolderLogSheet(app: App, file: TFile, scope: Movi
             private creating = false;
             private add?: ButtonComponent;
             private picker!: HTMLSelectElement;
+            private updateVenue?: ReturnType<typeof bindWatchVenueHint>;
             private readonly lifetime = new AbortController();
 
             onOpen(): void {
@@ -60,10 +61,12 @@ export async function openMovieFolderLogSheet(app: App, file: TFile, scope: Movi
                     return;
                 }
                 this.modalEl.addClass('library-ui');
+                let updateDate: ReturnType<typeof bindWatchDateHint>;
                 let updateNoteValidity: ((short: boolean) => void) | undefined;
                 const change = (key: keyof MovieFolderLogDraft) => (value: string) => {
                     if (this.closed || this.phase !== 'editing') return;
                     draft[key] = value;
+                    if (key === 'date') updateDate?.(value);
                     updateNoteValidity?.(true);
                     this.screen?.setError(movieViewingNoteError(draft.viewingNotes) ?? '');
                     this.screen?.setPrimary('Save', this.valid());
@@ -93,6 +96,7 @@ export async function openMovieFolderLogSheet(app: App, file: TFile, scope: Movi
                             }},
                         {key: 'venue', name: 'Theater', type: 'dropdown', onChange: (value: string) => {
                             this.selected = this.choices.find(choice => choice.link === value);
+                            this.updateVenue?.(this.selected);
                             this.screen?.setError('');
                             this.screen?.setPrimary('Save', this.valid());
                         }},
@@ -110,6 +114,8 @@ export async function openMovieFolderLogSheet(app: App, file: TFile, scope: Movi
                 venue.controlEl.createSpan({cls: 'setting-item-description', text: 'No saved theaters yet.'});
                 this.add = new ButtonComponent(venue.controlEl).setButtonText('Add theater…').onClick(() => {void this.createVenue();});
                 describeTheaterAction(this.add.buttonEl);
+                updateDate = bindWatchDateHint(this.contentEl, today);
+                this.updateVenue = bindWatchVenueHint(app, this.picker, this.lifetime.signal);
                 if (theater) this.selected = savedTheaters(app).find(choice => choice.file === theater);
                 this.sourceRows(this.screen);
                 // Prefer an existing native dialog. Only supply semantics missing from this Movie sheet.
@@ -149,6 +155,7 @@ export async function openMovieFolderLogSheet(app: App, file: TFile, scope: Movi
                     }
                     picker.value = this.selected?.link ?? '';
                 }
+                this.updateVenue?.(this.mode === 'Theater' ? this.selected : undefined);
                 screen.setError(movieViewingNoteError(draft.viewingNotes) ?? '');
                 this.sync(screen);
             }

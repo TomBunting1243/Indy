@@ -1,3 +1,4 @@
+import {displayDate} from './display-format';
 import {wishlistChoices, wishlistDestinationAllowed} from './wishlist';
 import {initialFinishDate, validReleaseDay} from './finish-date-default';
 import {resolveProperty} from './props';
@@ -83,7 +84,14 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                     dates = attachQuickDates(setting, text, day, new Date(today + 'T12:00:00'));
                     return dates;
                 };
+                const mobile = this.modalEl.classList.contains('library-mobile-sheet');
                 const rows: Array<Record<string, unknown>> = [];
+                const markHoursRequired = () => {
+                    if (!mobile || mode !== 'session') return;
+                    const hours = this.contentEl.querySelector('input[type=number]');
+                    if (finishing) hours?.removeAttribute('aria-required');
+                    else hours?.setAttribute('aria-required', 'true');
+                };
                 const keepDraft = 'Save this session first or clear Hours and Notes before finishing.';
                 const hasDraft = () => {
                     const hours = this.contentEl.querySelector<HTMLInputElement>('input[type=number]');
@@ -122,6 +130,7 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                             dates?.refresh();
                         }
                         this.screen.show('hours', !finishing);
+                        markHoursRequired();
                         const notesGroup = this.contentEl.querySelector<HTMLElement>('.library-finish-group.is-review');
                         if (notesGroup) notesGroup.hidden = finishing;
                         sync(finishing ? 'Finish playthrough' : PRIMARY.session);
@@ -129,16 +138,20 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                 });
                 if (mode !== 'discard') rows.push({key: 'date', name: dateName, type: 'date', release: completion ? release : undefined, min: moveFrom ?? sessionStart, value: draft.date, onChange: (v: string) => {dateEdited = true; draft.date = v; sync();}});
                 if (platforms.length && (mode === 'start' || mode === 'complete')) rows.push({key: 'platform', name: 'Platform', type: 'dropdown', options: [...(draft.platform ? [] : [['', 'Not set'] as [string, string]]), ...platforms], value: draft.platform, onChange: (v: string) => {draft.platform = v;}});
-                if (mode === 'session') rows.push({key: 'hours', name: 'Hours', type: 'number', min: 0, step: 0.25, placeholder: '1.5', value: '', onChange: (v: string) => {draft.hours = v; sync();}});
+                if (mode === 'session') rows.push({key: 'hours', name: 'Hours', type: 'number', min: 0, step: 0.25, placeholder: mobile ? 'e.g. 1.5' : '1.5', value: '', onChange: (v: string) => {draft.hours = v; sync();}});
                 if (mode === 'finish' || mode === 'complete') rows.push({key: 'grade', name: 'Grade', type: 'dropdown', options: grades, value: draft.grade, onChange: (v: string) => {draft.grade = v;}});
-                if (mode === 'discard') rows.push({key: 'next', name: 'Then', type: 'dropdown', options: wishlistChoices(app, 'game', DISCARD_STATUSES).map(s => [s, s]), value: draft.nextStatus, onChange: (v: string) => {draft.nextStatus = v;}});
+                if (mode === 'discard') rows.push({key: 'next', name: 'Move to', type: 'dropdown', options: wishlistChoices(app, 'game', DISCARD_STATUSES).map(s => [s, s]), value: draft.nextStatus, onChange: (v: string) => {draft.nextStatus = v;}});
+                const started = context.started && validDate(context.started) ? displayDate(context.started) : '';
                 const meta = moveTo
                     ? `Playthrough${context.playthrough ? ' ' + context.playthrough : ''} will end and stay in your history as Abandoned. Your hours and notes will be kept.`
+                    : mobile && mode === 'abandon'
+                    ? 'Ends this playthrough as Abandoned. Your logged hours and notes are kept.'
                     : mode === 'discard'
-                    ? `Playthrough ${context.playthrough ?? ''}${context.started ? ' · started ' + context.started : ''}${context.legacy ? ' is discarded' : ' leaves the history table'}. Your notes stay.`
+                    ? [context.playthrough ? `Playthrough ${context.playthrough}` : '', started && `Started ${started}`].filter(Boolean).join(' · ')
                     : [platformName(fm.Developer), mode === 'start' || mode === 'complete' ? '' : platformName(fm['Primary Platform'])].filter(Boolean).join(' · ');
 
                 const again = mode === 'start' && fm.Status === 'Completed';
+                if (mobile && mode === 'session' && !finishFrom) this.modalEl.addClass('library-game-log-session');
                 this.screen = S.finishModal(this, {...obsidian, quickDates}, {
                     heading: moveTo ? `Move to ${moveTo}?` : again ? 'Play again' : HEADINGS[mode], title: typeof fm.Title === 'string' ? fm.Title : file.basename, year: M.year?.(fm['Release Year'] ?? fm['Release Date']) || '',
                     meta, image: M.coverOf?.(file) || '', icon: 'gamepad-2',
@@ -168,11 +181,28 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                     this.contentEl.querySelector('input[type=date]')?.setAttribute('aria-label', 'Stopped');
                     this.contentEl.querySelector('textarea')?.setAttribute('aria-label', 'Notes');
                 }
+                markHoursRequired();
                 if (finishFrom) {
+                    if (mobile) {
+                        const actions = this.contentEl.querySelector('.library-finish-actions');
+                        const status = this.contentEl.querySelector('.library-finish-error');
+                        if (actions && status) {
+                            actions.classList.add('library-game-session-actions');
+                            // Keep Save first so an empty status cannot trigger the two-button layout.
+                            actions.append(status);
+                        }
+                    }
                     this.screen.settings.action.components?.[0]?.selectEl?.setAttribute('aria-label', 'Action');
                     this.contentEl.querySelector('input[type=date]')?.setAttribute('aria-label', 'Played');
                     this.contentEl.querySelector('input[type=number]')?.setAttribute('aria-label', 'Hours');
                     this.contentEl.querySelector('textarea')?.setAttribute('aria-label', 'Notes');
+                }
+                if (mode === 'discard') {
+                    this.contentEl.querySelector<HTMLElement>('.library-finish-identity')?.createDiv({
+                        cls: 'library-finish-meta',
+                        text: context.legacy ? 'This discards the playthrough. Your notes stay.'
+                            : 'This removes the playthrough from history. Your notes stay.',
+                    });
                 }
                 // Discard is destructive: its button is the warning style, not the accent.
                 if (mode === 'discard') {const button = this.contentEl.querySelector('.library-finish-actions button.mod-cta'); button?.classList.replace('mod-cta', 'mod-warning');}

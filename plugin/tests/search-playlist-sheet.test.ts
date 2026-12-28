@@ -51,6 +51,50 @@ async function setup(medium: SnapshotSource['medium'] = 'movie', size = 6, title
     return {current, create, done, files};
 }
 
+it('fits the visible mobile viewport and cancels queued keyboard updates on close', async () => {
+    const viewport = Object.assign(new EventTarget(), {height: 852, width: 393, offsetTop: 0, offsetLeft: 0});
+    vi.stubGlobal('visualViewport', viewport);
+    document.body.classList.add('is-mobile');
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(48);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    try {
+        await setup();
+        const el = dialog()!;
+        expect(el.style.getPropertyValue('--library-sheet-height')).toBe('852px');
+        const body = el.querySelector<HTMLElement>('.setup-scroll')!;
+        vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 852, 66));
+        vi.spyOn(input(), 'getBoundingClientRect').mockReturnValue(new DOMRect(75, 224, 702, 44));
+        viewport.height = 208;
+        viewport.width = 852;
+        viewport.offsetTop = 40;
+        viewport.dispatchEvent(new Event('resize'));
+        viewport.dispatchEvent(new Event('scroll'));
+        expect(request).toHaveBeenCalledTimes(1);
+        request.mock.calls[0][0](0);
+        expect(body.scrollTop).toBe(113);
+        const name = input();
+        expect(name.labels?.[0]?.textContent).toBe('Playlist name');
+        expect(name.labels?.[0]?.nextElementSibling).toBe(name.parentElement);
+        const descriptions = name.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id));
+        expect(descriptions).toEqual([...body.querySelectorAll('.setup-create > .setup-path')]);
+        expect(descriptions[0]?.textContent).toContain('Shelf/Playlists/My list.md');
+        expect(descriptions[1]?.getAttribute('role')).toBe('alert');
+        expect(el.style.getPropertyValue('--library-sheet-height')).toBe('208px');
+        expect(el.style.getPropertyValue('--library-sheet-width')).toBe('852px');
+        expect(el.style.getPropertyValue('--library-sheet-top')).toBe('40px');
+        viewport.dispatchEvent(new Event('resize'));
+        button('Cancel').click();
+        expect(cancel).toHaveBeenCalledWith(48);
+        viewport.dispatchEvent(new Event('scroll'));
+        expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+        document.body.classList.remove('is-mobile');
+        vi.unstubAllGlobals();
+        request.mockRestore();
+        cancel.mockRestore();
+    }
+});
+
 it.each(['movie', 'book', 'game', 'tv'] as const)('reviews the filtered order and exact path for %s', async medium => {
     await setup(medium);
     expect(document.activeElement).toBe(input());

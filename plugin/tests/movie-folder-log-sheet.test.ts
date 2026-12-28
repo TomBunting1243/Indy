@@ -432,8 +432,12 @@ describe('selected Movie log sheet', () => {
         for (const day of ['', '2026-12-12', '2026-02-30']) {
             change(sheet.date, day);
             expect(sheet.save.disabled).toBe(true);
+            const hint = sheet.modal.querySelector('.library-watch-date-hint')!;
+            expect(hint.textContent).toBe(day === '2026-12-12' ? 'Choose today or an earlier date.' : '');
         }
         change(sheet.date, today);
+        expect(sheet.date.hasAttribute('aria-errormessage')).toBe(false);
+        expect(sheet.save.disabled).toBe(false);
         change(sheet.notes, 'x'.repeat(281));
         expect(sheet.error.textContent).toBe('Remove 1 character.');
         expect(sheet.notes.getAttribute('aria-invalid')).toBe('true');
@@ -1031,9 +1035,59 @@ it('leaves the source optional and remembers an editable suggestion only after a
     expect(f.content()).toBe(authored);
 });
 
+it('stacks the theater selector under its label only on visible mobile Movie rows', () => {
+    const styles = document.createElement('style');
+    styles.textContent = readFileSync('src/theater.css', 'utf8');
+    document.head.append(styles);
+    const modal = document.body.createDiv('modal library-mobile-sheet library-finish-modal');
+    const row = modal.createDiv('setting-item');
+    row.createDiv({cls: 'setting-item-info', text: 'Theater'});
+    const controls = row.createDiv('setting-item-control library-watch-theater-controls');
+    const picker = controls.createEl('select');
+    const mobile = document.body.classList.contains('is-mobile');
+    try {
+        document.body.classList.remove('is-mobile');
+        expect(getComputedStyle(row).display).not.toBe('grid');
+        document.body.classList.add('is-mobile');
+        expect(getComputedStyle(row).display).toBe('grid');
+        expect(getComputedStyle(controls).width).toBe('100%');
+        expect(getComputedStyle(picker).width).toBe('100%');
+        row.hidden = true;
+        expect(getComputedStyle(row).display).toBe('none');
+    } finally {
+        document.body.classList.toggle('is-mobile', mobile);
+        modal.remove();
+        styles.remove();
+    }
+});
+
+it('distinguishes clipped same-name venues in a selected Movie folder without changing their links', async () => {
+    const f = fixture();
+    const paths = [root + '/Theaters/Vista', other + '/Theaters/Vista'];
+    for (const path of paths) f.addFile(path + '.md', '---\nType: Movie Theater\nAddress: 12 Example Avenue\n---\n');
+    const sheet = await open(f);
+    change(get<HTMLSelectElement>('select[aria-label="Watched on"]'), 'Theater');
+    const select = get<HTMLSelectElement>('select[aria-label="Theater"]');
+    Object.defineProperty(select, 'clientWidth', {configurable: true, value: 150});
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockReturnValue({measureText: () => ({width: 350})} as unknown as CanvasRenderingContext2D);
+    try {
+        for (const path of paths) {
+            const link = '[[' + path + '|Vista]]';
+            change(select, link);
+            expect(select.value).toBe(link);
+            expect(get('.library-watch-venue-hint').textContent).toBe(path + ' · 12 Example Avenue');
+        }
+    } finally {canvas.mockRestore();}
+    sheet.close.click();
+    discardDraft();
+    expect(await sheet.done).toBe(false);
+    expect(f.writes).toEqual([]);
+});
+
 it('retains the compact draft on child cancellation, then selects a separately saved venue and undoes only the movie', async () => {
     const f = fixture(), path = root + '/Theaters/Vista.md', link = '[[' + root + '/Theaters/Vista|Vista]]';
-    const venueText = '---\nType: Movie Theater\n---\nPersonal';
+    const venueText = '---\nType: Movie Theater\nCity: San Francisco\n---\nPersonal';
     const add = vi.fn(async () => ({created: true, file: f.add(path, venueText), link}) as import('../src/theater-create').TheaterReceipt | null);
     add.mockResolvedValueOnce(null);
     const done = openMovieFolderLogSheet(f.app, f.file, f.scope, f.alive, undefined, undefined, add);
@@ -1062,6 +1116,7 @@ it('retains the compact draft on child cancellation, then selects a separately s
     expect(select.value).toBe(link);
     expect(select.hidden).toBe(false);
     expect(getComputedStyle(select).textOverflow).toBe('ellipsis');
+    expect(get('.library-watch-venue-hint').textContent).toBe('Vista · San Francisco');
     get('.library-finish-actions .mod-cta').click();
     expect(await done).toBe(true);
     expect(splitMediaFrontmatter(f.content()).fm.Theater).toEqual([link]);

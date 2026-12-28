@@ -28,6 +28,24 @@ function document(text: string): Record<string, unknown> {
     return data as Record<string, unknown>;
 }
 
+// Compare the entire JSON document, including opaque extension fields. Never
+// keep the adapter text in a receipt or turn a digest failure into a save error.
+async function fingerprint(data: unknown): Promise<string | undefined> {
+    try {
+        const bytes = new TextEncoder().encode(JSON.stringify(data));
+        return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join(',');
+    } catch {
+        return undefined;
+    }
+}
+
+interface CacheEcho {
+    model: LibrarySettings;
+    snapshot: number;
+    digest: Promise<string | undefined>;
+    matched?: boolean;
+}
+
 // Folder choices and sorted marks each have their own guarded persistence path.
 function ordinary<T extends {mediaFolders?: unknown; sorted?: unknown}>(data: T) {
     const {mediaFolders, sorted, ...preferences} = data;
@@ -70,6 +88,9 @@ export class MediaFolderSettings {
     private selectionWrite?: Promise<void>;
     private awaitingReadback = false;
     private pendingRefresh?: number;
+    private cacheEcho?: CacheEcho;
+    // A second write may finish while loadData is still returning the first.
+    private checkingEcho?: CacheEcho;
     private revisionListeners = new Set<() => void>();
     // Only the allowlisted ordinary preferences are retained in memory. Local queued
     // saves advance the same guard. A full external load establishes a new one.
@@ -101,10 +122,31 @@ export class MediaFolderSettings {
         this.revisionListeners.forEach(listener => listener());
     }
 
+    clearCacheEcho(): void {
+        this.cacheEcho = this.checkingEcho = undefined;
+    }
+
+    private sameCacheModel(echo: CacheEcho): boolean {
+        return this.storage.active() && this.storage.settings() === echo.model
+            && !this.observed.unreadable && !this.observed.incomplete
+            && JSON.stringify(ordinary(normalizeSettings(echo.model))) === this.observed.preferences;
+    }
+
+    isCacheEcho(snapshot: number): boolean {
+        const echo = this.checkingEcho;
+        if (echo?.snapshot !== snapshot) return false;
+        this.checkingEcho = undefined;
+        return echo.matched === true && this.pendingRefresh === snapshot
+            && this.generation === snapshot && this.sameCacheModel(echo);
+    }
+
     beginSnapshot(): number {
         this.awaitingReadback = true;
         const snapshot = ++this.generation;
         this.pendingRefresh = snapshot;
+        // Only the first full snapshot after verified publication can claim it.
+        this.checkingEcho = this.cacheEcho?.snapshot === snapshot ? this.cacheEcho : undefined;
+        this.cacheEcho = undefined;
         this.revisionChanged();
         return snapshot;
     }
@@ -118,7 +160,16 @@ export class MediaFolderSettings {
         }
         if (!current()) return;
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-            this.observed = {preferences: JSON.stringify(ordinary(normalizeSettings(saved)))};
+            const echo = this.checkingEcho;
+            if (echo?.snapshot === snapshot && this.sameCacheModel(echo)) {
+                const digest = await echo.digest;
+                const matches = digest !== undefined && digest === await fingerprint(saved);
+                if (!current()) return;
+                echo.matched = matches && echo === this.checkingEcho && this.sameCacheModel(echo);
+            }
+            // A verified echo contributes no new ordinary preferences. Keep the
+            // live baseline shared by queued edits, including newer readbacks.
+            if (!echo?.matched) this.observed = {preferences: JSON.stringify(ordinary(normalizeSettings(saved)))};
             this.adopt(selectionOf(saved as Record<string, unknown>));
         } else {
             // loadData can return null for an unreadable store. Require independent evidence of absence.
@@ -132,6 +183,7 @@ export class MediaFolderSettings {
     }
 
     finishSnapshot(snapshot: number): void {
+        if (this.checkingEcho?.snapshot === snapshot) this.checkingEcho = undefined;
         if (this.pendingRefresh !== snapshot) return;
         // The full reload publishes its normalized model after applying the folder
         // snapshot. A superseded reload can still replace that model later.
@@ -142,6 +194,7 @@ export class MediaFolderSettings {
             // a fresh disk image. Never weaken the unreadable-store guard.
             if (this.awaitingReadback) this.observed.incomplete = true;
             else this.observed.model = this.storage.settings();
+            if (this.cacheEcho && !this.sameCacheModel(this.cacheEcho)) this.cacheEcho = undefined;
         }
         this.pendingRefresh = undefined;
         this.revisionChanged();
@@ -156,6 +209,7 @@ export class MediaFolderSettings {
     }
 
     private beginSelectionWrite(current: MediaFolderSelection | undefined, settled: Promise<void>): void {
+        this.clearCacheEcho();
         this.generation++;
         this.selectionWrite = settled;
         // The preimage came from the store. A write can return to the selection already held in memory.
@@ -202,6 +256,7 @@ export class MediaFolderSettings {
         const preceding = [...this.panelEdits].filter(edit => !edit.confirmed);
         if (request) this.panelEdits.add(request);
         const save = this.enqueue(async () => {
+            let verified: string | undefined;
             for (const earlier of preceding) if (earlier.confirmed) earlier.apply(image);
             const {adapter} = this.storage.vault();
             const path = this.storage.path();
@@ -271,6 +326,7 @@ export class MediaFolderSettings {
                     interruption = {error};
                 }
                 if (readback !== published) changed();
+                verified = readback;
             }
             // An edit can append an optional key in a different order from the
             // next normalized read. Compare the same representation both times.
@@ -281,16 +337,25 @@ export class MediaFolderSettings {
             observed.preferences = preferences;
             if (request && this.storage.active() && this.storage.settings() === model) request.confirm(model);
             if (interruption) throw interruption.error;
+            this.cacheEcho = undefined;
+            // A preceding verified echo may have advanced the generation without
+            // replacing the model or its baseline. Bind to the next snapshot now.
+            if (verified && request?.confirmed && request.source === 'mobile-cache' && this.observed === observed
+                && (!this.awaitingReadback || this.checkingEcho?.snapshot === this.generation)
+                && !observed.incomplete && !observed.unreadable) {
+                this.cacheEcho = {model, snapshot: this.generation + 1, digest: fingerprint(document(verified))};
+            }
         });
-        if (!request) return save;
         try {
             await save;
         } catch (error) {
+            this.clearCacheEcho();
+            if (!request) throw error;
             // Let already queued writers settle before the panel reloads from disk.
             await this.pending;
             throw error;
         } finally {
-            this.panelEdits.delete(request);
+            if (request) this.panelEdits.delete(request);
         }
     }
 

@@ -19,6 +19,96 @@ const linksHint = "Choose which links and actions appear on each collection’s 
 const wishlistLabel = "Wishlist for books and games";
 const sectionCommandsLabel = "Collection section commands";
 
+// A vertical scroll can cancel the pointer but still commit a native range
+// change just after touchend. Keep the preview local to this slider gesture.
+function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPreview: (hours: number) => void, signal: AbortSignal) {
+    const options = {signal, passive: true};
+    let gesture: {pointer: number; touch?: number; start: number; confirmed?: number; abandoned?: number} | undefined;
+    // An input event previews a value. Only change submits it, sometimes
+    // after pointerup has already cleared the touch bookkeeping.
+    let previewing = false;
+    let timer: number | undefined;
+    let restoring = false;
+    const restore = (hours: number) => {
+        // Native setValue refreshes the formatted label and can synchronously
+        // call onChange. That notification must not consume the trailing change.
+        restoring = true;
+        try { setPreview(hours); }
+        finally { restoring = false; }
+    };
+    const clear = () => {
+        gesture = undefined;
+        window.clearTimeout(timer);
+    };
+    const expire = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(clear, 120);
+    };
+    const release = () => {
+        // A drag back to its starting point can end without a change event.
+        if (previewing && gesture && input.valueAsNumber === gesture.start) {
+            previewing = false;
+            if (gesture.confirmed !== undefined && gesture.confirmed !== gesture.start) restore(gesture.confirmed);
+        }
+        clear();
+    };
+    const cancel = () => {
+        if (!gesture || gesture.abandoned !== undefined) return;
+        const current = gesture;
+        current.abandoned = input.valueAsNumber;
+        previewing = false;
+        restore(current.confirmed ?? current.start);
+        if (gesture === current && current.touch === undefined) expire();
+    };
+    signal.addEventListener("abort", clear, {once: true});
+    input.addEventListener("input", () => { if (!restoring) previewing = true; }, options);
+    input.addEventListener("keydown", clear, options);
+    input.addEventListener("pointerdown", event => {
+        if (!event.isPrimary) return;
+        clear();
+        if (event.pointerType === "touch") gesture = {pointer: event.pointerId, start: input.valueAsNumber};
+    }, options);
+    input.addEventListener("pointerup", event => {
+        if (gesture?.pointer === event.pointerId) release();
+    }, options);
+    input.addEventListener("pointercancel", event => {
+        if (gesture?.pointer === event.pointerId) cancel();
+    }, options);
+    input.addEventListener("touchstart", event => {
+        if (gesture) gesture.touch ??= event.changedTouches[0]?.identifier;
+    }, options);
+    const finish = (event: TouchEvent) => {
+        if (!gesture || !Array.from(event.changedTouches).some(touch => touch.identifier === gesture?.touch)) return;
+        const current = gesture;
+        if (event.type === "touchcancel") cancel();
+        if (gesture !== current) return;
+        if (gesture.abandoned !== undefined) expire();
+        else release();
+    };
+    input.addEventListener("touchcancel", finish, options);
+    input.addEventListener("touchend", finish, options);
+    const discard = (value: number) => {
+        if (restoring || signal.aborted || !control.contains(input)) return true;
+        previewing = false;
+        if (gesture?.abandoned === undefined) return false;
+        const {start, abandoned, confirmed = start} = gesture;
+        clear();
+        if (value !== start && value !== abandoned && value !== confirmed) return false;
+        if (input.valueAsNumber !== confirmed) restore(confirmed);
+        return true;
+    };
+    return {
+        discard,
+        previewing: () => previewing,
+        deferRestore(model: LibrarySettings) {
+            // A prior save may settle during this drag or while its cancelled
+            // change is still pending. Rebase cancellation without moving the thumb.
+            if (gesture) gesture.confirmed = model.cacheMinutes.metadata / 60;
+            return previewing;
+        },
+    };
+}
+
 export class SettingsPanel {
     private kind: PageKind = "movie";
     private linkMedium: LinkMedium = "movie";
@@ -29,11 +119,13 @@ export class SettingsPanel {
     private updateMediaHints?: () => void;
     private headerRow?: {el: HTMLElement; toggle: ToggleComponent};
     private restoringHeader?: ToggleComponent;
-    private pageChanges = new Map<string, SettingsEdit>();
+    private pageChanges = new Map<string, {restoreReopened?: () => void}>();
     private displayGeneration = 0;
     private releaseAppearance?: () => void;
     private documentEditor?: import("./document-editor").DocumentEditor;
     private templateControls?: AbortController;
+    private cacheTouch?: AbortController;
+    private keepCacheControl?: () => boolean;
 
     constructor(private readonly app: App, private plugin: LibraryPlugin & {autoHeader?: Pick<AutoHeader, 'schedule'>}, private readonly tab: {containerEl: HTMLElement}) {}
     private get containerEl(): HTMLElement {return this.tab.containerEl;}
@@ -69,6 +161,8 @@ export class SettingsPanel {
     }
 
     hide() {
+        this.keepCacheControl = undefined;
+        this.cacheTouch?.abort();
         this.templateControls?.abort();
         this.clearHeaderWarning();
         this.headerRow = undefined;
@@ -105,6 +199,11 @@ export class SettingsPanel {
     }
 
     display() {
+        // Obsidian redisplays the open tab after a config notification. Do not
+        // detach the live range between input and change or during its save.
+        if (this.keepCacheControl?.()) return;
+        this.keepCacheControl = undefined;
+        this.cacheTouch?.abort();
         const parent = this.containerEl, doc = parent.ownerDocument, active = doc.activeElement;
         const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? parent;
         const top = scroller.scrollTop;
@@ -235,23 +334,33 @@ export class SettingsPanel {
     }
 
     private pageControl<T>(setting: Setting, key: string, control: ValueComponent<T> & {onChange(fn: (value: T) => Promise<void>): unknown},
-        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void) {
+        read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void,
+        gesture?: {discard(value: T): boolean; deferRestore(model: LibrarySettings): boolean}) {
         const settings = this.plugin.settings, generation = this.displayGeneration;
         control.setValue(read(settings));
         let restoring = false;
         const restore = () => {
+            if (gesture?.deferRestore(settings)) return;
             restoring = true;
             try { control.setValue(read(settings)); }
             finally { restoring = false; }
         };
+        // Reopening mobile Settings binds a new control while the old save is
+        // pending. Update that row in place so a fresh cache drag survives.
+        const previous = this.pageChanges.get(key);
+        if (previous && Platform.isMobile) previous.restoreReopened = () => {
+            if (generation === this.displayGeneration && settings === this.plugin.settings) restore();
+        };
         control.onChange(async value => {
             if (restoring || this.plugin.disposed || settings !== this.plugin.settings || generation !== this.displayGeneration
                 || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
+            if (gesture?.discard(value)) return;
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
-            const request = new SettingsEdit(model => edit(model, value));
-            this.pageChanges.set(key, request);
-            const latest = () => !this.plugin.disposed && this.pageChanges.get(key) === request;
+            const request = new SettingsEdit(model => edit(model, value), gesture ? "mobile-cache" : undefined);
+            const pending: {restoreReopened?: () => void} = {};
+            this.pageChanges.set(key, pending);
+            const latest = () => !this.plugin.disposed && this.pageChanges.get(key) === pending;
             const current = () => latest() && this.plugin.settings === settings;
             // Disabling a native select takes keyboard focus away from it.
             if (typeof value === "boolean") control.setDisabled(true);
@@ -283,7 +392,10 @@ export class SettingsPanel {
                     restore();
                     control.setDisabled(false);
                     if (!commandsOnly) this.plugin.refreshMediaPages?.();
-                    if (generation !== this.displayGeneration) this.plugin.settingTab?.refresh();
+                    if (generation !== this.displayGeneration) {
+                        if (Platform.isMobile) pending.restoreReopened?.();
+                        else this.plugin.settingTab?.refresh();
+                    }
                 }
                 if (latest()) this.pageChanges.delete(key);
             }
@@ -345,11 +457,24 @@ export class SettingsPanel {
                                 if (output) output.textContent = hours(value);
                             };
                             input?.addEventListener("input", () => display(input.valueAsNumber));
+                            let gesture: ReturnType<typeof guardCacheScroll> | undefined;
+                            if (input && Platform.isMobile) {
+                                slider.setInstant(false);
+                                this.cacheTouch = new AbortController();
+                                gesture = guardCacheScroll(input, setting.controlEl, value => {
+                                    slider.setValue(value);
+                                    display(value);
+                                }, this.cacheTouch.signal);
+                                const model = this.plugin.settings, cache = gesture;
+                                this.keepCacheControl = () => !this.plugin.disposed && model === this.plugin.settings
+                                    && input.isConnected && setting.controlEl.contains(input) && this.containerEl.contains(input)
+                                    && (cache.previewing() || this.pageChanges.has("metadata"));
+                            }
                             this.pageControl(setting, "metadata", slider, model => {
                                 const value = model.cacheMinutes.metadata / 60;
                                 display(value);
                                 return value;
-                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; });
+                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, gesture);
                         });
                 });
             },

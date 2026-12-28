@@ -97,7 +97,7 @@ it('snapshots the filtered saved search past the first page, once per title, and
     } finally {sheet.onClose(); root.remove();}
 });
 
-async function savedLists(notes: Record<string, Record<string, unknown>>, paths?: Record<string, string>) {
+async function savedLists(notes: Record<string, Record<string, unknown>>, paths?: Record<string, string>, mobile = false) {
     installObsidianDom();
     const folders = new Map<string, TFolder>();
     const folder = (path: string) => {
@@ -125,6 +125,7 @@ async function savedLists(notes: Record<string, Record<string, unknown>>, paths?
     } as unknown as LibraryPlugin;
     const sheet = new SavedViews(plugin, () => true, () => undefined);
     const root = sheet.modalEl;
+    if (mobile) root.classList.add('library-mobile-sheet');
     sheet.onOpen();
     await vi.waitFor(() => expect(root.querySelector('.saved-playlist')).toBeTruthy());
     return {root, openFile, files, details: () => [...root.querySelectorAll('.saved-playlist .history-path')].map(row => row.textContent).sort(),
@@ -185,4 +186,58 @@ it('distinguishes legacy TV lists from Plex playlists and refuses a role change 
         expect(view.openFile).not.toHaveBeenCalled();
         expect(view.details()).toContain('Playlist · ' + sync + ' · No playlist controls');
     } finally {view.dispose();}
+});
+
+it('reveals matches and Clear in a compact mobile port without following selection or manual scroll', async () => {
+    let resize: (() => void) | undefined;
+    const disconnected = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(private callback: () => void) {}
+        observe(el: HTMLElement) {if (el.matches('.modal-content')) resize = this.callback;}
+        disconnect = disconnected;
+    });
+    const view = await savedLists({'Library/Movies/Playlists/Saturdays.md': {Type: 'Playlist'}}, undefined, true);
+    try {
+        const port = view.root.querySelector<HTMLElement>('.modal-content')!;
+        const field = port.querySelector<HTMLInputElement>('input.saved-filter')!;
+        const status = field.nextElementSibling!;
+        expect(status.matches('.history-path[role=status]')).toBe(true);
+        port.style.overflowY = 'auto';
+        Object.defineProperties(port, {clientHeight: {value: 147}, scrollHeight: {value: 350}});
+        vi.spyOn(port, 'getBoundingClientRect').mockReturnValue(new DOMRect(59, 61, 734, 147));
+        vi.spyOn(field, 'getBoundingClientRect').mockImplementation(() => new DOMRect(75, 227 - port.scrollTop, 702, 44));
+        const filter = (term: string) => {
+            field.value = term;
+            field.dispatchEvent(new Event('input'));
+        };
+        port.scrollTop = 71;
+        filter('missing');
+        expect(port.scrollTop).toBe(71);
+        view.root.classList.add('library-sheet-compact');
+        resize!();
+        expect(port.scrollTop).toBe(158);
+        expect(status.textContent).toBe('No matches');
+        expect(port.querySelector('.saved-rows button')?.textContent).toBe('Clear filter');
+        port.scrollTop = 120;
+        port.dispatchEvent(new Event('scroll'));
+        field.setSelectionRange(2, 4);
+        document.dispatchEvent(new Event('selectionchange'));
+        field.dispatchEvent(new Event('input'));
+        expect(port.scrollTop).toBe(120);
+        const clear = port.querySelector<HTMLButtonElement>('.saved-rows button')!;
+        clear.focus();
+        resize!();
+        expect(port.scrollTop).toBe(120);
+        clear.click();
+        expect(document.activeElement).toBe(field);
+        expect(port.scrollTop).toBe(158);
+        expect(status.textContent).toBe('1 result');
+        port.scrollTop = 93;
+        filter('Saturday');
+        expect(port.scrollTop).toBe(158);
+        expect(port.querySelector('.saved-rows .saved-playlist')?.textContent).toContain('Saturdays');
+        expect(view.openFile).not.toHaveBeenCalled();
+        disconnected.mockClear();
+    } finally {view.dispose(); vi.unstubAllGlobals();}
+    expect(disconnected).toHaveBeenCalled();
 });

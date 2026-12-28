@@ -140,7 +140,9 @@ it.each(['loading', 'ready'])('starts direct mobile keyboard navigation inside H
     const focus = vi.spyOn(nav, 'focus');
     const close = nav.closest('.library-title-history')!.createEl('button', {cls: 'modal-close-button', attr: {'aria-label': 'Close'}});
     Object.defineProperty(close, 'getClientRects', {value: () => [new DOMRect(0, 0, 44, 44)]});
+    vi.spyOn(close, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 44, 44));
     await Promise.resolve();
+    expect(done.classList.contains('history-keyboard-dismiss')).toBe(true);
     expect(document.activeElement).toBe(nav);
     expect(focus).toHaveBeenCalledWith({preventScroll: true});
     expect(nav.matches('[role="group"][aria-label="Title history"][tabindex="-1"]')).toBe(true);
@@ -161,6 +163,8 @@ it.each(['loading', 'ready'])('starts direct mobile keyboard navigation inside H
     }
     expect(document.activeElement).toBe(done);
     expect(close.isConnected).toBe(true);
+    expect(done.classList.contains('history-keyboard-dismiss')).toBe(true);
+    expect([...nav.querySelectorAll('button')]).toEqual([done]);
     dispose();
     expect(tabFrom(nav, true)).toBe(false);
 });
@@ -210,6 +214,42 @@ it.each([false, true])('keeps desktop Tab on the sole Done control (shift %s)', 
     expect(tabFrom(done, shift)).toBe(false);
     expect(selection.toString()).toBe('Title');
     selection.removeAllRanges();
+    done.click();
+    expect(sheet.isConnected).toBe(false);
+    dispose();
+});
+
+it('keeps a single focused Done as the mobile host replaces, repurposes and removes its close', async () => {
+    const {nav, done, finish, dispose} = mobileHistory();
+    const sheet = nav.closest<HTMLElement>('.library-title-history')!;
+    const close = sheet.createDiv('modal-close-button');
+    vi.spyOn(close, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 44, 44));
+    finish();
+    await vi.waitFor(() => expect(nav.querySelector('.history-title')).toBeTruthy());
+    expect(tabFrom(nav, true)).toBe(true);
+    const check = async (keyboardOnly: boolean) => {
+        await Promise.resolve();
+        expect(done.classList.contains('history-keyboard-dismiss')).toBe(keyboardOnly);
+        expect([...sheet.querySelectorAll('.history-done')]).toEqual([done]);
+        expect(done.tabIndex).toBe(0);
+        expect(document.activeElement).toBe(done);
+    };
+    await check(true);
+    const replacement = document.createElement('div');
+    replacement.innerHTML = '<svg class="lucide-x"></svg>';
+    const icon = replacement.querySelector('svg')!;
+    vi.spyOn(icon, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 18, 18));
+    vi.spyOn(replacement, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 44, 44));
+    close.replaceWith(replacement);
+    await check(false);
+    replacement.classList.add('modal-header-button');
+    await check(true);
+    icon.classList.remove('lucide-x');
+    await check(false);
+    icon.classList.add('lucide-x');
+    await check(true);
+    replacement.remove();
+    await check(false);
     done.click();
     expect(sheet.isConnected).toBe(false);
     dispose();

@@ -10,13 +10,14 @@ import {createMockApp, installObsidianDom} from './obsidian-mock';
 
 installObsidianDom();
 const notices = vi.hoisted(() => [] as Array<{
-    text: string; duration: number; hidden: boolean; messageEl: HTMLElement; buttons: Map<string, () => void>;
+    text: string; duration: number; hidden: boolean; containerEl: HTMLElement; messageEl: HTMLElement; buttons: Map<string, () => void>;
     show(): void; hide(): void;
 }>);
 vi.mock('obsidian', async importOriginal => {
     const mock = await importOriginal<typeof import('./obsidian-mock')>();
     class QueuedNotice {
         hidden = false;
+        containerEl = document.createElement('div');
         messageEl = document.createElement('div');
         buttons = new Map<string, () => void>();
         constructor(readonly text: string, readonly duration: number) {notices.push(this);}
@@ -31,6 +32,16 @@ vi.mock('obsidian', async importOriginal => {
 beforeEach(() => {vi.useFakeTimers();});
 afterEach(() => {clearRecentChanges(); notices.length = 0; vi.useRealTimers();});
 const settle = () => vi.advanceTimersByTimeAsync(0);
+
+it('marks only the native Library action container among neighboring notices', () => {
+    const unrelated = new Notice('Unrelated');
+    showToast('Information');
+    undoToast('Saved', vi.fn());
+    expect(unrelated.containerEl.hasAttribute('data-library-native-action')).toBe(false);
+    expect(notices[1].containerEl.hasAttribute('data-library-native-action')).toBe(false);
+    expect(notices[2].containerEl.hasAttribute('data-library-native-action')).toBe(true);
+    expect(notices[2].messageEl.hasAttribute('data-library-native-action')).toBe(false);
+});
 
 it('gives each queued action its full visible duration and shares one attempt with Recent changes', async () => {
     let resolve!: () => void;
@@ -84,6 +95,7 @@ it('offers only the verified remainder once and retains the same session entry',
     notices[0].buttons.get('Undo')!();
     await settle();
     expect(notices[1].text).toBe('Undo incomplete · retry verified changes · check A.md');
+    expect(notices[1].containerEl.hasAttribute('data-library-native-action')).toBe(true);
     expect([...notices[1].buttons.keys()]).toEqual(['Retry Undo']);
     expect(recentChanges().map(change => change.id)).toEqual([id]);
     notices[0].buttons.get('Undo')!();
@@ -92,6 +104,7 @@ it('offers only the verified remainder once and retains the same session entry',
     expect(run).toHaveBeenCalledTimes(2);
     expect(recentChanges()).toHaveLength(0);
     expect(notices[2].text).toBe('Undone');
+    expect(notices[2].containerEl.hasAttribute('data-library-native-action')).toBe(false);
 });
 
 it('replaces only the specified progress notice and deduplicates queue completion', async () => {
@@ -125,6 +138,7 @@ it('retains legacy controls when the host lacks addButton', async () => {
     Reflect.deleteProperty(Notice.prototype, 'addButton');
     try {
         const receipt = undoToast('Saved', run);
+        expect(notices[0].containerEl.hasAttribute('data-library-native-action')).toBe(false);
         const message = receipt.host.messageEl!;
         message.querySelector('button')!.click();
         await settle();

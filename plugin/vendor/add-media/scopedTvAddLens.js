@@ -423,6 +423,8 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
             },
             destination: target || "Watching",
             lockDestination: Boolean(target),
+            guardSavedResults: ordinary,
+            compactDestinationActions: ordinary && !target && (!options.label || options.label === "Add TV"),
             secondary: current => canEnter(current) ? {
                 text: "Add without lookup", run: () => openManual(current),
             } : null,
@@ -542,7 +544,10 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                     lens: { text: options.initialSearch || "", tokens: target ? [{ key: "status", negate: true, op: "is", values: [target] }] : [] },
                     facets: ["status", "genre", "network", "decade", "airing", "creator"],
                     flags: ["favorite"],
-                    placeholder: () => `Search ${seriesNotes().length} shows`,
+                    placeholder: () => {
+                        const count = seriesNotes().length;
+                        return `Search ${count.toLocaleString()} ${count === 1 ? "show" : "shows"}`;
+                    },
                     rows: seriesNotes,
                     preview,
                     item: libraryItem,

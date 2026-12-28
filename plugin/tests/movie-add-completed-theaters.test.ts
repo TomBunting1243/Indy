@@ -120,6 +120,7 @@ function observeWriters() {
 type HistoryProof = 'rewatches' | 'requeued' | 'unknown event' | 'ambiguous place' | 'dates alone' | 'service' | 'explicit place';
 async function open(root: string, existing: boolean, generated: boolean, history?: HistoryProof, watch?: {
     playlist?: boolean;
+    bindAppearance?: boolean;
     release?: Promise<{id: number; title: string; release_date: string}>;
 }) {
     installObsidianDom();
@@ -228,7 +229,7 @@ async function open(root: string, existing: boolean, generated: boolean, history
     Object.assign(m.raw, {secretStorage: {getSecret}, plugins: {getPlugin: (id: string) => id === 'jack-library' ? plugin : null}});
     const observed = observeWriters();
     const compat = new TemplaterCompat(m.app, {...obsidian, requestUrl: network},
-        moment as MomentFactory, read, read, read, read);
+        moment as MomentFactory, read, read, read, read, undefined, undefined, watch?.bindAppearance ? () => undefined : undefined);
     bindTestProviders(compat, () => ({tmdb:{request, details}}));
     const controller = new MediaCommandController({app: m.app, compat, ready: async () => true});
     cleanup.push(() => {controller.dispose(); compat.disposeAddMedia(); plugin.unload();});
@@ -398,22 +399,56 @@ describe('registered Movie Add watch controls', () => {
         expect(fixture.writes).toEqual([]);
     });
 
+    it('restores the compact Manual trigger on keyboard Back from an empty search only when available', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), {
+            matches: query === '(max-width: 600px)',
+        }));
+        await open(chosen, false, false, undefined, {bindAppearance: true});
+        const manual = document.querySelector<HTMLButtonElement>('.jp-head .jp-manual-actions button')!;
+        expect(manual.textContent).toBe('Manual');
+        expect(document.querySelector('.jp-results [role=option]')).toBeNull();
+        // JSDOM has no layout. Keep the real picker, step and Back handlers.
+        let visible = true;
+        Object.defineProperty(manual, 'checkVisibility', {value: () => visible});
+        const back = (detail = 0) => {
+            manual.click();
+            const button = document.querySelector<HTMLButtonElement>('.jp-step .jp-back')!;
+            button.focus();
+            button.dispatchEvent(new MouseEvent('click', {detail, bubbles: true}));
+            expect(document.querySelector('.jp-step')).toBeNull();
+        };
+        back();
+        expect(document.activeElement).toBe(manual);
+        back(1);
+        expect(document.activeElement).toBe(document.body);
+        visible = false;
+        back();
+        expect(document.activeElement).toBe(document.body);
+    });
+
     it.each([false, true])('keeps the manual watch draft through Back (compact=%s)', async compact => {
         if (compact) vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), {
             matches: query === '(max-width: 600px)',
         }));
         const f = await open(chosen, false, false, undefined, {playlist: true});
-        const manual = document.querySelector<HTMLButtonElement>('.jp-head button[aria-label="Add without lookup"]')!;
+        const manual = document.querySelector<HTMLButtonElement>('.jp-head .jp-manual-actions button')!;
+        expect(manual.getAttribute('aria-label')).toBe(compact ? 'Manual · Add without lookup' : 'Add without lookup');
         expect(manual.textContent).toBe(compact ? 'Manual' : 'Add without lookup');
         manual.click();
         const titleInput = '.jp-step input[aria-label="Title"]';
+        expect(document.activeElement).toBe(document.querySelector(titleInput));
         const path = chosen + '/' + title + '.md';
         fill(titleInput, title);
         button('.jp-step [role=radio]', 'Watched')!.click();
         expect(document.querySelector('.jp-step [role=status]')?.textContent).toBe(path);
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus');
         submit().click();
 
         expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch');
+        const firstFocus = document.querySelector(compact ? '.jp-step h2' : '.jp-step select[aria-label="Watched on"]');
+        expect(document.activeElement).toBe(firstFocus);
+        if (compact) expect(focus).toHaveBeenLastCalledWith({preventScroll: true});
+        focus.mockRestore();
         expect(document.querySelector('.jp-step')?.classList.contains('is-compact')).toBe(compact);
         expect(document.querySelector('.jp-step [role=status]')?.textContent).toBe(path);
         expect(watch().max).toBe(today);
@@ -453,6 +488,8 @@ describe('registered Movie Add watch controls', () => {
         const date = watch();
         const where = document.querySelector<HTMLSelectElement>('.jp-step select[aria-label="Watched on"]')!;
         where.focus();
+        const body = document.querySelector<HTMLElement>('.jp-step-body')!;
+        body.scrollTop = 96;
         choose('Watched on', 'Theater');
         expect(fieldNames()).toEqual(['Watched', 'Watched on', 'Theater', ...flagsAndWriting]);
         choose('Theater', link);
@@ -460,6 +497,7 @@ describe('registered Movie Add watch controls', () => {
         expect(fieldNames()).toEqual(['Watched', 'Watched on', 'Name', ...flagsAndWriting]);
         expect(watch()).toBe(date);
         expect(document.activeElement).toBe(where);
+        expect(body.scrollTop).toBe(96);
         fill('.jp-step input[aria-label="Name"]', 'Plex');
         choose('Grade', 'A-');
         document.querySelector<HTMLElement>('.jp-step [aria-label="Favourite"]')!.click();
@@ -470,6 +508,7 @@ describe('registered Movie Add watch controls', () => {
 
         document.querySelector<HTMLButtonElement>('.jp-step .jp-back')!.click();
         expect(document.querySelector<HTMLInputElement>(titleInput)?.value).toBe(title);
+        expect(document.activeElement).toBe(document.querySelector(titleInput));
         expect(document.querySelector('.jp-step [role=status]')?.textContent).toBe(path);
         submit().click();
         expect(watch().value).toBe('2026-04-19');

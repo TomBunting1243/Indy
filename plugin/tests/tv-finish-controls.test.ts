@@ -1,5 +1,8 @@
+import {readFileSync} from 'node:fs';
 import {finishIdentity} from '../src/finish-identity';
+import {finishModal} from '../src/finish-sheet';
 import {TvFinishForm} from '../src/tv-sheets';
+import {SeasonFlowSheet, SeasonWatchedSheet, TvDatesSheet} from '../src/tv-season-sheets';
 import {afterEach, expect, it, vi} from 'vitest';
 import * as obsidian from 'obsidian';
 import moment from 'moment';
@@ -31,6 +34,13 @@ vi.mock('obsidian', async importOriginal => {
             this.controlEl = this.settingEl.createDiv();
         }
         setName(name: string) {this.settingEl.dataset.field = name; return this;}
+        setDesc(text: string) {
+            const info = this.settingEl.createDiv('setting-item-info');
+            info.createDiv({cls: 'setting-item-description', text});
+            this.settingEl.prepend(info);
+            this.controlEl.addClass('setting-item-control');
+            return this;
+        }
         setClass(cls: string) {this.settingEl.addClass(cls); return this;}
         addDropdown(build: (c: InstanceType<typeof host.DropdownComponent>) => void) {
             build(new host.DropdownComponent(this.controlEl)); return this;
@@ -39,6 +49,12 @@ vi.mock('obsidian', async importOriginal => {
             build(new host.TextAreaComponent(this.controlEl)); return this;
         }
         addText(build: (c: Text) => void) {build(new Text(this.controlEl)); return this;}
+        addExtraButton(build: (control: {extraSettingsEl: HTMLElement; setIcon(icon: string): unknown; onClick(fn: () => void): unknown}) => void) {
+            const extraSettingsEl = this.controlEl.createEl('button');
+            const control = {extraSettingsEl, setIcon() {return control;}, onClick(fn: () => void) {extraSettingsEl.onclick = fn; return control;}};
+            build(control);
+            return this;
+        }
         addToggle(build: (c: InstanceType<typeof host.ToggleComponent>) => void) {
             build(new host.ToggleComponent(this.controlEl)); return this;
         }
@@ -371,6 +387,72 @@ it.each(['film', 'book-open', 'gamepad-2'])('uses the %s finish icon for missing
     expect(offline.dataset.icon).toBe(icon);
 });
 
+it('keeps the season Grade picker clear of both Skip explanations on mobile only', () => {
+    installObsidianDom();
+    const sheet = new SeasonFlowSheet({} as obsidian.App, {title: 'Rate seasons', completesShow: true,
+        steps: [1, 2].map(n => ({season: {} as obsidian.TFile, title: 'Season ' + n, subtitle: title, grade: '', favorite: false})),
+        episodes: async () => [], rate: vi.fn(), favorite: vi.fn(), review: vi.fn(), done: vi.fn()});
+    document.body.append(sheet.containerEl);
+    sheet.onOpen();
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/tv-sheets.css', 'utf8');
+    document.head.append(style);
+    const mobile = document.body.classList.contains('is-mobile');
+    cleanup.push(() => {style.remove(); document.body.classList.toggle('is-mobile', mobile);});
+    const grade = () => sheet.contentEl.querySelector<HTMLElement>('[data-field="Grade"]')!;
+    document.body.classList.remove('is-mobile');
+    expect(getComputedStyle(grade()).display).not.toBe('grid');
+    document.body.classList.add('is-mobile');
+    const verify = (message: string) => {
+        const row = grade();
+        expect(sheet.contentEl.querySelectorAll('.library-season-grade')).toHaveLength(1);
+        expect(row.querySelector('.setting-item-description')?.textContent).toBe(message);
+        expect(getComputedStyle(row).display).toBe('grid');
+        expect(getComputedStyle(row).gridTemplateColumns).toMatch(/minmax\(0(?:px)?,\s*1fr\) auto/u);
+        expect(getComputedStyle(row).columnGap).toBe('12px');
+        expect(getComputedStyle(row.querySelector('.setting-item-control')!).minInlineSize).toBe('max-content');
+        expect(getComputedStyle(row.querySelector('.setting-item-info')!).minInlineSize).toBe('0px');
+        expect(getComputedStyle(row.querySelector('.setting-item-description')!).whiteSpace).toBe('normal');
+        expect(document.activeElement).toBe(row.querySelector('select'));
+        expect(sheet.modalEl.querySelector<HTMLButtonElement>('.mod-cta')!.disabled).toBe(true);
+    };
+    verify('Skip to leave this season unrated.');
+    [...sheet.modalEl.querySelectorAll('button')].find(button => button.textContent === 'Skip')!.click();
+    verify('Skip to finish the show without rating this season.');
+});
+
+it.each(['dates', 'watched', 'flow'])('keeps the TV identity and handles missing, offline and valid %s posters', kind => {
+    installObsidianDom();
+    const app = {} as obsidian.App;
+    const mount = (image?: string) => {
+        const options = {itemTitle: title, subtitle: 'Series', image, latest: '', remaining: 1,
+            value: {started: '', finished: today, grade: ''}, save: vi.fn()};
+        const sheet = kind === 'dates' ? new TvDatesSheet(app, options)
+            : kind === 'watched' ? new SeasonWatchedSheet(app, options)
+            : new SeasonFlowSheet(app, {title: 'Finish season', completesShow: false,
+                steps: [{season: {} as obsidian.TFile, title, subtitle: 'Series', image, grade: '', favorite: false}],
+                episodes: async () => [], rate: vi.fn(), favorite: vi.fn(), review: vi.fn(), done: vi.fn()});
+        sheet.onOpen();
+        return sheet.contentEl.querySelector<HTMLElement>('.library-finish-art')!;
+    };
+    const fallback = (art: HTMLElement) => {
+        expect(art.querySelector('img')).toBeNull();
+        expect(art.dataset.icon).toBe('tv');
+        expect(art.classList.contains('is-empty')).toBe(true);
+        expect(art.parentElement?.querySelector('h3')?.textContent).toBe(title);
+    };
+    fallback(mount());
+    const offline = mount('https://image.tmdb.org/t/p/w500/offline.jpg');
+    offline.querySelector('img')!.dispatchEvent(new Event('error'));
+    fallback(offline);
+    const valid = mount('app://local/poster.jpg');
+    const poster = valid.querySelector('img')!;
+    poster.dispatchEvent(new Event('load'));
+    expect(valid.querySelector('img')).toBe(poster);
+    expect(poster.getAttribute('src')).toBe('app://local/poster.jpg');
+    expect(valid.dataset.icon).toBeUndefined();
+});
+
 it('keeps the TV finish artwork guard and clears only the failed cover’s glow', () => {
     installObsidianDom();
     const modal = document.body.createDiv('modal');
@@ -398,4 +480,203 @@ it('keeps the TV finish artwork guard and clears only the failed cover’s glow'
     expect(art.classList.contains('is-empty')).toBe(true);
     expect(modal.classList.contains('has-art-glow')).toBe(false);
     expect(modal.style.getPropertyValue('--library-art-glow')).toBe('none');
+});
+
+function mobileSeasons(episodes = vi.fn(async () => [{n: 1, label: 'Pilot', grade: '', favorite: false}])) {
+    installObsidianDom();
+    const steps = ['One', 'Two'].map(name => ({
+        season: new TFile(name) as unknown as obsidian.TFile, title: name, subtitle: title, grade: '', favorite: false,
+    }));
+    const done = vi.fn();
+    const sheet = new SeasonFlowSheet({} as obsidian.App, {steps, title: 'Rate seasons', completesShow: true,
+        episodes, rate: vi.fn(), favorite: vi.fn(), review: vi.fn(), done});
+    sheet.modalEl.addClass('library-mobile-sheet');
+    sheet.open();
+    cleanup.push(() => sheet.dispose());
+    const body = sheet.contentEl, footer = body.querySelector<HTMLElement>('.library-finish-actions')!;
+    sheet.modalEl.append(footer);
+    const disclosure = body.querySelector('details')!;
+    const toggle = (open: boolean) => {disclosure.open = open; disclosure.dispatchEvent(new Event('toggle'));};
+    return {sheet, body, steps, done, footer, toggle, disclosure, episodes};
+}
+
+it('gives mobile finish prose and inline Quick notes a recessed fill without changing other editors', () => {
+    const {body} = mobileSeasons();
+    const fixture = document.body.createDiv('modal library-mobile-sheet library-ui library-tv-native library-finish-modal');
+    const reviews = [body.querySelector('textarea')!];
+    for (const episode of [false, true]) {
+        const content = fixture.createDiv('modal-content');
+        new TvFinishForm(content, {title: MARK_FINISHED, itemTitle: title, subtitle: 'Series',
+            episode, withReview: !episode, required: false, primary: 'Save', save: async () => {}}, () => {}).mount();
+        reviews.push(content.querySelector('textarea')!);
+    }
+    for (const names of [['Review', 'Notes'], ['Review', 'Viewing notes'], ['Note']]) {
+        const shared = new obsidian.Modal({} as obsidian.App);
+        shared.modalEl.addClass('library-mobile-sheet', 'library-ui');
+        document.body.append(shared.containerEl);
+        finishModal(shared, {}, {heading: 'Finish', primaryText: 'Save', review: names.map(name =>
+            ({key: name, name, value: name === 'Review' ? '' : 'Earlier thoughts'}))});
+        const fields = [...shared.contentEl.querySelectorAll('textarea')];
+        expect(fields.map(field => field.getAttribute('aria-label'))).toEqual(names);
+        reviews.push(...fields);
+    }
+    for (const surface of ['library-quick-sheet', 'library-seen']) {
+        const modal = document.body.createDiv('modal library-mobile-sheet library-ui library-finish-modal ' + surface);
+        const row = modal.createDiv('setting-item library-qs-note');
+        reviews.push(row.createEl('textarea', {cls: 'library-quick-note-input'}));
+    }
+    const other = document.body.createDiv();
+    other.innerHTML = '<div class="modal library-mobile-sheet library-ui library-finish-modal library-quick-note-modal">' +
+        '<div class="modal-content"><textarea class="library-quick-note-input"></textarea></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-finish-modal library-seen">' +
+        '<div class="setting-item library-qs-review"><div class="setting-item-control"><textarea></textarea></div></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-finish-modal library-book-highlight">' +
+        '<div class="modal-content library-finish"><div class="library-finish-group"><textarea></textarea></div></div></div>' +
+        '<div class="modal library-mobile-sheet library-ui library-add-sheet jp-sheet"><div class="jp-step-body library-finish">' +
+        '<div class="library-finish-group is-review"><div class="library-tv-review"><textarea></textarea></div></div></div></div>';
+    const mobile = document.body.classList.contains('is-mobile');
+    cleanup.push(() => document.body.classList.toggle('is-mobile', mobile));
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(readFileSync('src/tv-sheets.css', 'utf8'));
+    const fill = [...sheet.cssRules].filter((rule): rule is CSSStyleRule => 'selectorText' in rule)
+        .find(rule => rule.selectorText.includes('textarea') && rule.style.backgroundColor.includes('--fd-surface-sunk'));
+    expect(fill).toBeDefined();
+    expect(fill!.style.length).toBe(1);
+    document.body.classList.add('is-mobile');
+    for (const field of reviews) {
+        expect(field.placeholder).toBe('');
+        expect(field.matches(fill!.selectorText)).toBe(true);
+        field.focus();
+        expect(field.matches(fill!.selectorText)).toBe(true);
+        field.value = 'An earlier note';
+        field.blur();
+        expect(field.matches(fill!.selectorText)).toBe(true);
+    }
+    for (const field of other.querySelectorAll('textarea')) expect(field.matches(fill!.selectorText)).toBe(false);
+    document.body.classList.remove('is-mobile');
+    expect(reviews.some(field => field.matches(fill!.selectorText))).toBe(false);
+});
+
+it('reuses the mobile editor and footer with isolated draft values and top-of-step Grade focus', () => {
+    const {sheet, body, steps, done, footer} = mobileSeasons();
+    const review = body.querySelector('textarea')!;
+    const grade = () => body.querySelector<HTMLSelectElement>('.library-season-grade select')!;
+    const write = (letter: string, text: string) => {
+        const field = grade();
+        field.value = letter;
+        field.dispatchEvent(new Event('change'));
+        review.value = text;
+        review.dispatchEvent(new Event('input'));
+        footer.querySelector<HTMLButtonElement>('.mod-cta')!.click();
+    };
+    expect([...footer.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Cancel', 'Skip', 'Next: Two']);
+    body.scrollTop = 92;
+    const focus = vi.spyOn(HTMLSelectElement.prototype, 'focus');
+    try {
+        write('A', 'First season');
+        expect(focus).toHaveBeenCalledWith({preventScroll: true});
+        expect(document.activeElement).toBe(grade());
+        expect(body.scrollTop).toBe(0);
+        expect(body.querySelector('textarea')).toBe(review);
+        expect(review.value).toBe('');
+        expect(review.getAttribute('aria-label')).toBe('Review');
+        expect(body.querySelector('.library-finish-meta')?.textContent).toContain('2 of 2');
+        expect(sheet.modalEl.querySelector('.library-finish-actions')).toBe(footer);
+        expect(footer.querySelector('.mod-cta')?.textContent).toBe('Save');
+        write('B', 'Second season');
+        const answers = done.mock.calls[0][0];
+        expect(answers.get(steps[0].season)).toMatchObject({grade: 'A', review: 'First season'});
+        expect(answers.get(steps[1].season)).toMatchObject({grade: 'B', review: 'Second season'});
+    } finally {focus.mockRestore();}
+});
+
+it('reveals a newly mounted episode and a cached row on reopen without taking focus', async () => {
+    const {body, toggle, disclosure, episodes} = mobileSeasons();
+    const summary = disclosure.querySelector('summary')!;
+    summary.focus();
+    const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this === body) return new DOMRect(0, 60, 700, 240);
+        return this === summary ? new DOMRect(0, 235, 700, 44) : new DOMRect(0, 279, 700, 60);
+    });
+    try {
+        toggle(true);
+        await Promise.resolve();
+        expect(body.scrollTop).toBe(39);
+        expect(document.activeElement).toBe(summary);
+        toggle(false);
+        body.scrollTop = 10;
+        toggle(true);
+        expect(body.scrollTop).toBe(49);
+        expect(episodes).toHaveBeenCalledTimes(1);
+    } finally {geometry.mockRestore();}
+});
+
+it.each(['collapse','advance','scroll','close'])('guards a pending episode reveal after %s', async action => {
+    const {sheet, body, toggle, footer} = mobileSeasons();
+    const box = vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 700, 240));
+    toggle(true);
+    if (action === 'collapse') toggle(false);
+    if (action === 'scroll') body.scrollTop = 23;
+    if (action === 'advance') footer.querySelectorAll('button')[1].click();
+    if (action === 'close') sheet.close();
+    await Promise.resolve();
+    expect(box).not.toHaveBeenCalled();
+    expect(body.querySelectorAll('.library-season-flow-episode')).toHaveLength(action === 'scroll' ? 1 : 0);
+    expect(body.scrollTop).toBe(action === 'scroll' ? 23 : 0);
+});
+
+it('shares the pending episode read on reopen and refuses a replacement of the displayed episode', async () => {
+    const f = fixture();
+    const season = f.app.vault.getFileByPath(f.first.path)!;
+    const note = f.app.vault.getFileByPath(f.second.path)!;
+    const shown = {n: 1, title: 'Pilot', code: 'S01E01', note, watched: true};
+    const replacement = {...shown, title: 'Replacement', note: season};
+    let release!: (rows: typeof shown[]) => void;
+    const delayed = new Promise<typeof shown[]>(resolve => {release = resolve;});
+    // An overlapping second request would finish first with different targets.
+    let current = replacement;
+    const episodesOf = vi.fn(async () => [current]).mockReturnValueOnce(delayed);
+    const edits = new ProductionEdits(f.app);
+    const edit = vi.spyOn(edits, 'edit').mockResolvedValue(async () => {});
+    const bridge = new TvProductionBridge({app: f.app, edits, episodesOf, kindOf: () => 'tv-season',
+        showOf: () => null, seasonNumber: () => 1, isAired: () => true} as unknown as TvBridgeDeps);
+    const pending = bridge.actions({} as HeaderActions, season).tv('season-finish', season);
+    const details = field<HTMLDetailsElement>('.library-season-flow-episodes');
+    const toggle = (open: boolean) => {details.open = open; details.dispatchEvent(new Event('toggle'));};
+    toggle(true);
+    toggle(false);
+    toggle(true);
+    await Promise.resolve();
+    expect(episodesOf).toHaveBeenCalledTimes(1);
+    expect(details.querySelector('.library-season-flow-episode')).toBeNull();
+    current = shown;
+    release([shown]);
+    await vi.waitFor(() => expect(details.querySelector<HTMLElement>('.library-season-flow-episode')?.dataset.field).toBe('1. Pilot'));
+    const favourite = field<HTMLButtonElement>('.library-season-flow-episode [aria-label="Add to favourites"]');
+    favourite.click();
+    await vi.waitFor(() => expect(edit).toHaveBeenCalledWith(note, {Favorite: true}, 'Added to favourites'));
+    current = replacement;
+    favourite.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('the episode changed'));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(favourite.getAttribute('aria-pressed')).toBe('true');
+    field<HTMLButtonElement>(finish + ' .modal-close-button').click();
+    await pending;
+});
+
+it('allows an episode read to retry after rejection and discards a result received while collapsed', async () => {
+    const {episodes, toggle, body} = mobileSeasons();
+    episodes.mockRejectedValueOnce(new Error('Read failed'));
+    toggle(true);
+    await Promise.resolve();
+    expect(document.body.textContent).toContain('Read failed');
+    toggle(false);
+    toggle(true);
+    toggle(false);
+    await Promise.resolve();
+    expect(body.querySelector('.library-season-flow-episode')).toBeNull();
+    toggle(true);
+    await Promise.resolve();
+    expect(body.querySelectorAll('.library-season-flow-episode')).toHaveLength(1);
+    expect(episodes).toHaveBeenCalledTimes(3);
 });

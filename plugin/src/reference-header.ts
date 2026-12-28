@@ -2,7 +2,8 @@ import {PEOPLE, personAt} from './person-paths';
 
 
 
-import {Menu, Notice, SuggestModal, setIcon, type App, type TFile} from 'obsidian';
+import {Menu, Notice, setIcon, type App, type TFile} from 'obsidian';
+import {NativePrompt} from './native-prompt';
 import {stringValue} from './lens';
 import {displayDate} from './display-format';
 import {paintPosterSignals, posterSignals} from './poster-signals';
@@ -48,8 +49,13 @@ export function shelfOf(app: App, file: TFile, kindOf: (f: TFile) => string): TF
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 const pageChanged = () => new Notice('The page changed. Check it and try again.');
-class AliasPicker extends SuggestModal<string> {
-    constructor(app: App, private page: TFile, private readonly canSubmit: ReferenceHeaderGuard) {super(app); this.setPlaceholder(`Another name for ${page.basename}`);}
+class AliasPicker extends NativePrompt<string> {
+    constructor(app: App, private page: TFile, private readonly canSubmit: ReferenceHeaderGuard) {
+        super(app);
+        this.modalEl.classList.add('library-reference-picker');
+        this.emptyStateText = 'Type another name for this page.';
+        this.setPlaceholder(`Another name for ${page.basename}`);
+    }
     getSuggestions(query: string): string[] {const q = query.trim(); return q ? [q] : [];}
     renderSuggestion(name: string, el: HTMLElement): void {el.setText(`Also known as ${name}`);}
     onChooseSuggestion(name: string): void {

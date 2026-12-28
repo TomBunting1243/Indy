@@ -174,6 +174,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
         const native = duration > 0 && typeof Notice.prototype?.addButton === "function";
         if (native && !sheet?.showReceipt) {
             const receipt = new Notice(message, duration);
+            if (actions.length) receipt.containerEl?.setAttribute("data-library-native-action", "");
             let claimed = false;
             for (const { text, run } of actions) {
                 receipt.addButton(text, () => {

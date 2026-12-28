@@ -273,6 +273,7 @@ button.library-slotbox-control:active{transform:scale(.97)}
 .is-mobile button.library-slotbox-control::before{content:'';position:absolute;inset:-15px}
 .lh-fact.is-slotbox{color:var(--color-purple)}
 button.lh-fact.is-slotbox{display:inline;padding:0;background:none;border:0;box-shadow:none;height:auto;font:inherit;cursor:pointer}
+body.is-mobile .library-header button.lh-fact.is-slotbox{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
 .library-slotbox-sheet{width:var(--dialog-width);max-width:var(--dialog-max-width)}
 .library-slotbox-sheet .setting-item-info{flex:0 0 auto}
 .library-slotbox-sheet .setting-item-control{flex:1;min-width:0}
@@ -284,22 +285,70 @@ button.lh-fact.is-slotbox{display:inline;padding:0;background:none;border:0;box-
  .is-mobile .library-slotbox-sheet .setting-item-control input[type=text]{padding-inline:8px}
 }
 .library-slotbox-quote{font-size:14px;line-height:1.5;max-height:9em;overflow:auto;color:var(--text-muted);border-left:1px solid var(--slotbox-quote-colour,var(--blockquote-border-color));padding-left:12px;margin:0 0 16px;white-space:pre-wrap}
-.library-slotbox-sheet .setting-item.library-slotbox-thought{display:block;padding-block:0;transition:background-color var(--folio-motion-fade) var(--folio-ease)}
-.library-slotbox-thought:focus-within{background-color:var(--background-modifier-hover)}
-.library-slotbox-thought textarea{display:block;box-sizing:border-box;width:100%;min-height:96px;max-height:240px;margin:0;padding:12px 0;border:0;border-radius:0;background:transparent;box-shadow:none;resize:none;overflow-y:auto;field-sizing:content;line-height:1.5}
-body .modal.library-slotbox-sheet .library-slotbox-thought textarea:is(:hover,:focus,:focus-visible){outline:none;box-shadow:none;background:transparent}
+/* Let the sheet scroll instead of collapsing the selected highlight. */
+.is-mobile .library-slotbox-sheet > .modal-content > :is(.library-slotbox-quote,.library-sheet-group){flex:none;min-width:0}
+.is-mobile .library-slotbox-sheet .library-slotbox-quote{box-sizing:border-box;padding-inline-end:14px;overflow-wrap:anywhere}
+@media (orientation:landscape){
+ .is-mobile .library-slotbox-sheet.library-sheet-short .library-slotbox-quote{max-height:6em;margin-bottom:0}
+ .is-mobile .library-slotbox-sheet.library-sheet-short .library-sheet-group{margin-top:0}
+}
+.is-mobile .library-slotbox-sheet.library-sheet-compact .library-slotbox-quote{margin-bottom:12px}
+.library-highlight-picker .suggestion-item{min-height:44px;align-content:center}
+.library-highlight-picker .library-highlight-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;white-space:normal;min-width:0}
+body .modal.library-slotbox-sheet .setting-item.library-slotbox-thought{display:block;padding-block:12px}
+.library-slotbox-thought label{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+body .modal.library-slotbox-sheet.library-ui .library-slotbox-thought textarea{
+ display:block;box-sizing:border-box;width:100%;min-width:0;min-height:min(96px,var(--library-sheet-field-max-height,96px));
+ max-height:min(240px,var(--library-sheet-field-max-height,240px));margin:0;padding:8px 12px;
+ border:0;border-radius:var(--fd-radius-m,8px);background:var(--background-modifier-form-field,var(--background-secondary));
+ resize:none;overflow-y:auto;field-sizing:content;line-height:1.5
+}
+body .modal.library-slotbox-sheet.library-ui .library-slotbox-thought textarea:focus{outline:2px solid var(--lib-ring,var(--interactive-accent));outline-offset:-2px}
 .library-slotbox-sheet .library-sheet-group{margin-top:12px}
+/* The native Title setting and nested thought label share one column when
+   a landscape keyboard leaves room for only the focused row. */
+body.is-mobile .modal.library-slotbox-sheet.library-sheet-short.library-sheet-compact {
+  & .setting-item:is(:has(input[type=text]),.library-slotbox-thought) { padding-block: 8px; }
+  & .setting-item:has(input[type=text]),
+  & .library-slotbox-thought > label {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+  & .setting-item:has(input[type=text]) :is(.setting-item-info,.setting-item-control) {
+    padding-block: 0;
+    margin-block: 0;
+  }
+  & .setting-item-control input[type=text] {
+    box-sizing: border-box;
+    height: 44px;
+    font-size: 16px;
+  }
+  & .library-slotbox-thought textarea {
+    height: calc(2lh + 16px);
+    min-height: min(44px, var(--library-sheet-field-max-height, 44px));
+    max-height: var(--library-sheet-field-max-height, none);
+    font-size: 16px;
+    line-height: 1.5;
+    padding-block: 8px;
+  }
+}
 /* Keep the folder focus ring clear of the label and path, including in mobile setting groups. */
 body .modal.library-slotbox-sheet .library-finish-group.library-sheet-group .setting-item.library-slotbox-folder{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--fd-space-2,8px);padding-block:var(--fd-space-3,12px)}
 .library-slotbox-sheet .library-slotbox-folder .setting-item-info{padding:0}
-.library-slotbox-sheet .library-slotbox-folder .setting-item-control{display:flex;gap:var(--fd-space-2);align-items:center}
+body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control{display:flex;gap:12px;align-items:center}
+@media(max-width:440px){
+ body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control{flex-direction:column;align-items:stretch}
+ body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control :is(select,button){flex:none;width:100%}
+}
 .library-slotbox-sheet .library-slotbox-folder select{flex:1;min-width:0;max-width:100%}
-.library-slotbox-sheet .library-slotbox-destination{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-muted);font-size:var(--fd-type-13)}
+.library-slotbox-sheet .library-slotbox-destination{overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-muted);font-size:var(--fd-type-13,13px)}
 .is-mobile .library-slotbox-sheet .library-slotbox-folder select{font-size:16px;min-height:var(--fd-target)}
 .library-slotbox-error{color:var(--text-error);font-size:13px}
 .is-mobile .library-slotbox-sheet :is(input,textarea){font-size:16px}
 .is-mobile .library-slotbox-sheet .mod-cta{width:100%;min-height:44px}
-@media(prefers-reduced-motion:reduce){button.library-slotbox-control,.library-slotbox-sheet .setting-item.library-slotbox-thought{transition:none}}
+@media(prefers-reduced-motion:reduce){button.library-slotbox-control{transition:none}}
 
 
 .workspace-leaf-content[data-type=markdown] .markdown-source-view.is-live-preview .cm-line.cm-active.library-lp-lead{background-color:transparent;box-shadow:none}

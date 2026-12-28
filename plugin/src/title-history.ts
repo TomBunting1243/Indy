@@ -1,3 +1,4 @@
+import {bindHistoryDismiss} from './history-dismiss';
 import {Notice, Platform, type TFile} from 'obsidian';
 import {displayDate, monthDate} from './display-format';
 import {calendarDate} from './watch-dates';
@@ -202,6 +203,7 @@ class HistorySheet extends MobileModal {
             onClick: () => {if (this.visible()) {returning = true; this.close(); back();}}});
         const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
         done.addClass('history-done');
+        bindHistoryDismiss(this.modalEl, done, signal);
         if (!back && mobileHistorySheet(this.modalEl)) this.startMobileFocus(nav, done);
         else if (!back) this.guardDesktopTab(done);
         const section = root.createDiv('history-content');
@@ -287,7 +289,8 @@ class TimelineSheet extends MobileModal {
         const nav = body.createDiv('history-nav');
         button(nav, {kind: 'quiet', label: 'Find a title', icon: 'search', signal,
             onClick: () => {if (this.alive()) {this.close(); this.pick();}}});
-        button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
+        const done = button(nav, {kind: 'secondary', label: 'Done', signal, onClick: () => this.close()});
+        bindHistoryDismiss(this.modalEl, done, signal);
         renderPersonalTimeline(this.plugin, body.createDiv('history-content'), this.position, signal, this.alive, title => {
             if (!this.alive() || signal.aborted || !title.offer.active()) return dropTimelineResult(this.position, true);
             this.close();

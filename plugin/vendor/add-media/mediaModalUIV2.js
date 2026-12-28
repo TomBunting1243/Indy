@@ -411,35 +411,113 @@ function ensureStyles(contentEl) {
             }
         }
         @media (min-width: 601px) {
-            .jack-interface-modal:has(.jack-interface .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])),
-            .jack-interface-modal:has(.jack-interface:is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) {
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)) .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])),
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)):is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) {
                 width:min(1240px, calc(100vw - 72px)) !important;
                 max-width:calc(100vw - 72px) !important;
                 max-height:calc(100dvh - 72px) !important;
             }
-            .jack-interface-modal:has(.jack-interface .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])) > .modal-content,
-            .jack-interface-modal:has(.jack-interface .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])) .modal-content.jack-interface,
-            .jack-interface-modal:has(.jack-interface:is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) > .modal-content,
-            .jack-interface-modal:has(.jack-interface:is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) .modal-content.jack-interface {
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)) .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])) > .modal-content,
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)) .jack-ui-results-bar):not(:has(.jack-interface[data-jack-layout="compact"])) .modal-content.jack-interface,
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)):is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) > .modal-content,
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)):is([data-surface="movie-generator"], [data-surface="game-generator"], [data-surface="book-generator"], [data-surface="video-generator"], [data-surface="restaurant-search"])) .modal-content.jack-interface {
                 height:min(860px, calc(100dvh - 72px)) !important;
                 min-height:min(680px, calc(100dvh - 72px)) !important;
                 max-height:calc(100dvh - 72px) !important;
             }
-            .jack-interface-modal:has(.jack-interface[data-modal-size="content"]) {
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper))[data-modal-size="content"]) {
                 width:min(760px, calc(100vw - 72px)) !important;
                 max-width:calc(100vw - 72px) !important;
             }
-            .jack-interface-modal:has(.jack-interface[data-modal-size="content"]) > .modal-content,
-            .jack-interface-modal:has(.jack-interface[data-modal-size="content"]) .modal-content.jack-interface {
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper))[data-modal-size="content"]) > .modal-content,
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper))[data-modal-size="content"]) .modal-content.jack-interface {
                 height:auto !important;
                 min-height:0 !important;
             }
-            .jack-interface-modal:has(.jack-interface .jack-ui-results-bar) .jack-ui-list,
-            .jack-interface-modal:has(.jack-interface .jack-ui-results-bar) [role="listbox"] {
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)) .jack-ui-results-bar) .jack-ui-list,
+            .jack-interface-modal:has(.jack-interface:where(:not(.jack-compact-helper)) .jack-ui-results-bar) [role="listbox"] {
                 min-height:0 !important;
                 max-height:none;
             }
         }
+        /* Only openFormModal and openChoiceModal opt in. Credit the host
+           header toward the top inset. A footer already pads its own edge. */
+        .jack-interface-modal:has(.jack-compact-helper) {
+            width:100vw !important; max-width:100vw !important;
+            height:100dvh !important; max-height:100dvh !important;
+            margin:0 !important; padding:0 !important; border-radius:0 !important;
+        }
+        .jack-interface-modal:has(.jack-compact-helper) > :is(.modal-close-button, .modal-header-button) { display:none !important; }
+        .jack-interface-modal:has(.jack-compact-helper.is-short-helper) > :is(.modal-title:empty,.modal-header:empty,.modal-header:has(.modal-title:empty)) { display:none; }
+        .jack-interface-modal .jack-interface.jack-compact-helper {
+            --jack-ui-control-height:44px;
+            --jack-helper-ink:color-mix(in srgb, var(--interactive-accent) 45%, var(--text-normal));
+            min-height:0 !important;
+            height:min(100%,calc(var(--jack-ui-visual-height,100dvh) - var(--jack-host-top,0px))) !important;
+            padding-top:calc(8px + max(0px, env(safe-area-inset-top,0px) - var(--jack-host-top,0px))) !important;
+            padding-left:max(16px, env(safe-area-inset-left,0px)) !important;
+            padding-right:max(16px, env(safe-area-inset-right,0px)) !important;
+        }
+        .jack-interface.jack-compact-helper:not(:has(> .jack-ui-footer)) {
+            padding-bottom:max(14px, env(safe-area-inset-bottom,0px)) !important;
+        }
+        .jack-compact-helper > .jack-ui-header { display:none !important; }
+        .jack-compact-helper > .jack-ui-mobile-nav { display:grid; }
+        .jack-compact-helper .jack-ui-mobile-nav :is(.jack-ui-mobile-nav-leading, .jack-ui-mobile-nav-trailing[data-jack-keyboard-dismiss="true"]) {
+            display:inline-flex; align-items:center; min-width:44px; min-height:44px;
+            border:0; padding:0; background:transparent; box-shadow:none;
+            color:var(--jack-helper-ink);
+        }
+        .jack-compact-helper .jack-ui-mobile-nav-trailing[data-jack-keyboard-dismiss="true"] {
+            width:44px; height:44px; justify-self:end; justify-content:flex-end;
+        }
+        .jack-compact-helper :is(input,textarea)::placeholder {
+            color:color-mix(in srgb, var(--text-muted) 60%, var(--text-normal)); opacity:1;
+        }
+        .jack-compact-helper :is(.jack-ui-footer,.jack-ui-sheet-footer) .jack-ui-button.mod-cta:enabled {
+            background:color-mix(in srgb, var(--interactive-accent) 45%, black);
+            background:oklch(from var(--interactive-accent) min(l,.50) c h);
+        }
+        /* Override the generic 32px input minimum. The results list absorbs height changes. */
+        .jack-interface.jack-compact-helper > input.jack-ui-search {
+            min-height:44px; flex-shrink:0;
+        }
+        .jack-compact-helper .jack-ui-choice,
+        .jack-compact-helper .jack-ui-results-bar > button { min-height:44px; }
+        .jack-compact-helper > .jack-ui-list { min-height:44px !important; }
+        .jack-compact-helper .jack-ui-option-row { min-height:44px; }
+        .jack-compact-helper .jack-ui-option-check { color:var(--jack-helper-ink); }
+        .jack-compact-helper .jack-ui-sheet-layer {
+            inset:0; padding:max(0px,env(safe-area-inset-top,0px) - var(--jack-host-top,0px)) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);
+            align-items:flex-end; justify-content:center;
+        }
+        .jack-compact-helper .jack-ui-sheet-panel { max-height:min(78dvh,100%); }
+        .jack-compact-helper :is(.jack-ui-sheet-header,.jack-ui-sheet-footer) { flex:none; }
+        .jack-compact-helper .jack-ui-sheet-body { flex:1 1 auto; min-height:0; overflow-y:auto; }
+        .jack-compact-helper .jack-ui-option-list.is-scrollable { max-height:none; overflow:visible; }
+        .jack-compact-helper .jack-ui-sheet-footer { padding-bottom:calc(10px + env(safe-area-inset-bottom,0px)); }
+        /* A short landscape keyboard leaves room for search and Refine side by side. */
+        @media (min-width: 601px) {
+            .jack-compact-helper > .jack-ui-footer { padding-bottom:env(safe-area-inset-bottom,0px); }
+        }
+        .jack-interface-modal .jack-interface.jack-compact-helper.is-short-helper { padding-top:calc(2px + max(0px, env(safe-area-inset-top,0px) - var(--jack-host-top,0px))) !important; }
+        .jack-interface.jack-compact-helper.is-short-helper { margin-top:0; padding-bottom:max(6px,env(safe-area-inset-bottom,0px)) !important; }
+        .jack-compact-helper.is-short-helper > .jack-ui-form-body { container-type:size; }
+        .jack-compact-helper.is-short-helper .jack-ui-form-body textarea {
+            min-height:44px; max-height:max(44px,calc(100cqh - 10px)); overflow-y:auto;
+        }
+        .jack-compact-helper.is-short-helper > .jack-ui-footer { margin-top:2px !important; padding-top:2px !important; }
+        .jack-compact-helper.is-short-helper > .jack-ui-mobile-nav { margin-bottom:0; }
+        .jack-compact-helper.is-short-helper > .jack-ui-mobile-context { display:none; }
+        .jack-compact-helper.is-short-helper:has(> .jack-ui-search) {
+            display:grid !important; grid-template-columns:minmax(0,1fr) auto;
+            grid-template-rows:44px 44px minmax(66px,1fr); column-gap:10px;
+        }
+        .jack-compact-helper.is-short-helper > :is(.jack-ui-mobile-nav,.jack-ui-list) { grid-column:1/-1; }
+        .jack-compact-helper.is-short-helper > :is(.jack-ui-search,.jack-ui-results-bar) { margin:0; }
+        .jack-compact-helper.is-short-helper .jack-ui-sheet-panel { max-height:100%; }
+        .jack-compact-helper.is-short-helper .jack-ui-sheet-header { padding-block:2px; }
+        .jack-compact-helper.is-short-helper .jack-ui-sheet-footer { padding-block:2px calc(2px + env(safe-area-inset-bottom,0px)); }
         @media (max-width: 340px) {
             .jack-interface { --jack-ui-space-2:6px; --jack-ui-space-3:10px; }
             .jack-ui-mobile-nav { grid-template-columns:minmax(70px,1fr) minmax(0,1.45fr) minmax(70px,1fr); gap:4px; }
@@ -637,6 +715,10 @@ function syncMobileViewportHeight(contentEl) {
     const view = contentEl.ownerDocument?.defaultView;
     const viewportHeight = Math.round(view?.visualViewport?.height || view?.innerHeight || 0);
     if (viewportHeight > 0) contentEl.style.setProperty("--jack-ui-visual-height", `${viewportHeight}px`);
+    if (contentEl.classList.contains("jack-compact-helper") && contentEl.isConnected) {
+        contentEl.classList.toggle("is-short-helper", viewportHeight > 0 && viewportHeight < 300);
+        contentEl.style.setProperty("--jack-host-top", Math.max(0, contentEl.getBoundingClientRect().top) + "px");
+    }
     const active = contentEl.ownerDocument?.activeElement;
     if (isEditableTarget(active) && contentEl.contains(active) && active.tagName !== "SELECT") {
         view?.requestAnimationFrame?.(() => mediaModalUIV2.scrollLibraryElement(active, { block: "center", inline: "nearest" }));
@@ -713,6 +795,7 @@ function scheduleMobileNavigation(contentEl) {
         view.clearTimeout(contentEl.__libraryConnectionTimeout);
         delete contentEl.__libraryConnectionTimeout;
         ensureMobileNavigationNow(contentEl);
+        if (contentEl.classList.contains("jack-compact-helper")) syncMobileViewportHeight(contentEl);
         return true;
     };
     view.setTimeout(() => {
@@ -1034,6 +1117,10 @@ function createSelectionToolbar(contentEl, options = {}) {
     };
 }
 
+function resultCountText(count, label = "results") {
+    return String(count) + " " + (Number(count) === 1 && label === "results" ? "result" : label);
+}
+
 function createResultsToolbar(contentEl, options = {}) {
     const {
         count = 0, filters = [], sortOptions = [], sortValue = "", groupOptions = [], groupValue = "",
@@ -1041,7 +1128,7 @@ function createResultsToolbar(contentEl, options = {}) {
         onGroup = () => {}, onDirection = () => {}, onViewMode = () => {}, onCardWidth = () => {}
     } = options;
     const row = contentEl.createDiv({ cls: "jack-ui-toolbar" });
-    const countEl = row.createSpan({ cls: "jack-ui-muted", text: `${count} results`, attr: { "aria-live": "polite" } });
+    const countEl = row.createSpan({ cls: "jack-ui-muted", text: resultCountText(count), attr: { "aria-live": "polite" } });
     const controls = row.createDiv({ cls: "jack-ui-control-cluster" });
 
     filters.forEach((filter) => {
@@ -1367,9 +1454,11 @@ async function openFormModal(app, tp, options = {}) {
         class FormModal extends createModalBase(tp.obsidian.Modal) {
             constructor() { super(app); this.values = { ...initialValues }; this.resolved = false; }
             onOpen() {
+                const compact = this.contentEl.ownerDocument.body.classList.contains("is-mobile");
+                this.contentEl.classList.toggle("jack-compact-helper", compact);
                 applyModalScaffold(this.contentEl, { maxWidth: options.maxWidth || "620px", maxHeight: options.maxHeight || "88dvh", fillHeight: fields.length > 5, surface: "form" });
                 createHeader(this.contentEl, { title, description, eyebrow });
-                const body = this.contentEl.createDiv({ attr: { style: "flex:1 1 auto;min-height:0;overflow:auto;padding:2px;" } });
+                const body = this.contentEl.createDiv({ cls: "jack-ui-form-body", attr: { style: "flex:1 1 auto;min-height:0;overflow:auto;padding:2px;" } });
                 const section = createSection(body, { title: options.sectionTitle || "Details", description: options.sectionDescription || "" });
                 const grid = section.createDiv({ cls: "jack-ui-form-grid" });
                 let firstInput = null;
@@ -1379,7 +1468,7 @@ async function openFormModal(app, tp, options = {}) {
                     const fieldId = `jack-${formId}-${String(field.key || fieldIndex).replace(/[^a-z0-9_-]+/gi, "-")}-${fieldIndex}`;
                     const descriptionId = `${fieldId}-description`;
                     const labelTag = field.type === "multiselect" ? "div" : "label";
-                    wrap.createEl(labelTag, {
+                    const fieldLabel = wrap.createEl(labelTag, {
                         cls: "jack-ui-field-label",
                         text: `${field.label}${field.required ? " *" : ""}`,
                         attr: field.type === "multiselect" ? {} : { for: fieldId }
@@ -1402,7 +1491,13 @@ async function openFormModal(app, tp, options = {}) {
                     else if (field.type === "select") {
                         input = wrap.createEl("select");
                         (field.options || []).forEach((item) => { const normalized = typeof item === "object" ? item : { label: item, value: item }; input.createEl("option", { text: normalized.label, value: normalized.value }); });
-                    } else if (field.type === "checkbox") input = wrap.createEl("input", { type: "checkbox" });
+                    } else if (field.type === "checkbox") {
+                        input = wrap.createEl("input", { attr: { type: "checkbox" } });
+                        if (compact) {
+                            fieldLabel.classList.add("jack-ui-choice");
+                            fieldLabel.prepend(input);
+                        }
+                    }
                     else input = wrap.createEl("input", { type: field.type || "text", placeholder: field.placeholder || "", attr: { ...(field.min != null ? { min: String(field.min) } : {}), ...(field.max != null ? { max: String(field.max) } : {}), ...(field.step != null ? { step: String(field.step) } : {}) } });
                     const initial = this.values[field.key] ?? field.value ?? (field.type === "checkbox" ? false : "");
                     if (field.type !== "multiselect") {
@@ -1452,6 +1547,7 @@ async function openChoiceModal(app, tp, options = {}) {
                 return { output, groups };
             }
             render() {
+                this.contentEl.classList.toggle("jack-compact-helper", this.contentEl.ownerDocument.body.classList.contains("is-mobile"));
                 applyModalScaffold(this.contentEl, { maxWidth: options.maxWidth || "760px", maxHeight: "min(760px, 88dvh)", fillHeight: supportsSearch || supportsRefinement || items.length > 8, surface: options.surfaceId || "choice" });
                 createHeader(this.contentEl, { title: options.title || "Choose an Item", description: options.description || "Search and choose one result.", eyebrow: options.eyebrow || "" });
                 if (supportsSearch) createSearchInput(this.contentEl, { value: this.query, placeholder: options.placeholder || "Filter results…", tp, onInput: (value) => { this.query = value; this.render(); requestAnimationFrame(() => { const input = this.contentEl.querySelector(".jack-ui-search"); input?.focus(); input?.setSelectionRange(value.length, value.length); }); } });
@@ -1521,6 +1617,7 @@ function normalizeOption(item) {
 
 function openRefinementSheet(contentEl, options = {}) {
     contentEl.querySelector(".jack-ui-sheet-layer")?.remove();
+    const compactHelper = contentEl.classList.contains("jack-compact-helper");
     const {
         title = "Refine", state = {}, filters = [], sortOptions = [], groupOptions = [],
         includeView = true, includeCardColumns = true, includeCardWidth = includeView, onApply = () => {}, onClose = () => {}
@@ -1590,17 +1687,22 @@ function openRefinementSheet(contentEl, options = {}) {
         normalizedEntries.forEach((entry) => {
             const button = list.createEl("button", { cls: "jack-ui-option-row", attr: { type: "button", "data-value": String(entry.value) } });
             button.createSpan({ text: entry.label });
-            const check = button.createSpan({ cls: "jack-ui-option-check", text: String(selectedValue) === String(entry.value) ? "✓" : "" });
-            button.classList.toggle("is-selected", String(selectedValue) === String(entry.value));
+            const check = button.createSpan({ cls: "jack-ui-option-check" });
+            const mark = (value) => {
+                const selected = button.dataset.value === String(value);
+                button.classList.toggle("is-selected", selected);
+                check.textContent = selected ? "✓" : "";
+                if (compactHelper) {
+                    button.setAttribute("aria-pressed", String(selected));
+                    check.setAttribute("aria-hidden", "true");
+                }
+            };
+            mark(selectedValue);
             button.onclick = () => {
                 onSelect(entry.value);
-                buttons.forEach(({ button: other, check: otherCheck }) => {
-                    const selected = other.dataset.value === String(entry.value);
-                    other.classList.toggle("is-selected", selected);
-                    otherCheck.textContent = selected ? "✓" : "";
-                });
+                buttons.forEach(other => other.mark(entry.value));
             };
-            buttons.push({ button, check });
+            buttons.push({ button, mark });
         });
     };
 
@@ -1658,7 +1760,7 @@ function createResultsBar(contentEl, options = {}) {
     contentEl.dataset.hasResults = count > 0 ? "true" : "false";
     contentEl.classList.toggle("is-low-result-count", count > 0 && count <= 3);
     const bar = contentEl.createDiv({ cls: "jack-ui-results-bar" });
-    const countEl = bar.createDiv({ cls: "jack-ui-results-count", text: `${count} ${label}`, attr: { "aria-live": "polite" } });
+    const countEl = bar.createDiv({ cls: "jack-ui-results-count", text: resultCountText(count, label), attr: { "aria-live": "polite" } });
     const refineButton = createButton(bar, { text: "Refine", ariaLabel: "Refine results" });
     const viewButton = createButton(bar, { text: state.viewMode === "grid" ? "Cards" : "List", ariaLabel: `Current view: ${state.viewMode === "grid" ? "Cards" : "List"}. Change view.` });
     refineButton.dataset.interfaceControl = "refine";
@@ -1792,7 +1894,7 @@ class ResultSurfaceController {
         this.count = Number(count || 0);
         this.contentEl.dataset.hasResults = this.count > 0 ? "true" : "false";
         this.contentEl.classList.toggle("is-low-result-count", this.count > 0 && this.count <= 3);
-        if (this.controls?.countEl) this.controls.countEl.textContent = `${this.count} ${this.label}`;
+        if (this.controls?.countEl) this.controls.countEl.textContent = resultCountText(this.count, this.label);
     }
 
     refresh(count = this.count) {
@@ -2182,7 +2284,7 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
                     ?? 0
                 );
                 const activeBar = modal.__legacyResultsBar;
-                if (activeBar?.countEl?.isConnected) activeBar.countEl.textContent = `${currentCount} results`;
+                if (activeBar?.countEl?.isConnected) activeBar.countEl.textContent = resultCountText(currentCount);
                 contentEl.dataset.hasResults = currentCount > 0 ? "true" : "false";
             };
             syncCount();

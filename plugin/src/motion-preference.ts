@@ -104,8 +104,10 @@ export function connectLibraryMotion(app: Storage, workspace: Workspace) {
             if (disposed) return;
             enabled = value;
             try {
-                app.saveLocalStorage?.(key, value);
-                unsaved = !app.saveLocalStorage || read(app) !== value;
+                // Off is the default. Obsidian clears an entry with null, and older saves may contain false.
+                app.saveLocalStorage?.(key, value ? true : null);
+                const stored = read(app);
+                unsaved = !app.saveLocalStorage || (value ? stored !== true : stored !== null && stored !== false);
             } catch {unsaved = true;}
             for (const entry of windows.values()) entry.refresh();
         },

@@ -2,7 +2,7 @@ import {libraryMotionReduced, onLibraryMotionChange} from './motion-preference';
 import {setIcon, type App} from 'obsidian';
 import {MobileModal} from './mobile-sheet';
 import {ProductionEdits} from './production-edits';
-import {undoToast, type ToastOptions} from './undo-toast';
+import {undoToast, type Toast, type ToastHost, type ToastOptions} from './undo-toast';
 import {reportError} from './error-report';
 import {NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {THEATER_CHANGED} from './watch-source';
@@ -149,9 +149,25 @@ function sharedAnswers(app: App): PendingAnswers {
 }
 const preparation = (value: unknown): SheetPreparation | null => value !== null && typeof value === 'object' && 'complete' in value && typeof value.complete === 'function' && 'cancel' in value && typeof value.cancel === 'function' ? value as SheetPreparation : null;
 
+// Each history entry needs its own host identity. A retained entry must
+// never repaint a dismissed queue when Undo is run from Recent changes.
+function receiptHost(doc: Document): ToastHost {
+    const containerEl = doc.createElement('div');
+    containerEl.className = 'notice library-one-receipt';
+    containerEl.setAttribute('role', 'status');
+    const messageEl = containerEl.createDiv({cls: 'notice-message'});
+    return {
+        inline: true, containerEl, messageEl,
+        setMessage: content => messageEl.replaceChildren(content),
+        hide: () => {containerEl.remove(); messageEl.empty();},
+    };
+}
+
 class OneAtATimeSheet<T> extends MobileModal {
     private queue: SheetQueue<T>;
     private page?: HTMLElement; private errorEl?: HTMLElement; private footEl?: HTMLElement; private countEl?: HTMLElement;
+    private mobile = false;
+    private receipt?: Toast;
     private closed = false;
     private closing = false;
     private refreshDone?: () => void;
@@ -173,6 +189,7 @@ class OneAtATimeSheet<T> extends MobileModal {
     onOpen(): void {
         this.modalEl.addClass('library-ui', 'library-tv-native', 'library-finish-modal', 'library-one-at-a-time');
         if (this.spec.modalClass) this.modalEl.addClass(this.spec.modalClass);
+        this.mobile = this.modalEl.classList.contains('library-mobile-sheet');
         this.setTitle(this.spec.heading);
         const root = this.contentEl;
         root.addClass('library-finish');
@@ -188,9 +205,16 @@ class OneAtATimeSheet<T> extends MobileModal {
         this.draw();
         this.opening();
     }
-    close(): void {this.closing = true; this.settleOpening?.(); this.refreshDone = undefined; super.close();}
-    whenClosed(): Promise<void> {this.closing = true; this.refreshDone = undefined; return super.whenClosed();}
-    onClose(): void {this.leave();this.settleOpening?.(); this.closed = true; this.stopPending?.(); this.refreshDone = undefined; this.contentEl.empty();}
+    private retire(): void {
+        this.closing = true;
+        this.receipt?.hide();
+        this.receipt = undefined;
+        this.settleOpening?.();
+        this.refreshDone = undefined;
+    }
+    close(): void {this.retire(); super.close();}
+    whenClosed(): Promise<void> {this.retire(); return super.whenClosed();}
+    onClose(): void {this.retire(); this.leave(); this.closed = true; this.stopPending?.(); this.contentEl.empty();}
     private retain<T>(work: Promise<T>): Promise<T> {this.spec.track?.(work); return work;}
     private alive(): boolean {return !this.closed && !this.closing && this.spec.active?.() !== false && (!this.spec.fenceAnswers || this.modalEl.isConnected);}
     private begin(key: string): (() => void) | null {return this.beginMany([key]);}
@@ -260,7 +284,31 @@ class OneAtATimeSheet<T> extends MobileModal {
         if (this.spec.fenceAnswers && !this.alive()) return;
         const options = this.spec.recent === undefined ? this.spec.toastOptions : {...this.spec.toastOptions, recent: this.spec.recent};
         const ownedOptions: ToastOptions | undefined = this.spec.active ? {...options, active: () => this.spec.active?.() !== false && options?.active?.() !== false} : options;
-        undoToast(label, () => this.retain((async () => {if (this.spec.active?.() === false) throw Error('Library: the sheet closed'); const release = this.begin(key); if (!release) throw Error('Library: newer changes prevent Undo'); try {for (const undo of [...undos].reverse()) await undo(); this.bringBack(item);} finally {release();}})()), 'Undo', ownedOptions);
+        const reverse = () => this.retain((async () => {
+            if (this.spec.active?.() === false) throw Error('Library: the sheet closed');
+            const release = this.begin(key);
+            if (!release) throw Error('Library: newer changes prevent Undo');
+            try {for (const undo of [...undos].reverse()) await undo(); this.bringBack(item);}
+            finally {release();}
+        })());
+        if (!this.mobile) {undoToast(label, reverse, 'Undo', ownedOptions); return;}
+
+        const doc = this.modalEl.ownerDocument;
+        const host = receiptHost(doc);
+        const visible = this.alive() && this.modalEl.isConnected;
+        if (visible) {
+            this.receipt?.hide();
+            this.errorEl!.after(host.containerEl!);
+        }
+        // A late write can still be eligible for Recent changes. Do not
+        // replace another sheet's feedback or expose an action after close.
+        const toast = undoToast(label, reverse, 'Undo', {...ownedOptions, doc, host, beside: !visible || ownedOptions?.beside});
+        if (visible && this.alive()) {
+            this.receipt = toast;
+            // A short queue shares the outer scroller. Reveal its leading
+            // receipt unless a late write would move the next focused field.
+            if (!this.page?.contains(doc.activeElement)) this.contentEl.scrollTop = 0;
+        } else toast.hide();
     }
     private draw(): void {
         this.settleOpening?.();

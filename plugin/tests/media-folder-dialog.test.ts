@@ -1,6 +1,7 @@
 import type {TAbstractFile, TFolder} from 'obsidian';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountMediaFolderDialog, type MediaFolderDialogOptions, type MediaFolderSaveResult} from '../src/media-folder-dialog';
+import {focusReturnedFolder} from '../src/setup-dialog-viewport';
 import type {MediaFolderPreview, MediaFolderPreviewRow} from '../src/media-folder-preview';
 import {createMockApp, installObsidianDom, TFile as MockFile, TFolder as MockFolder} from './obsidian-mock';
 
@@ -82,6 +83,125 @@ async function openCreate() {
     await afterPickerRead();
     click('Create custom folder…');
 }
+
+it('reveals a committed folder error and corrected path above the portrait footer', async () => {
+    const viewport = Object.assign(new EventTarget(), {height: 510, width: 393, offsetTop: 0, offsetLeft: 0});
+    vi.stubGlobal('visualViewport', viewport);
+    document.body.classList.add('is-mobile');
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(19);
+    const flush = () => request.mock.calls.at(-1)![0](0);
+    try {
+        fixture().open();
+        await openCreate();
+        const body = query('.setup-scroll'), name = folderName();
+        vi.spyOn(query('.setup-content'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 59, 393, 451));
+        vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 123, 393, 321));
+        vi.spyOn(name, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 360, 361, 44));
+        const path = vi.spyOn(query('.setup-destination'), 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 420, 361, 350));
+        vi.spyOn(query('.setup-warning'), 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 416, 361, 38));
+        type(name, 'Invalid/Name');
+        flush();
+        expect(body.scrollTop).toBe(0);
+        request.mockClear();
+        submit();
+        await vi.waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
+        expect(document.activeElement).toBe(name);
+        expect(request).toHaveBeenCalledOnce();
+        flush();
+        expect(body.scrollTop).toBe(18);
+        body.scrollTop = 0;
+        path.mockReturnValue(new DOMRect(16, 420, 361, 48));
+        request.mockClear();
+        type(name, 'Cinema');
+        expect(request).toHaveBeenCalledOnce();
+        flush();
+        expect(body.scrollTop).toBe(32);
+        body.scrollTop = 0;
+        viewport.dispatchEvent(new Event('resize'));
+        flush();
+        expect(body.scrollTop).toBe(32);
+    } finally {
+        request.mockRestore();
+        document.body.classList.remove('is-mobile');
+        vi.unstubAllGlobals();
+    }
+});
+
+it('reveals the first folder path with its input in a short landscape scrollport', async () => {
+    const viewport = Object.assign(new EventTarget(), {height: 208, width: 852, offsetTop: 0, offsetLeft: 0});
+    vi.stubGlobal('visualViewport', viewport);
+    document.body.classList.add('is-mobile');
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(19);
+    const flush = () => request.mock.calls.at(-1)![0](0);
+    try {
+        fixture().open();
+        await openCreate();
+        const body = query('.setup-scroll');
+        const preview = query('.setup-create > .setup-destination');
+        vi.spyOn(query('.setup-content'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 852, 208));
+        vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 852, 87));
+        vi.spyOn(folderName(), 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 90, 577, 44));
+        const path = vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue(new DOMRect(75, 140, 702, 20));
+        expect(preview.hidden).toBe(true);
+        expect(document.activeElement).toBe(folderName());
+        flush();
+        expect(body.scrollTop).toBe(0);
+        request.mockClear();
+        type(folderName(), 'Films');
+        expect(preview.hidden).toBe(false);
+        expect(request).toHaveBeenCalledOnce();
+        flush();
+        expect(body.scrollTop).toBe(21);
+        request.mockClear();
+        type(folderName(), 'Films and television');
+        expect(request).not.toHaveBeenCalled();
+        path.mockReturnValue(new DOMRect(75, 140, 702, 100));
+        viewport.dispatchEvent(new Event('resize'));
+        flush();
+        expect(body.scrollTop).toBe(21);
+        const warning = query('.setup-create > .setup-warning');
+        warning.textContent = 'This folder already exists.';
+        vi.spyOn(warning, 'getBoundingClientRect').mockReturnValue(new DOMRect(75, 140, 702, 18));
+        body.scrollTop = 0;
+        viewport.dispatchEvent(new Event('resize'));
+        flush();
+        expect(body.scrollTop).toBe(19);
+
+        // A parent error occupies the row above Folder name when focus moves on.
+        parentField().setAttribute('aria-invalid', 'true');
+        warning.textContent = 'The parent folder is unavailable. Choose another one.';
+        parentField().focus();
+        flush();
+        vi.mocked(warning.getBoundingClientRect).mockReturnValue(new DOMRect(75, 96, 702, 18));
+        vi.mocked(folderName().getBoundingClientRect).mockReturnValue(new DOMRect(200, 120, 577, 44));
+        body.scrollTop = 0;
+        folderName().focus();
+        flush();
+        expect(body.scrollTop).toBe(25);
+
+        // After keyboard dismissal the field fits but the footer can still cover its path or warning.
+        viewport.height = 393;
+        vi.mocked(query('.setup-content').getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 852, 393));
+        vi.mocked(body.getBoundingClientRect).mockReturnValue(new DOMRect(0, 60, 852, 251));
+        vi.mocked(folderName().getBoundingClientRect).mockReturnValue(new DOMRect(200, 250, 577, 44));
+        path.mockReturnValue(new DOMRect(75, 300, 702, 20));
+        type(folderName(), 'Cinema');
+        body.scrollTop = 0;
+        viewport.dispatchEvent(new Event('resize'));
+        flush();
+        expect(body.scrollTop).toBe(17);
+        warning.textContent = 'This folder already exists.';
+        vi.mocked(warning.getBoundingClientRect).mockReturnValue(new DOMRect(75, 300, 702, 36));
+        body.scrollTop = 0;
+        viewport.dispatchEvent(new Event('resize'));
+        flush();
+        expect(body.scrollTop).toBe(33);
+    } finally {
+        request.mockRestore();
+        document.body.classList.remove('is-mobile');
+        vi.unstubAllGlobals();
+    }
+});
 
 const selected = {version: 1, paths: {...saved.paths, tv: 'Series/テレビ'}};
 const none = {kind: 'ready', count: 0, episodes: 0, pending: 0, skipped: 0,
@@ -396,6 +516,154 @@ describe('media folder dialog', () => {
         expect(query('[role="status"]').textContent).toBe('This folder is unavailable. Choose it again.');
     });
 
+    it.each(['Movies', 'Games'])('keeps the returned %s folder with Change as the keyboard closes', async medium => {
+        const h = fixture();
+        h.open();
+        click('Change ' + medium + ' folder');
+        await afterPickerRead();
+        type(search(), 'Festival/Films');
+        let height = 87, resize!: () => void;
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { resize = callback; }
+            observe() {}
+            disconnect = disconnect;
+        });
+        document.body.classList.add('is-mobile');
+        const top = medium === 'Movies' ? 155 : 380;
+        const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+            const y = top - (this.closest('.setup-scroll')?.scrollTop ?? 0);
+            if (this.matches('.setup-scroll')) return new DOMRect(75, 60, 702, height);
+            if (this.matches('.setup-item')) return new DOMRect(75, y, 345, 125);
+            if (this.matches('.setup-name')) return new DOMRect(75, y, 345, 32);
+            if (this.matches('.setup-path')) return new DOMRect(75, y + 44, 345, 25);
+            return new DOMRect(75, y + 81, 80, 44);
+        });
+        try {
+            if (medium === 'Movies') key(search(), 'Enter');
+            else click('Festival/Films');
+            const change = control('Change ' + medium + ' folder'), body = query('.setup-scroll');
+            const item = change.closest('.setup-item')!;
+            expect(document.activeElement).toBe(change);
+            expect(document.getElementById(change.getAttribute('aria-describedby')!)?.textContent).toBe('Festival/Films');
+            expect(change.getBoundingClientRect().bottom).toBeLessThanOrEqual(147);
+            expect(item.querySelector('.setup-path')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(60);
+            height = 251;
+            resize();
+            expect(item.getBoundingClientRect().top).toBe(68);
+            expect(item.getBoundingClientRect().bottom).toBeLessThanOrEqual(303);
+            expect(body.scrollTop).toBe(top - 68);
+            expect(disconnect).toHaveBeenCalled();
+            const save = control('Save folders');
+            expect(save.disabled).toBe(false);
+            expect(document.getElementById(save.getAttribute('aria-describedby')!)?.textContent).toContain('Existing playlists stay linked');
+            expect(h.onSave).not.toHaveBeenCalled();
+        } finally {
+            rect.mockRestore();
+            document.body.classList.remove('is-mobile');
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it.each(['scroll', 'focus', 'abort', 'settle'])('stops following an oversized portrait path on %s', reason => {
+        const h = fixture();
+        h.open();
+        const change = control('Change Games folder'), body = query('.setup-scroll');
+        const item = change.closest('.setup-item')!, path = item.querySelector('.setup-path')!;
+        const frame = new AbortController();
+        let resize!: () => void;
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { resize = callback; }
+            observe() {}
+            disconnect = disconnect;
+        });
+        document.body.classList.add('is-mobile');
+        vi.useFakeTimers();
+        try {
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 393, 250));
+            vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 400, 361, 380));
+            vi.spyOn(path, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 452, 361, 328));
+            vi.spyOn(change, 'getBoundingClientRect').mockReturnValue(new DOMRect(225, 400, 80, 44));
+            focusReturnedFolder(body, change, frame.signal);
+            expect(body.scrollTop).toBe(278);
+            body.dispatchEvent(new Event('scroll'));
+            expect(disconnect).not.toHaveBeenCalled();
+            if (reason === 'scroll') {
+                body.scrollTop += 50;
+                body.dispatchEvent(new Event('scroll'));
+            } else if (reason === 'focus') control('Cancel').focus();
+            else if (reason === 'abort') frame.abort();
+            else vi.advanceTimersByTime(1000);
+            expect(disconnect).toHaveBeenCalledOnce();
+            const previous = body.scrollTop;
+            resize();
+            expect(body.scrollTop).toBe(previous);
+        } finally {
+            frame.abort();
+            document.body.classList.remove('is-mobile');
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('reveals the safe Enter target and arrow-selected conflicts inside the compact results only', async () => {
+        let resize!: () => void;
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { resize = callback; }
+            observe() {}
+            disconnect = disconnect;
+        });
+        document.body.classList.add('is-mobile');
+        try {
+            const h = fixture();
+            h.open();
+            click('Reconnect TV folder');
+            await afterPickerRead();
+            const input = search(), results = query('.setup-folder-results'), body = query('.setup-scroll');
+            const active = () => document.getElementById(input.getAttribute('aria-activedescendant')!);
+            let height = 87;
+            // Only the two-column layout gives results their own scrolling port.
+            results.style.overflowY = 'auto';
+            const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+                if (this === results) return new DOMRect(360, 60, 417, height);
+                const index = [...results.querySelectorAll('[role=option]')].indexOf(this);
+                return new DOMRect(360, 60 + index * 60 - results.scrollTop, 417, 60);
+            });
+            try {
+                type(input, 'films');
+                expect(active()?.textContent).toBe('Festival/Films');
+                expect(results.scrollTop).toBe(93);
+                results.scrollTop = 0;
+                results.dispatchEvent(new Event('scroll'));
+                expect(results.scrollTop).toBe(0);
+                height = 80;
+                resize();
+                expect(results.scrollTop).toBe(100);
+                key(input, 'ArrowUp');
+                expect(active()?.querySelector('.fd-row__meta')?.textContent).toBe('Movies and TV need separate folders.');
+                expect(results.scrollTop).toBe(60);
+                expect(body.scrollTop).toBe(0);
+                expect(document.activeElement).toBe(input);
+                type(input, 'Cinema/Films');
+                expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+                expect(results.scrollTop).toBe(0);
+                key(input, 'Enter');
+                expect(document.activeElement).toBe(input);
+                type(input, 'films');
+                expect(results.scrollTop).toBe(100);
+                key(input, 'Enter');
+                expect(query('.setup-group').textContent).toContain('Festival/Films');
+                expect(disconnect).toHaveBeenCalled();
+                expect(h.onSave).not.toHaveBeenCalled();
+            } finally { rect.mockRestore(); }
+        } finally {
+            document.body.classList.remove('is-mobile');
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('searches and picks with the keyboard, then confirms a dirty close and restores entry focus', async () => {
         const {entry, onClose, onSave, open, vault} = fixture();
         open();
@@ -404,7 +672,12 @@ describe('media folder dialog', () => {
         click('Reconnect TV folder');
         await afterPickerRead();
         expect(document.activeElement).toBe(search());
+        const results = query('.setup-scroll > .setup-folder-results');
+        expect(results.contains(search())).toBe(false);
+        expect(results.contains(query('[role=listbox]'))).toBe(true);
+        results.scrollTop = 120;
         type(search(), 'films');
+        expect(results.scrollTop).toBe(0);
         const overlap = 'Movies and TV need separate folders.';
         expect(optionNames()).toEqual(['Cinema/Films' + overlap, 'Cinema/Films/Archive' + overlap, 'Festival/Films']);
         expect(document.getElementById(search().getAttribute('aria-activedescendant')!)?.textContent).toBe('Festival/Films');
@@ -423,6 +696,35 @@ describe('media folder dialog', () => {
         expect(onClose).toHaveBeenCalledExactlyOnceWith({kind: 'cancelled'});
         expect(onSave).not.toHaveBeenCalled();
         expect(vault.createFolder).not.toHaveBeenCalled();
+    });
+
+    it('keeps a single labelled mobile discard question and returns to the same draft on Escape or Close', () => {
+        const {entry, open, onSave, onClose} = fixture();
+        document.body.classList.add('is-mobile');
+        try {
+            open();
+            const dialog = query<HTMLDialogElement>('dialog');
+            click('Clear folder choice for Movies');
+            for (const exit of ['Escape', 'Close', 'Keep editing']) {
+                click('Cancel');
+                expect(document.activeElement).toBe(control('Keep editing'));
+                const title = query('.setup-scroll .setup-discard h2');
+                expect(title.textContent).toBe('Discard unsaved folder choices?');
+                expect(dialog.getAttribute('aria-labelledby')).toBe(title.id);
+                expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent)
+                    .toBe('Folders you created will stay in your vault.');
+                if (exit === 'Escape') key(document.activeElement!, exit);
+                else click(exit);
+                expect(dialog.hasAttribute('aria-describedby')).toBe(false);
+                expect(control('Choose Movies folder')).toBeDefined();
+                expect(onClose).not.toHaveBeenCalled();
+            }
+            click('Cancel');
+            click('Discard choices');
+            expect(document.activeElement).toBe(entry);
+            expect(onClose).toHaveBeenCalledExactlyOnceWith({kind: 'cancelled'});
+            expect(onSave).not.toHaveBeenCalled();
+        } finally { document.body.classList.remove('is-mobile'); }
     });
 
     it('creates only on submit and keeps the folder after discarding the settings draft', async () => {

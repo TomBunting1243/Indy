@@ -1,12 +1,13 @@
 import {MobileSuggestModal} from './mobile-sheet';
 
-import {Notice, type App, type Component, type MarkdownView, type TFile} from 'obsidian';
+import {Notice, setIcon, type App, type Component, type MarkdownView, type TFile} from 'obsidian';
 import {TheaterWatchFlow, readTheaterRevision, type RevisionValue} from './theater-flow';
 import type {MovieLogDraft} from './production-bridge-movie';
 import {priorMovieWatch} from './movie-rewatch';
 import {displayDate} from './display-format';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {createImages} from './images';
+import {currentPosterUrl} from './current-poster';
 import {isTheaterMovie, isTheaterFile, theaterFilms, theaterRecord, type TheaterRecord} from './theater-model';
 import {ProductionEdits} from './production-edits';
 import {captureMovieCreationScope, checkCurrentMovieScope, LEGACY_MEDIA_FOLDERS, validComponent, type MediaFolderRevision, type MovieCreationScope} from './media-folders';
@@ -22,6 +23,7 @@ const caches = new WeakMap<App, Map<string, RevisionValue<TheaterRecord | null> 
 const READS = 8;
 const scalar = (value: unknown): string => typeof value === 'string' ? value : '';
 type Film = {file: TFile; scope?: MovieCreationScope; check(source?: string): void};
+type FilmInventory = {films: Film[]; scope?: MovieCreationScope; failure?: string};
 type Venue = Pick<TheaterChoice, 'file' | 'path'>;
 function currentVenue(app: App, venue: Venue): boolean {
     return venue.file.path === venue.path && app.vault.getFileByPath(venue.path) === venue.file && isTheaterFile(app, venue.file);
@@ -30,13 +32,9 @@ function current(film: Film, source?: string): boolean {
     try {film.check(source); return true;}
     catch {return false;}
 }
-function movieFiles({app, readMediaFolders}: TheaterDeps): Film[] {
-    let scope: MovieCreationScope | undefined;
-    if (readMediaFolders) {
-        try {
-            scope = captureMovieCreationScope(app.vault, readMediaFolders);
-        } catch {return [];} // Never fall back to a different collection while settings are unavailable.
-    }
+function movieFiles({app, readMediaFolders}: TheaterDeps): FilmInventory {
+    // Let Seen here report a failed read rather than projecting an empty shelf.
+    const scope = readMediaFolders && captureMovieCreationScope(app.vault, readMediaFolders);
     const movies: Film[] = [];
     for (const file of app.vault.getMarkdownFiles()) {
         const {path} = file;
@@ -67,12 +65,12 @@ function movieFiles({app, readMediaFolders}: TheaterDeps): Film[] {
             }});
         } catch { /* A displaced or unavailable film is outside this theater's inventory. */ }
     }
-    return movies;
+    return {films: movies, scope};
 }
-async function projection(deps: TheaterDeps, theater: string) {
+async function projection(deps: TheaterDeps, theater: string, movies: Film[]) {
     const {app} = deps;
     let cache = caches.get(app); if (!cache) {cache = new Map(); caches.set(app, cache);}
-    const paths = new Set<string>(), movies = movieFiles(deps);
+    const paths = new Set<string>();
     const result: Array<{film: Film; record: TheaterRecord}> = [];
     for (let at = 0; at < movies.length; at += READS) {
         const batch = await Promise.all(movies.slice(at, at + READS).map(async film => {
@@ -137,25 +135,61 @@ function filmFeedback(error: unknown): string {
     }
     return watchFeedback(error, 'open');
 }
+function inventoryFeedback(error: unknown): string {
+    switch (error instanceof Error ? error.message : '') {
+        case 'Library: selected Movie folder is unavailable':
+            return 'The Movies folder is unavailable. Check Media folders in Settings → Library.';
+        case 'Library: selected Movie folder settings changed':
+        case 'Library: selected Movie folder moved or was replaced':
+            return 'The movie folder or note changed. Reopen the film picker.';
+        default: return 'Couldn’t read the Movies folder. Try again.';
+    }
+}
+function pickerInventory(deps: TheaterDeps): FilmInventory {
+    try {
+        const inventory = movieFiles(deps);
+        inventory.films.sort((a, b) => a.file.basename.localeCompare(b.file.basename));
+        return inventory;
+    } catch (error) {
+        return {films: [], failure: inventoryFeedback(error)};
+    }
+}
 class FilmPicker extends MobileSuggestModal<TFile> {
     constructor(app: App, private deps: TheaterDeps, private theater: Venue, private returnFocus: HTMLElement, private flow = new TheaterWatchFlow(),
-        private films = movieFiles(deps).sort((a, b) => a.file.basename.localeCompare(b.file.basename))) {
+        private inventory = pickerInventory(deps)) {
         super(app);
         this.modalEl.addClass('library-theater-film-picker');
-        this.setPlaceholder('Choose a film'); this.emptyStateText = 'No matching films in your library.';
+        this.setPlaceholder('Choose a film');
     }
     onOpen(): void {void super.onOpen(); this.inputEl.value = this.flow.query; this.inputEl.dispatchEvent(new Event('input', {bubbles: true}));}
     getSuggestions(query: string): TFile[] {
-        const search = query.toLocaleLowerCase();
-        return this.films.filter(film => current(film)).map(({file}) => file)
-            .filter(file => (scalar(this.app.metadataCache.getFileCache(file)?.frontmatter?.Title) || file.basename).toLocaleLowerCase().includes(search));
+        if (this.inventory.scope) {
+            try {checkCurrentMovieScope(this.app.vault, this.inventory.scope);}
+            catch (error) {this.emptyStateText = inventoryFeedback(error); return [];}
+        }
+        const search = query.trim().toLocaleLowerCase();
+        const files = this.inventory.films.filter(film => current(film)).map(({file}) => file);
+        this.emptyStateText = this.inventory.failure ?? (files.length && search ? 'No matching films.' : 'No films available to log.');
+        return search ? files.filter(file => (scalar(this.app.metadataCache.getFileCache(file)?.frontmatter?.Title) || file.basename).toLocaleLowerCase().includes(search)) : files;
     }
     renderSuggestion(file: TFile, el: HTMLElement): void {
-        const film = this.films.find(row => row.file === file);
+        const film = this.inventory.films.find(row => row.file === file);
         if (!film || !current(film)) return;
-        const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, image = createImages(this.app).display(fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url, 'card', file.path);
+        const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+        const source: unknown = fm.display_cover ?? fm.Cover ?? fm.cover ?? fm.poster_url ?? currentPosterUrl('movie', fm);
+        const image = createImages(this.app).display(source, 'card', file.path);
         el.addClass('library-theater-film-choice');
-        const art = el.createDiv({cls: 'library-theater-choice-art'}); if (image) art.createEl('img', {attr: {src: image, alt: '', loading: 'lazy'}});
+        const art = el.createDiv({cls: 'library-theater-choice-art', attr: {'aria-hidden': 'true'}});
+        if (!image) setIcon(art, 'film');
+        else {
+            const poster = art.createEl('img', {attr: {alt: '', loading: 'lazy', decoding: 'async'}});
+            poster.addEventListener('error', () => {
+                if (poster.parentElement !== art || poster.getAttribute('src') !== image) return;
+                poster.remove();
+                if (!art.firstElementChild) setIcon(art, 'film');
+            }, {once: true});
+            poster.src = image;
+        }
         const text = el.createDiv(); text.createDiv({text: scalar(fm.Title) || file.basename});
         const meta = text.createDiv({cls: 'library-theater-choice-meta', text: [scalar(fm.Year), fm['Date Completed'] ? 'Watched' : 'Unwatched'].filter(Boolean).join(' · ')});
         void this.app.vault.cachedRead(file).then(content => {
@@ -163,7 +197,7 @@ class FilmPicker extends MobileSuggestModal<TFile> {
         }, () => meta.setText('Watch history unavailable'));
     }
     onChooseSuggestion(file: TFile): void {
-        const film = this.films.find(row => row.file === file);
+        const film = this.inventory.films.find(row => row.file === file);
         const path = file.path;
         let returnedToPicker = false;
         const run = async () => {
@@ -189,7 +223,7 @@ class FilmPicker extends MobileSuggestModal<TFile> {
                     }
                     returnedToPicker = true;
                     this.flow.remember(path, draft);
-                    new FilmPicker(this.app, this.deps, this.theater, this.returnFocus, this.flow, this.films).open();
+                    new FilmPicker(this.app, this.deps, this.theater, this.returnFocus, this.flow, this.inventory).open();
                 }, this.flow.draft(path));
             } catch (error) {new Notice(filmFeedback(error));}
             finally {if (!returnedToPicker) this.restoreFocus();}
@@ -223,8 +257,17 @@ export async function mountTheaterHeader(root: HTMLElement, file: TFile, _scope:
     });
     const shelf = header.createDiv({cls: 'library-theater-shelf'}); shelf.createEl('h2', {text: 'Seen here'});
     const status = shelf.createDiv({cls: 'library-theater-status', text: 'Loading watches…'}); status.setAttribute('role', 'status');
+    const address = scalar(fm.Address);
+    if (address) {
+        const location = header.createDiv({cls: 'library-theater-location'}); location.createDiv({text: address});
+        location.createEl('a', {text: 'Open in maps', href: `https://maps.apple.com/?q=${encodeURIComponent(address)}`, cls: 'external-link', attr: {rel: 'noopener', target: '_blank'}});
+    }
     let films;
-    try {films = await projection(deps, file.path);} catch {status.setText('Watches could not be read'); return;}
+    try {
+        const inventory = movieFiles(deps);
+        films = await projection(deps, file.path, inventory.films);
+        if (inventory.scope) checkCurrentMovieScope(app.vault, inventory.scope);
+    } catch {status.setText('Watches could not be read'); return;}
     const visits = films.reduce((n, f) => n + f.visits, 0);
     facts.setText([scalar(fm.City), `${visits} ${visits === 1 ? 'visit' : 'visits'}`, `${films.length} ${films.length === 1 ? 'film' : 'films'}`].filter(Boolean).join(' · '));
     status.remove();
@@ -244,11 +287,6 @@ export async function mountTheaterHeader(root: HTMLElement, file: TFile, _scope:
             const meta = block.createDiv({cls: 'library-poster-meta'});
             meta.createSpan({cls: 'library-poster-fact', text: displayDate(film.latest)});
         }
-    }
-    const address = scalar(fm.Address);
-    if (address) {
-        const location = header.createDiv({cls: 'library-theater-location'}); location.createDiv({text: address});
-        location.createEl('a', {text: 'Open in maps', href: `https://maps.apple.com/?q=${encodeURIComponent(address)}`, cls: 'external-link', attr: {rel: 'noopener', target: '_blank'}});
     }
     // The note's existing map and human-authored body follow unchanged in both modes.
 }

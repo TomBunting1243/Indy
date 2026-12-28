@@ -8,6 +8,7 @@ import {GRADES} from './media-lens-schemas';
 import {displayDate, displayGrade} from './display-format';
 import {tvToday, validateTvDate} from './tv-writer';
 import {attachQuickDates} from './quick-dates';
+import {finishArt} from './finish-identity';
 
 export interface PickerEpisode {n: number; title: string; code: string; aired: string; watched: boolean; watchedDate: string; grade: string}
 
@@ -40,15 +41,82 @@ export class EpisodePicker extends MobileFuzzySuggestModal<PickerEpisode> {
 export interface DatesValue {started: string; finished: string}
 export interface SeasonWatchedValue extends DatesValue {grade: string}
 
-export function seasonDateError(value: DatesValue, latest: string, today: string): string {
-    try {for (const d of [value.started, value.finished]) if (d) validateTvDate(d);} catch {return 'Choose a valid date';}
-    if (!value.finished) return 'Choose when you finished';
-    if (value.started && value.finished < value.started) return 'Finished can’t be before Started';
-    if (value.finished > today) return 'Choose today or an earlier finish date.';
-    if (value.finished < latest) return 'Choose ' + (displayDate(latest) || latest) + ' or later to include all remaining aired episodes.';
-    return '';
+interface DateIssue {message: string; field?: keyof DatesValue}
+function dateIssue(value: DatesValue, limits?: {latest: string; today: string}): DateIssue | undefined {
+    for (const field of ['started', 'finished'] as const) {
+        try {if (value[field]) validateTvDate(value[field]);}
+        catch {return {field, message: 'Choose a valid date'};}
+    }
+    if (limits && !value.finished) return {field: 'finished', message: 'Choose when you finished'};
+    // Only the ordering error belongs to whichever of the two dates was edited.
+    if (value.started && value.finished && value.finished < value.started) return {message: 'Finished can’t be before Started'};
+    if (limits && value.finished > limits.today) return {field: 'finished', message: 'Choose today or an earlier finish date.'};
+    if (limits && value.finished < limits.latest) return {field: 'finished', message: 'Choose ' + (displayDate(limits.latest) || limits.latest) + ' or later to include all remaining aired episodes.'};
 }
+
+export function seasonDateError(value: DatesValue, latest: string, today: string): string {
+    return dateIssue(value, {latest, today})?.message ?? '';
+}
+/** Reveal just the missing edge in the sheet, never scroll an enclosing note. */
+function revealInSheet(root: HTMLElement, start: HTMLElement, end: HTMLElement): void {
+    if (!root.isConnected || root.closest('[inert], .library-sheet-suspended')) return;
+    const port = root.getBoundingClientRect(), top = start.getBoundingClientRect().top, bottom = end.getBoundingClientRect().bottom;
+    if (!port.height) return;
+    if (top < port.top || bottom - top > port.height) root.scrollTop += top - port.top;
+    else if (bottom > port.bottom) root.scrollTop += Math.ceil(bottom - port.bottom);
+}
+
+let dateWarningId = 0;
 abstract class TvActivitySheet extends MobileModal {
+    protected abstract value: DatesValue;
+    protected issue(): DateIssue | undefined {return dateIssue(this.value);}
+    private readonly dates: Partial<Record<keyof DatesValue, HTMLInputElement>> = {};
+    protected primary?: ButtonComponent;
+    protected error!: HTMLElement;
+    private clearDateWarning?: () => void;
+
+    protected dateRow(name: string, key: keyof DatesValue, max?: string): (setting: Setting) => void {
+        return setting => setting.setName(name).addText(text => {
+            const input = this.dates[key] = text.inputEl;
+            input.type = 'date';
+            if (max) input.max = max;
+            const commit = (day: string) => {
+                this.value[key] = day;
+                this.validate(input);
+            };
+            text.setValue(this.value[key]).onChange(day => {
+                this.value[key] = day;
+                this.validate();
+            });
+            input.addEventListener('change', () => commit(input.value));
+            attachQuickDates(setting, text, undefined, new Date(), {pick: commit});
+        });
+    }
+    protected validate(committed?: HTMLInputElement): void {
+        const issue = this.issue(), message = issue?.message ?? '';
+        const owner = issue?.field ? this.dates[issue.field] : committed;
+        this.primary?.setDisabled(Boolean(message) || this.busy);
+        if (!message || committed) {
+            this.clearDateWarning?.();
+            this.clearDateWarning = undefined;
+        }
+        if (committed && message && owner) {
+            const field = owner, status = this.error;
+            const description = field.getAttribute('aria-describedby');
+            if (!status.id) status.id = 'library-tv-date-warning-' + ++dateWarningId;
+            field.setAttribute('aria-describedby', [description, status.id].filter(Boolean).join(' '));
+            field.setAttribute('aria-invalid', 'true');
+            field.closest('.library-quick-date-navigator')?.after(status);
+            this.clearDateWarning = () => {
+                if (description === null) field.removeAttribute('aria-describedby');
+                else field.setAttribute('aria-describedby', description);
+                field.removeAttribute('aria-invalid');
+                this.contentEl.insertBefore(status, this.contentEl.querySelector(':scope > .library-finish-actions'));
+            };
+        }
+        this.error.textContent = message;
+        if (committed && message && owner) revealInSheet(this.contentEl, owner.closest<HTMLElement>('.has-quick-dates') ?? owner, this.error);
+    }
     protected draft?: DraftGuard;
     protected busy = false;
     protected closeAfterSave(): void {super.close();}
@@ -61,7 +129,7 @@ abstract class TvActivitySheet extends MobileModal {
     onClose(): void {this.draft?.dispose(); this.contentEl.empty();}
 }
 export class TvDatesSheet extends TvActivitySheet {
-    private value: DatesValue; private primary?: ButtonComponent; private error!: HTMLElement;
+    protected value: DatesValue;
     constructor(app: App, private readonly options: {itemTitle: string; subtitle: string; image?: string; value: DatesValue; save: (value: DatesValue) => Promise<unknown>}) {
         super(app); this.value = {...options.value};
     }
@@ -71,31 +139,25 @@ export class TvDatesSheet extends TvActivitySheet {
         const root = this.contentEl; root.empty(); root.addClass('library-finish');
         const item = root.createDiv({cls: 'library-finish-item'}), art = item.createDiv({cls: 'library-finish-art'});
         // The bridge resolves TMDB or vault resources; preserve the platform's resource scheme.
-        if (this.options.image) art.createEl('img', {attr: {src: this.options.image, alt: ''}}); else art.addClass('is-empty');
+        finishArt(art, this.options.image, 'tv');
         const identity = item.createDiv({cls: 'library-finish-identity'});
         identity.createEl('h3', {text: this.options.itemTitle});
         identity.createDiv({cls: 'library-finish-meta', text: this.options.subtitle});
-        const row = (name: string, key: keyof DatesValue) => (setting: Setting): void => {setting.setName(name).addText(text => {text.inputEl.type = 'date'; text.setValue(this.value[key]).onChange(v => {this.value[key] = v; this.validate();}); attachQuickDates(setting, text);});};
-        new SettingGroup(root.createDiv({cls: 'library-finish-group'})).addSetting(row('Started', 'started')).addSetting(row('Finished', 'finished'));
+        new SettingGroup(root.createDiv({cls: 'library-finish-group'})).addSetting(this.dateRow('Started', 'started')).addSetting(this.dateRow('Finished', 'finished'));
         this.error = root.createDiv({cls: 'library-finish-error', attr: {role: 'status'}});
         const actions = root.createDiv({cls: 'modal-button-container library-finish-actions'});
         this.primary = new ButtonComponent(actions).setButtonText('Save').setCta().onClick(() => {void this.submit();});
         this.draft = guardDraft(this, 'dates');
         this.validate();
     }
-    private message(): string {
-        try {for (const d of [this.value.started, this.value.finished]) if (d) validateTvDate(d);} catch {return 'Choose a valid date';}
-        return this.value.started && this.value.finished && this.value.finished < this.value.started ? 'Finished can’t be before Started' : '';
-    }
-    private validate(): void {const m = this.message(); this.error.textContent = m; this.primary?.setDisabled(Boolean(m) || this.busy);}
     private async submit(): Promise<void> {
-        if (this.busy || this.draft?.confirming || this.message()) return;
+        if (this.busy || this.draft?.confirming || this.issue()) return;
         this.busy = true; this.contentEl.inert = true; this.validate();
         try {await this.options.save({...this.value}); super.closeAfterSave();}
         catch (error) {
             this.error.textContent = error instanceof Error ? error.message : 'Couldn’t save';
             this.busy = false; this.contentEl.inert = false;
-            if (this.modalEl.isConnected) this.primary?.setDisabled(Boolean(this.message()));
+            if (this.modalEl.isConnected) this.primary?.setDisabled(Boolean(this.issue()));
         }
     }
 }
@@ -104,7 +166,7 @@ export class TvDatesSheet extends TvActivitySheet {
 
 
 export class SeasonWatchedSheet extends TvActivitySheet {
-    private value: SeasonWatchedValue; private primary?: ButtonComponent; private error!: HTMLElement;
+    protected value: SeasonWatchedValue;
     constructor(app: App, private readonly options: {itemTitle: string; subtitle: string; image?: string; value: SeasonWatchedValue; remaining: number; latest: string; save: (value: SeasonWatchedValue) => Promise<unknown>}) {
         super(app); this.value = {...options.value};
     }
@@ -113,16 +175,15 @@ export class SeasonWatchedSheet extends TvActivitySheet {
         this.modalEl.addClass('library-tv-native', 'library-finish-modal', 'library-ui');
         const root = this.contentEl; root.empty(); root.addClass('library-finish');
         const item = root.createDiv({cls: 'library-finish-item'}), art = item.createDiv({cls: 'library-finish-art'});
-        if (this.options.image) art.createEl('img', {attr: {src: this.options.image, alt: ''}}); else art.addClass('is-empty');
+        finishArt(art, this.options.image, 'tv');
         const identity = item.createDiv({cls: 'library-finish-identity'});
         identity.createEl('h3', {text: this.options.itemTitle});
         identity.createDiv({cls: 'library-finish-meta', text: this.options.subtitle});
         const n = this.options.remaining;
         root.createDiv({cls: 'setting-item-description', text: n === 0 ? 'No remaining aired episodes. Only the season will change.'
             : n + (n === 1 ? ' remaining episode will use the finish date.' : ' remaining episodes will use the finish date.')});
-        const date = (name: string, key: keyof DatesValue) => (setting: Setting): void => {setting.setName(name).addText(text => {text.inputEl.type = 'date'; text.inputEl.max = tvToday(); text.setValue(this.value[key]).onChange(v => {this.value[key] = v; this.validate();}); attachQuickDates(setting, text);});};
         const grade = (setting: Setting): void => {setting.setName('Grade').addDropdown(d => {d.addOption('', 'No grade'); for (const g of GRADES) d.addOption(g, displayGrade(g)); d.setValue(this.value.grade).onChange(v => {this.value.grade = v;});});};
-        new SettingGroup(root.createDiv({cls: 'library-finish-group'})).addSetting(grade).addSetting(date('Started', 'started')).addSetting(date('Finished', 'finished'));
+        new SettingGroup(root.createDiv({cls: 'library-finish-group'})).addSetting(grade).addSetting(this.dateRow('Started', 'started', tvToday())).addSetting(this.dateRow('Finished', 'finished', tvToday()));
         this.error = root.createDiv({cls: 'library-finish-error', attr: {role: 'status'}});
         const actions = root.createDiv({cls: 'modal-button-container library-finish-actions'});
         new ButtonComponent(actions).setButtonText('Cancel').onClick(() => this.close());
@@ -130,18 +191,17 @@ export class SeasonWatchedSheet extends TvActivitySheet {
         this.draft = guardDraft(this, 'activity');
         this.validate();
     }
-    private message(): string {
-        return seasonDateError(this.value, this.options.latest, tvToday());
+    protected issue(): DateIssue | undefined {
+        return dateIssue(this.value, {latest: this.options.latest, today: tvToday()});
     }
-    private validate(): void {const m = this.message(); this.error.textContent = m; this.primary?.setDisabled(Boolean(m) || this.busy);}
     private async submit(): Promise<void> {
-        if (this.busy || this.draft?.confirming || this.message()) return;
+        if (this.busy || this.draft?.confirming || this.issue()) return;
         this.busy = true; this.contentEl.inert = true; this.validate();
         try {await this.options.save({...this.value}); super.closeAfterSave();}
         catch (error) {
             this.error.textContent = error instanceof Error ? error.message : 'Couldn’t save';
             this.busy = false; this.contentEl.inert = false;
-            if (this.modalEl.isConnected) this.primary?.setDisabled(Boolean(this.message()));
+            if (this.modalEl.isConnected) this.primary?.setDisabled(Boolean(this.issue()));
         }
     }
 }
@@ -175,6 +235,7 @@ export class SeasonFlowSheet extends MobileModal {
     }
     private value!: SeasonFlowAnswer;
     private footer?: HTMLElement;
+    private reviewGroup?: HTMLElement;
     private state: 'editing' | 'confirmed' | 'cancelled' | 'settled' = 'editing';
     private readonly answers = new Map<TFile, SeasonFlowAnswer>();
     constructor(app: App, private readonly options: SeasonFlowOptions) {super(app);}
@@ -194,16 +255,16 @@ export class SeasonFlowSheet extends MobileModal {
     private render(): void {
         const {step} = this, {steps} = this.options, later = steps[this.at + 1];
         const value = this.value = {grade: step.grade, favorite: step.favorite, review: ''};
-        const root = this.contentEl; root.empty(); root.addClass('library-finish', 'library-season-flow'); root.scrollTop = 0;
+        const root = this.contentEl; root.empty(); root.addClass('library-finish', 'library-season-flow');
         const item = root.createDiv({cls: 'library-finish-item'}), art = item.createDiv({cls: 'library-finish-art'});
-        if (step.image) art.createEl('img', {attr: {src: step.image, alt: ''}}); else art.addClass('is-empty');
+        finishArt(art, step.image, 'tv');
         const identity = item.createDiv({cls: 'library-finish-identity'});
         identity.createEl('h3', {text: step.title});
         identity.createDiv({cls: 'library-finish-meta', text: steps.length > 1 ? `${step.subtitle} · ${this.at + 1} of ${steps.length}` : step.subtitle});
         let grade: HTMLSelectElement | undefined;
         const group = new SettingGroup(root.createDiv({cls: 'library-finish-group'}));
         group.addSetting(setting => {
-            setting.setName('Grade');
+            setting.setName('Grade').setClass('library-season-grade');
             if (this.options.completesShow) setting.setDesc(later
                 ? 'Skip to leave this season unrated.' : 'Skip to finish the show without rating this season.');
             setting.addDropdown(d => {
@@ -216,33 +277,59 @@ export class SeasonFlowSheet extends MobileModal {
         group.addSetting(setting => setting.setName('Favourite').addToggle(toggle => {
             toggle.setValue(value.favorite).onChange(v => {value.favorite = v;});
         }));
-        new SettingGroup(root.createDiv({cls: 'library-finish-group is-review'})).addSetting(setting => {
-            setting.setName('Review').setClass('library-tv-review').addTextArea(area => {
-                area.inputEl.rows = 4;
-                area.inputEl.setAttribute('aria-label', 'Review');
-                area.onChange(v => {value.review = v;});
+        // The sheet watches the original editor for keyboard and caret changes.
+        if (!this.reviewGroup) {
+            this.reviewGroup = root.createDiv({cls: 'library-finish-group is-review'});
+            new SettingGroup(this.reviewGroup).addSetting(setting => {
+                setting.setName('Review').setClass('library-tv-review').addTextArea(area => {
+                    area.inputEl.rows = 4;
+                    area.inputEl.setAttribute('aria-label', 'Review');
+                    area.onChange(v => {this.value.review = v;});
+                });
             });
-        });
+        } else {
+            const editor = this.reviewGroup.querySelector('textarea')!;
+            editor.value = '';
+            editor.scrollTop = 0;
+            root.append(this.reviewGroup);
+        }
         this.renderEpisodes(root.createEl('details', {cls: 'library-season-flow-episodes'}));
         // Mobile moves the footer outside the scroll body. Reuse that same element on every step.
         const actions = this.footer ??= root.createDiv({cls: 'modal-button-container library-finish-actions'});
         if (!actions.parentElement) root.append(actions);
         actions.empty();
+        actions.classList.toggle('library-season-skip-actions', this.options.completesShow);
         new ButtonComponent(actions).setButtonText('Cancel').onClick(() => {if (this.current(step)) this.close();});
         if (this.options.completesShow) new ButtonComponent(actions).setButtonText('Skip').onClick(() => this.advance(step, false));
         const primary = new ButtonComponent(actions).setButtonText(later ? `Next: ${later.title}` : 'Save')
             .setCta().setDisabled(!GRADES.includes(value.grade)).onClick(() => this.advance(step, true));
-        grade?.focus();
+        root.scrollTop = 0;
+        grade?.focus({preventScroll: this.modalEl.classList.contains('library-mobile-sheet')});
     }
     /** A disclosure, as no native control folds a list away; its rows are native Settings, built when first opened. */
     private renderEpisodes(host: HTMLDetailsElement): void {
         const step = this.step, {season} = step, current = () => this.current(step) && host.isConnected;
-        host.createEl('summary', {text: 'Episodes'});
+        const summary = host.createEl('summary', {text: 'Episodes'});
         const list = host.createDiv({cls: 'library-finish-group'});
+        // The bridge captures episode identities when it returns the rows. A rapid
+        // reopen must share that read so a later response cannot replace its targets.
+        let loading = false, origin = 0;
+        const scroller = this.contentEl, active = () => current() && host.open;
         host.addEventListener('toggle', () => {
-            if (!current() || !host.open || list.childElementCount) return;
+            if (!active()) return;
+            origin = scroller.scrollTop;
+            if (loading) return;
+            const reveal = () => {
+                const row = list.querySelector<HTMLElement>('.library-season-flow-episode');
+                if (row && active() && scroller.scrollTop === origin && this.modalEl.classList.contains('library-mobile-sheet')) {
+                    revealInSheet(scroller, summary, row);
+                }
+            };
+            if (list.childElementCount) {reveal(); return;}
+            loading = true;
             void this.options.episodes(season).then(episodes => {
-                if (!current()) return;
+                loading = false;
+                if (!active()) return;
                 const group = new SettingGroup(list);
                 for (const episode of episodes) group.addSetting(setting => {
                     setting.setName(episode.label).setClass('library-season-flow-episode');
@@ -281,7 +368,8 @@ export class SeasonFlowSheet extends MobileModal {
                         b.extraSettingsEl.setAttr('title', 'Review episode');
                     });
                 });
-            }, (error: unknown) => {if (current()) this.fail(error);});
+                reveal();
+            }, (error: unknown) => {loading = false; if (active()) this.fail(error);});
         });
     }
     private fail(error: unknown): void {new Notice(error instanceof Error ? error.message : 'Couldn’t save');}

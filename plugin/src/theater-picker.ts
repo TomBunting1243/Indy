@@ -1,6 +1,7 @@
 import {ButtonComponent,Setting,Notice,setIcon,type App} from 'obsidian';
 import {MobileModal} from './mobile-sheet';
 import {TheaterCreator,theaterIssue,type TheaterSeed,type TheaterServiceFactory,type TheaterReceipt,type TheaterResolution,type ExistingTheater} from './theater-create';
+type TheaterStatus='message'|'empty-query'|'searching';
 /** One retained native child. Searching/selecting never invokes the ordinary-note creator. */
 export function openTheaterPicker(app:App,factory:TheaterServiceFactory,signal?:AbortSignal,active=()=>true,readFolder?:()=>string|undefined):Promise<TheaterReceipt|null>{
  if(signal?.aborted||!active())return Promise.resolve(null);
@@ -8,11 +9,15 @@ export function openTheaterPicker(app:App,factory:TheaterServiceFactory,signal?:
   class AddTheater extends MobileModal {
    protected sheetSize='task' as const;
    private creator=new TheaterCreator(app,factory,()=>!this.closed&&!signal?.aborted&&active(),readFolder);private generation=0;private closed=false;private busy=false;private query='';private selected?:TheaterSeed;private resolution?:TheaterResolution;private existing?:ExistingTheater;private result:TheaterReceipt|null=null;
+   private statusKind:TheaterStatus='message';
    private results!:HTMLElement;private status!:HTMLElement;private primary!:ButtonComponent;private search!:ButtonComponent;
    onOpen():void{
     this.setTitle('Add theater');this.modalEl.addClass('library-ui','library-theater-add');
     this.contentEl.createDiv({cls:'setting-item-description',text:'Search sends the place you enter to OpenStreetMap’s Nominatim service. Overpass may look up nearby theaters.'});
-    const row=new Setting(this.contentEl).setName('Search');row.settingEl.addClass('library-theater-search-row');row.addSearch(input=>{input.setPlaceholder('Theater name or city').onChange(value=>{this.query=value;});input.inputEl.enterKeyHint='search';input.inputEl.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void this.find();}});});
+    const row=new Setting(this.contentEl).setName('Search');row.settingEl.addClass('library-theater-search-row');row.addSearch(input=>{input.setPlaceholder('Theater name or city').onChange(value=>{
+     this.query=value;
+     if(this.statusKind==='empty-query'&&value.trim())this.say('');
+    });input.inputEl.enterKeyHint='search';input.inputEl.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void this.find();}});});
     this.search=new ButtonComponent(row.controlEl).setButtonText('Search').onClick(()=>{void this.find();});
     this.contentEl.createEl('a',{cls:'library-theater-attribution',text:'© OpenStreetMap contributors',attr:{href:'https://www.openstreetmap.org/copyright',target:'_blank',rel:'noopener noreferrer'}});
     this.status=this.contentEl.createDiv({cls:'library-theater-create-status',attr:{role:'status'}});this.results=this.contentEl.createDiv({cls:'library-theater-create-results'});
@@ -27,14 +32,16 @@ export function openTheaterPicker(app:App,factory:TheaterServiceFactory,signal?:
     setIcon(row.createSpan({cls:'library-theater-row-check',attr:{'aria-hidden':'true'}}),'check');
     row.addEventListener('click',()=>{if(this.busy)return;for(const other of Array.from(this.results.querySelectorAll('.library-theater-row'))){other.classList.toggle('is-on',other===row);other.setAttribute('aria-pressed',String(other===row));}choose(row);});
    }
-   private say(text:string,searching=false):void{
+   private say(text:string,kind:TheaterStatus='message'):void{
+    this.statusKind=kind;
+    const searching=kind==='searching';
     const path=this.resolution?.kind==='create'?this.resolution.path:'';
     const destination=path&&!searching?'New note · '+path+'\nThe theater note is saved separately from this viewing.':'';
     this.status.setText([text,destination].filter(Boolean).join('\n'));this.status.toggleClass('is-searching',searching);
    }
    private async find():Promise<void>{
-    if(this.busy)return;const query=this.query.trim();if(!query){this.say('Enter a theater name or city.');return;}
-    const generation=++this.generation;this.busy=true;this.search.setDisabled(true);this.primary.setDisabled(true);this.say('Searching…',true);
+    if(this.busy)return;const query=this.query.trim();if(!query){this.say('Enter a theater name or city.','empty-query');return;}
+    const generation=++this.generation;this.busy=true;this.search.setDisabled(true);this.primary.setDisabled(true);this.say('Searching…','searching');
     try{const rows=await this.creator.search(query);if(this.closed||generation!==this.generation)return;this.results.empty();this.selected=undefined;this.resolution=undefined;this.existing=undefined;
      this.say(rows.length?'':'No theaters found. Try another name or city.');
      for(const seed of rows)this.row(seed.officialName||seed.noteName,seed.addressLine??'',()=>{void this.select(seed);});

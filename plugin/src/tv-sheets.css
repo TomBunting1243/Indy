@@ -287,7 +287,8 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
   /* Add's movie log shares the date navigator with Log watch. The native
      editor fills its grid track even inside the narrower details pane. */
   & .jp :is(.library-add-watch,.library-add-movie-details) { gap: 16px; }
-  & .jp-step.is-compact:has(> :is(.library-add-watch,.library-add-movie-details)) {
+  & .jp-step.is-compact:has(> :is(.library-add-watch,.library-add-movie-details)),
+  body.is-mobile & .jp-step.is-compact:has(> .jp-step-body > .jp-form-section:first-child) {
     & > .jp-head { gap: 8px; padding: calc(16px + var(--jp-safe-top, 0px)) 68px 8px 16px; }
     & > .jp-head .jp-step-titles {
       flex: 1; justify-content: center; text-align: center;
@@ -297,6 +298,8 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
       width: 44px; height: 44px; border-radius: 50%; corner-shape: round; color: var(--text-normal);
       background: var(--raised-background, var(--interactive-normal)); box-shadow: var(--raised-shadow, var(--input-shadow));
     }
+  }
+  & .jp-step.is-compact:has(> :is(.library-add-watch,.library-add-movie-details)) {
     & .library-finish-item { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
     & .library-finish-art { width: 64px; box-shadow: none; }
     & .library-finish-identity h3 { font-size: var(--folio-type-20); font-weight: var(--fv-weight-semibold); }
@@ -541,6 +544,21 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
 .library-update{display:flex;flex-direction:column;gap:16px}
 .library-update>.setting-item-description:empty{display:none}
 .library-update .library-book-update-source{overflow-wrap:anywhere;margin-block-end:12px}
+body.is-mobile .library-mobile-sheet .library-update .library-book-update-source > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: var(--folio-type-15);
+  text-decoration: underline;
+  white-space: normal;
+}
+body.is-mobile .library-mobile-sheet .library-update .library-book-update-source > .setting-item-description {
+  font-size: var(--folio-type-14);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .library-update .setting-item-heading{padding-top:0}
 .library-update>.library-finish-actions{margin-top:4px}
 
@@ -585,8 +603,6 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
 .library-playlist-research-step{padding:16px}
 .is-mobile .library-media-add .library-finish-group select.dropdown{max-width:160px;min-width:112px}
 .is-mobile .library-media-add .library-finish-group .setting-item-info{min-width:60px}
-/* Keep the native 30px switch drawing; its transparent border supplies a 44px phone hit area. */
-.is-mobile .library-playlist-config .checkbox-container{box-sizing:content-box;border:7px solid transparent;background-clip:padding-box}
 .is-mobile .fp-episode-trail button{min-width:44px;min-height:44px}
 
 /* AP Mode B fix 1: playlist rows. One grouped list; cover, title, medium; "…" menu and grip trail. */
@@ -666,6 +682,86 @@ body:not(.is-mobile) .modal.library-finish-modal:not(.library-seen)>.library-fin
 .modal .library-modal-context{margin-left:8px;font-size:var(--folio-type-15);font-weight:var(--font-medium,500);color:var(--text-muted);letter-spacing:0}
 .library-quick-note-modal .library-quick-note-input{width:100%;min-height:96px;resize:vertical;font-size:var(--folio-type-15);line-height:1.5}
 .is-mobile .library-quick-note-modal .library-quick-note-input{font-size:16px}
+/* The mobile host rounds text controls like pills. Keep prose and its caret
+   inside the corners, including when a keyboard reduces the scroll area. */
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
+  :is(.library-finish-group.is-review textarea, textarea.library-quick-note-input, .library-book-highlight .library-finish-group :is(textarea,input[type="text"])) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--fd-radius-m, 8px);
+  box-shadow: none;
+  line-height: 1.5;
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
+  :is(.library-finish-group.is-review textarea, textarea.library-quick-note-input) {
+  background: transparent;
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
+  .modal-content.library-finish > .library-finish-group.is-review .library-tv-review textarea,
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui:is(.library-quick-sheet,.library-seen)
+  .library-qs-note > textarea.library-quick-note-input {
+  background-color: var(--fd-surface-sunk, var(--background-secondary));
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-ui
+  :is(.library-finish-group.is-review textarea, textarea.library-quick-note-input, .library-book-highlight .library-finish-group :is(textarea,input[type="text"])):focus {
+  outline: 2px solid var(--personal-ring, var(--interactive-accent));
+  outline-offset: -2px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal .library-finish-group.is-review .setting-item-info {
+  margin-bottom: 8px;
+}
+/* With a landscape keyboard, leave the full scrollport height for writing.
+   The sheet adapter limits the two-line editor to the visible space. */
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-sheet-short.library-sheet-compact
+  :is(.library-finish-group.is-review, .library-book-highlight .library-finish-group)
+  .setting-item:not([hidden]):has(:is(textarea, input[type="text"]):not([hidden])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-block: 8px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-sheet-short.library-sheet-compact
+  :is(.library-finish-group.is-review, .library-book-highlight .library-finish-group)
+  .setting-item :is(.setting-item-info, .setting-item-control) {
+  margin: 0;
+  align-self: center;
+  min-width: 0;
+  width: auto;
+}
+body.is-mobile .modal.library-mobile-sheet.library-book-highlight.library-sheet-compact .library-finish-group input[type="text"] {
+  height: 44px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-finish-modal.library-sheet-short.library-sheet-compact
+  :is(.library-finish-group.is-review, .library-book-highlight .library-finish-group) textarea {
+  height: calc(2lh + 16px);
+  min-height: 44px;
+}
+/* Highlight stacks its two settings outside compact landscape. */
+body.is-mobile .modal.library-mobile-sheet.library-book-highlight .library-finish-group .setting-group .setting-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-block: 8px;
+}
+body.is-mobile .modal.library-mobile-sheet.library-book-highlight .library-finish-group .setting-item :is(.setting-item-info,.setting-item-control) {
+  flex: none;
+  align-self: stretch;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+body.is-mobile .modal.library-mobile-sheet.library-book-highlight .library-finish-group textarea {
+  height: calc(4lh + 16px);
+}
+body.is-mobile .modal.library-mobile-sheet.library-book-highlight .library-finish-group input[type="text"] {
+  min-height: 44px;
+}
 
 
 .library-finish-group .setting-group{background:var(--background-secondary);border-radius:var(--folio-radius-l)}
@@ -728,6 +824,25 @@ body:not(.is-mobile) .modal.library-finish-modal:not(.library-seen)>.library-fin
 .library-season-flow>*{animation:library-season-flow-in 160ms ease-out}
 @keyframes library-season-flow-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.library-season-flow>*{animation:none}}
+/* The last Skip explanation needs room to wrap beside the native picker. */
+body.is-mobile .library-season-flow .library-finish-group .setting-item.library-season-grade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  height: auto;
+}
+body.is-mobile .library-season-flow .library-finish-group .library-season-grade .setting-item-info {
+  min-inline-size: 0;
+  white-space: normal;
+}
+body.is-mobile .library-season-flow .library-finish-group .library-season-grade .setting-item-description {
+  white-space: normal;
+  height: auto;
+}
+body.is-mobile .library-season-flow .library-finish-group .library-season-grade .setting-item-control {
+  min-inline-size: max-content;
+}
 .library-season-flow-episodes>summary{display:list-item;line-height:44px;color:var(--text-normal);font-size:var(--folio-type-14);cursor:var(--cursor);list-style-position:inside}
 .library-season-flow-episodes>summary::marker{color:var(--text-faint)}
 .library-finish-group .library-season-flow-episode{flex-wrap:wrap;row-gap:4px}
@@ -813,7 +928,7 @@ body:not(.is-mobile) .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appea
 .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance] .jp-step > .jp-step-body:has(> .jp-form-section:first-child > .jp-field > input.jp-input[aria-label="Title"]) {
   & .jp-field:focus-within { border-color: transparent; outline-offset: 0; }
 }
-.modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance="apple"] .jp-step > .jp-step-body:has(> .jp-form-section:first-child > .jp-field > input.jp-input[aria-label="Title"]) {
+.modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance="apple"] .jp-step:not(:where(body.is-mobile .is-compact)) > .jp-step-body:has(> .jp-form-section:first-child > .jp-field > input.jp-input[aria-label="Title"]) {
   /* The duplicate-title review host is present even when no matches exist. */
   & > .jp-form-section:first-child:has(+ [hidden] + .jp-form-section) {
     border-end-start-radius: 0;
@@ -829,6 +944,60 @@ body:not(.is-mobile) .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appea
     border-top: 1px solid var(--la-rule);
     border-start-start-radius: var(--folio-radius-m);
     border-start-end-radius: var(--folio-radius-m);
+  }
+}
+/* Manual Add starts with Title, or Save to on the second movie step.
+   The mobile host already provides the safe top and the trailing Close. */
+body.is-mobile .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance] .jp-step.is-compact:has(> .jp-step-body > .jp-form-section:first-child) {
+  & > .jp-head:has(.jp-count) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    padding-inline: 16px;
+    & .jp-step-titles { display: contents; }
+    & .jp-title { grid-column: 2; text-align: center; }
+    & .jp-count {
+      grid-column: 1 / -1; text-align: center; overflow-wrap: anywhere;
+      max-height: min(4lh, 18dvh); overflow-y: auto;
+    }
+  }
+  & > .jp-step-body {
+    padding-inline: 16px; gap: 16px;
+    & > .jp-form-section {
+      gap: 8px; padding: 0; border: 0; box-shadow: none; background: transparent;
+    }
+    & > .jp-form-section + :not(.jp-form-section) { margin-top: 0; }
+    & .jp-field {
+      border-radius: var(--button-radius, 12px); padding: 0 12px;
+      background: var(--background-secondary);
+      & input.jp-input { min-width: 0; height: 44px; padding: 0; font-size: max(16px, var(--fv-type-body, 16px)); }
+    }
+    & .jp-choice[role="radiogroup"] {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+      & .jp-chip {
+        min-height: 44px; min-width: 0; justify-content: center;
+        border-radius: var(--button-radius, 12px); white-space: normal; overflow-wrap: anywhere;
+        background: var(--background-secondary); box-shadow: none; color: var(--text-normal);
+      }
+      & .jp-chip[aria-checked="true"] {
+        font-weight: var(--fv-weight-semibold); background: var(--la-selected);
+        box-shadow: inset 0 0 0 1px var(--la-ink);
+      }
+      & .jp-chip:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    }
+    & > .library-finish:not(.library-add-watch) .library-finish-group.is-review {
+      border-top: 1px solid var(--la-rule); border-radius: 0; box-shadow: none;
+      & :is(.setting-group,.setting-items) { box-shadow: none; background: transparent; overflow: visible; }
+      & .setting-item { padding: 12px 0; }
+      & .setting-item-info { margin-bottom: 8px; }
+      & .setting-item-name { font-size: var(--fv-type-callout); font-weight: var(--fv-weight-semibold); }
+      & textarea { min-height: 6em; }
+      @container add-canvas (max-height: 240px) {
+        & textarea {
+          min-height: 44px;
+          height: clamp(44px, var(--library-sheet-field-max-height, 52px), 52px);
+        }
+      }
+    }
   }
 }
 .modal.jp-sheet :is(.jp[data-media-kind], .jp-step-preview.has-key-facts) {
@@ -960,6 +1129,26 @@ body:not(.is-mobile) .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appea
   & .jp-foot { row-gap: 4px; }
   & .jp-summary:has(.jp-show-detail) { max-width: 100%; flex: 1 1 100%; }
 }
+/* Only the read-only overlay owns this scrollport. Keep the initial title
+   anchored when credits arrive and include the safe inset in the sticky
+   surface itself so no scrolling text can appear beneath the actions. */
+.modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data-media-kind] > .jp-peek[role="dialog"] > .jp-peek-card {
+  padding-block: 20px 0;
+  overflow-anchor: none;
+  scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  & > .jp-peek-head { padding-inline-end: 52px; }
+  /* Leave room for the source links above the actions in landscape. */
+  @container add-canvas (min-width: 520px) and (max-height: 499px) {
+    &.has-key-facts {
+      --detail-art: 64px;
+      & > .jp-peek-body { margin-top: 8px; }
+    }
+  }
+  & > .jp-peek-actions {
+    bottom: 0;
+    padding-block: 8px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
 /* The editor and the read-only card use one compact rendition of the
    catalog record. Only the enclosing step or card owns scrolling. */
 .modal.jp-modal.jp-sheet .jp.is-compact :is(.jp-peek-card,.jp-step-preview).has-key-facts {
@@ -992,7 +1181,8 @@ body:not(.is-mobile) .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appea
     display: flex; flex-wrap: wrap; min-width: 0; margin: 0; gap: 0 16px;
   }
   & .jp-peek-links a {
-    display: inline-flex; align-items: center; max-width: 100%; min-height: 44px;
+    display: inline-flex; align-items: center; justify-content: center; text-align: center;
+    min-width: 44px; min-height: 44px; max-width: 100%;
     font-size: var(--folio-type-14); line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
   }
   & .jp-peek-links a.external-link {
@@ -1024,7 +1214,14 @@ body.is-mobile .modal.library-mobile-sheet.library-add-sheet.jp-sheet .jp-step .
 /* The mobile host has already inset the whole sheet below the status bar. */
 body.is-mobile .modal.library-mobile-sheet.jp-sheet { --jp-safe-top: 0px; }
 .modal.jp-sheet .jp[data-media-kind] :is(.jp-source-line,.jp-destination,.jp-source-menu,.jp-with-view) { display: none; }
+/* JackPicker moves the same button between Manual in the header and
+   Details in the footer. TV only gains .library-add-sheet inside Manual. */
+.modal.jp-modal.jp-sheet .jp[data-media-kind] {
+  & .jp-actions > .jp-secondary[hidden],
+  & .jp-head > .jp-manual-actions:not(:has(> :not([hidden]))) { display: none !important; }
+}
 .modal.jp-modal.jp-sheet .jp.is-compact[data-media-kind] {
+  --jp-destination-width: 156px;
   & > .jp-head {
     flex-wrap: nowrap; gap: 6px; align-items: center;
     padding: calc(16px + var(--jp-safe-top,env(safe-area-inset-top,0px))) 68px 4px 16px;
@@ -1085,8 +1282,7 @@ body.is-mobile .modal.library-mobile-sheet.jp-sheet { --jp-safe-top: 0px; }
   /* After a save the receipts and changes menu remain available while
      the picker waits for another selection. Keep manual entry in the head. */
   &:not(.jp-step) > .jp-foot {
-    &.is-post-save-idle > .jp-actions,
-    & > .jp-actions > .jp-secondary[hidden] { display: none; }
+    &.is-post-save-idle > .jp-actions { display: none; }
     & > .jp-summary:has(> .jp-link) {
       justify-content: space-between;
       & > .jp-link {
@@ -1203,9 +1399,9 @@ body.is-mobile .modal.library-mobile-sheet.jp-sheet { --jp-safe-top: 0px; }
   }
   @container add-canvas (min-width: 520px) and (max-height: 499px) {
     & .jp-foot:has(.jp-show-detail):not(:has(.jp-link)) {
-      grid-template-columns: minmax(0,1fr) 128px minmax(132px,auto);
+      grid-template-columns: minmax(0,1fr) var(--jp-destination-width) minmax(132px,auto);
       & .jp-actions:not(:has(.jp-secondary:not([hidden]))) > .mod-cta { grid-column: auto; }
-      &:has(.jp-secondary:not([hidden])) { grid-template-columns: minmax(0,1fr) 132px 96px minmax(128px,auto); }
+      &:has(.jp-secondary:not([hidden])) { grid-template-columns: minmax(0,1fr) var(--jp-destination-width) 96px minmax(128px,auto); }
       &:not(:has(.jp-destination)) { grid-template-columns: minmax(0,1fr) auto; }
       &:not(:has(.jp-destination)) .jp-summary { grid-column: auto; }
       &:not(:has(.jp-destination)):has(.jp-secondary:not([hidden])) { grid-template-columns: minmax(0,1fr) 100px auto; }
@@ -1215,6 +1411,150 @@ body.is-mobile .modal.library-mobile-sheet.jp-sheet { --jp-safe-top: 0px; }
 @container add-canvas (max-height: 499px) {
   .modal.jp-modal.jp-sheet.is-compact:has(.jp[data-media-kind]:not([hidden])) > .modal-header-button {
     top: calc(12px + var(--jp-safe-top,env(safe-area-inset-top,0px)));
+  }
+}
+
+/* Lock both axes even when the keyboard layout enables outer scrolling.
+   Unlike hidden, clip also prevents focus from panning the underlying picker. */
+.modal.library-mobile-sheet.jp-modal.jp-sheet .jp[data-media-kind].is-peeking {
+  overflow: clip !important;
+  overflow-anchor: none;
+}
+
+/* The active overlay owns dismissal. A hidden picker behind a step must
+   never take Close away from that step. */
+body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet:not([hidden],[inert]):has(
+  > .modal-content:not([hidden],[inert]) > .jp.is-compact[data-media-kind]:not(.jp-step,[hidden],[inert]) > .jp-peek[role="dialog"]:not([hidden],[inert]),
+  > .modal-content:not([hidden],[inert]) > .jp.is-compact[data-media-kind]:not(.jp-step,[hidden],[inert]) > .jp-peek:not([hidden],[inert]) > .jp-peek-card.is-prompt:not([hidden],[inert])
+) > :is(.modal-close-button,.modal-header-button:has(.lucide-x)) { display: none; }
+
+body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data-media-kind] {
+  & > .jp-foot > .jp-summary > button.jp-link:enabled {
+    color: color-mix(in srgb, var(--color-green) 36%, var(--text-normal));
+    /* Keep the original green wash when the check inherits the label ink. */
+    & > .library-saved-receipt-mark {
+      color: inherit;
+      background-color: color-mix(in srgb, var(--color-green) 18%, transparent);
+    }
+  }
+  /* Overlay scrollbars must not cover the trailing Undo or recovery target. */
+  &:not(.jp-step) > .jp-foot > .jp-receipts {
+    box-sizing: border-box; padding-inline-end: 16px;
+  }
+  @container add-canvas (min-width: 640px) and (max-height: 499px) {
+    /* Two 44px action lines and a divider. A lone progress message stays natural. */
+    & > .jp-foot > .jp-receipts { grid-column: 1 / -1; max-height: 89px; }
+    & > .jp-foot:not(.is-post-save-idle):has(> .jp-summary > [data-jp-batch]:first-child:not(:empty)):has(> .jp-actions > .jp-destination:not([hidden])):not(:has(.jp-secondary:not([hidden]))) {
+      grid-template-columns: minmax(0, 1fr) var(--jp-destination-width) minmax(132px, auto);
+      & > .jp-summary, & > .jp-actions > .jp-destination, & > .jp-actions > .mod-cta { grid-column: auto; }
+    }
+  }
+  @container add-canvas (min-width: 640px) and (max-height: 240px) {
+    /* Keep one full result plus its bottom padding. The outer picker scrolls
+       between results and recovery, with Close always on an opaque band. */
+    &:not(.jp-step):has(> .jp-foot > .jp-receipts) {
+      overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 58px;
+      & > .jp-head {
+        position: sticky; top: 0; z-index: 3; min-height: 58px;
+        background: var(--modal-background, var(--background-primary));
+      }
+      & > .jp-main { min-height: 78px; }
+      & > .jp-main > .jp-results:has(> .jp-list[role=listbox]) {
+        box-sizing: border-box; padding-inline-end: 16px;
+      }
+      & > .jp-foot { row-gap: 4px; }
+    }
+  }
+  @container add-canvas (width > 430px) {
+    & .jp-head .jp-manual-actions > .jp-secondary:not([hidden]) {
+      display: flex; gap: 6px; width: auto; padding-inline: 8px; font-size: var(--folio-type-14);
+    }
+    & .jp-head .jp-manual-label { display: inline; }
+  }
+
+  /* Give the title its own track, independent of the poster's aspect ratio.
+     Google attribution remains a sibling of the card within the same track. */
+  &:not(.has-one-match) .jp-results > .jp-grid[role=listbox] {
+    @container add-canvas (min-width: 520px) and (max-height: 499px) {
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 8px 12px;
+      & > .jp-group.jp-book-source { padding-block: 2px; }
+      & .jp-card { gap: 4px; }
+      & .jp-card .jp-cover { width: 68px; height: 102px; align-self: center; }
+      & .jp-card .jp-name { margin-block-start: 0; }
+      & .jp-card :is(.jp-name,.jp-meta) { text-align: center; }
+    }
+    /* Count options, not source headings or Google attribution wrappers.
+       Keep the year beside the cover even when the selection footer grows. */
+    @container add-canvas (min-width: 640px) and (min-height: 241px) and (max-height: 499px) {
+      &:has([data-index="1"]):not(:has([data-index="3"])) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        &:has([data-index="2"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        & .jp-card {
+          display: grid; grid-template-columns: 56px minmax(0, 1fr);
+          gap: 4px 12px; padding: 4px;
+        }
+        & .jp-card .jp-cover {
+          grid-row: 1 / 3; width: 56px; height: 84px; transform: none;
+        }
+        & .jp-card :is(.jp-name,.jp-meta) { text-align: left; }
+        & .jp-card .jp-name { align-self: end; }
+        & .jp-card .jp-name:last-child { grid-row: 1 / 3; align-self: center; }
+        & .jp-card .jp-meta { align-self: start; }
+      }
+    }
+    @container add-canvas (min-width: 520px) and (max-height: 240px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 4px;
+      & > .jp-group.jp-book-source { padding-block: 0; }
+      & .jp-card {
+        display: grid; position: relative; grid-template-columns: 32px minmax(0, 1fr);
+        gap: 2px 10px; padding: 4px 32px 4px 4px;
+      }
+      & .jp-card .jp-cover {
+        grid-row: 1 / 3; width: 32px; height: 48px;
+        position: static; transform: none; overflow: visible;
+      }
+      & .jp-cover img { border-radius: inherit; }
+      & .jp-card :is(.jp-name,.jp-meta) { text-align: left; }
+      & .jp-card .jp-name { align-self: end; }
+      & .jp-card .jp-name:last-child { grid-row: 1 / 3; align-self: center; }
+      & .jp-card .jp-meta { align-self: start; }
+      & .jp-card .jp-check { top: calc(50% - 11px); right: 4px; }
+      & .jp-card:has(.jp-badge) { padding-bottom: 26px; }
+      & .jp-card .jp-badge { left: 46px; bottom: 2px; max-width: calc(100% - 78px); }
+    }
+  }
+}
+
+/* Landscape keyboard. The sheet tracks visualViewport and already excludes
+   side insets. Share one toolbar below the grabber and leave the book source
+   in the results scroller, above its first title. */
+@container add-canvas (min-width: 640px) and (max-height: 240px) {
+  body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet {
+    &:has(.jp.is-compact[data-media-kind]:not([hidden]) > .jp-foot > .jp-receipts) > :is(.modal-close-button,.modal-header-button) { z-index: 4; }
+    &:has(.jp.is-compact[data-media-kind="book"]:not([hidden])):not(:has(.jp-receipts)) > .modal-header-button { top: 21px; }
+    & .jp.is-compact[data-media-kind="book"]:not([hidden]):not(:has(> .jp-foot > .jp-receipts)) {
+      display: grid;
+      grid-template-columns: fit-content(22%) minmax(0, 1fr) auto 68px;
+      grid-template-rows: 20px auto 4px auto minmax(44px, 1fr) auto;
+      overflow-y: auto;
+      & > .jp-head { display: contents; }
+      & .jp-head > .jp-title { grid-area: 2 / 1; margin: 0 0 0 16px; align-self: center; }
+      & .jp-head > .jp-manual-actions > .jp-secondary:not([hidden]) {
+        grid-area: 2 / 3; align-self: center; display: grid; width: 44px; padding: 0;
+      }
+      & .jp-head .jp-manual-label { display: none; }
+      & > .jp-bar { grid-area: 2 / 2; min-width: 0; padding: 0 8px; }
+      & > .jp-facets { grid-area: 4 / 1 / 5 / -1; }
+      & > .jp-main { grid-area: 5 / 1 / 6 / -1; }
+      & .jp-list > .jp-group.jp-book-source { padding-block: 0; }
+      & > .jp-foot {
+        grid-area: 6 / 1 / 7 / -1;
+        padding: 2px 16px calc(4px + env(safe-area-inset-bottom, 0px));
+        column-gap: 8px;
+      }
+    }
   }
 }
 
@@ -1462,3 +1802,89 @@ body.is-mobile .modal.library-mobile-sheet.jp-sheet { --jp-safe-top: 0px; }
 .library-update .library-rematch-approval label {display:flex;align-items:center;gap:8px;min-height:44px}
 
 .library-update .library-rematch-identity {margin-block-end:12px}
+
+/* Keep the season identity and controls in view above the three actions. */
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-tv-native.library-mobile-sheet.library-sheet-short
+    > .library-mobile-sheet-footer.library-season-skip-actions {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 8px;
+    & > button {
+      flex: 0 1 max-content;
+      width: auto;
+      min-width: 44px;
+      max-width: 100%;
+      min-height: 44px;
+      height: auto;
+      margin: 0;
+      padding: 8px 16px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & > button:nth-child(2) { background: transparent; box-shadow: none; color: var(--text-normal); }
+    & > button.mod-cta { flex: 1 1 10em; }
+  }
+}
+
+/* Plain Log session keeps both required fields above the landscape footer.
+   The compact keyboard and the optional Finish action use the stacked flow. */
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact) .library-finish-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact) .library-finish-art {
+    width: 48px;
+  }
+  body.is-mobile .modal.library-game-log-session.library-sheet-short:not(.library-sheet-compact)
+    .library-finish-group:not(.is-review) .setting-items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 160px;
+    align-items: start;
+    column-gap: var(--fv-space-4);
+    padding-inline: var(--fv-space-4);
+    & > .setting-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--size-4-2);
+      padding-inline: 0;
+      border-top: 0;
+    }
+    & :is(.setting-item-info, .setting-item-control) {
+      width: 100%;
+      margin: 0;
+      padding: 0;
+    }
+    & input[type="number"] { width: 100%; min-height: 44px; }
+  }
+}
+
+/* Keep the session warning with Save, using the shared finish-error ink. */
+.library-game-session-actions:has(> .library-finish-error:not(:empty)) {
+  display: flex;
+  flex-flow: row wrap;
+  row-gap: var(--size-4-2, 8px);
+  & > .library-finish-error {
+    order: -1;
+    flex: 0 0 100%;
+    min-inline-size: 0;
+    max-block-size: min(8lh, calc(var(--library-sheet-height, 100dvh) / 4));
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: start;
+    line-height: 1.4;
+  }
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) > .library-finish-error {
+  flex: 1 1 0px;
+}
+.library-sheet-compact .library-game-session-actions:has(> .library-finish-error:not(:empty)) > button.mod-cta {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+}

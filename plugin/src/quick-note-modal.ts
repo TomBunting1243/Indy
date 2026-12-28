@@ -52,6 +52,7 @@ export class QuickNoteModal extends DraftModal {
     private saving=false;
     private uncopied?: HTMLTextAreaElement;
     private focusFrame=0;
+    private stopRecoveryReveal?: () => void;
     constructor(app: App, private readonly title: string, initial: string,
         private readonly commit: (text: string, visible: () => boolean) => Promise<unknown>,
         private readonly owner?: QuickNoteOwner) {super(app); this.value = initial;}
@@ -74,6 +75,36 @@ export class QuickNoteModal extends DraftModal {
     // Scoped Book planning can throw before returning a promise. Start it immediately
     // and route both kinds of failure through the same draft recovery handler.
     private readonly save = async (value: string) => this.commit(value, this.visible);
+    // Flex layout reserves the status height. Only scroll a wrapped warning
+    // on recovery or resize, leaving the user's manual scroll and selection alone.
+    private watchRecovery(input: HTMLTextAreaElement, status: HTMLElement) {
+        const body = this.contentEl, win = body.ownerDocument.defaultView;
+        if (!win || !this.modalEl.classList.contains('library-mobile-sheet')) return () => {};
+        let frame = 0;
+        const reveal = () => {
+            if (frame) win.cancelAnimationFrame(frame);
+            frame = win.requestAnimationFrame(() => {
+                frame = 0;
+                if (!this.visible() || !status.isConnected || !body.clientHeight) return;
+                const warning = status.getBoundingClientRect(), top = body.getBoundingClientRect().top + body.clientTop;
+                const excess = warning.bottom - (top + body.clientHeight);
+                if (excess <= 0) return;
+                const line = parseFloat(win.getComputedStyle(input).lineHeight) || 0;
+                const keep = Math.min(line, body.clientHeight / 2);
+                body.scrollTop += Math.max(0, Math.min(excess, input.getBoundingClientRect().bottom - top - keep));
+            });
+        };
+        const observer = win.ResizeObserver && new win.ResizeObserver(reveal);
+        observer?.observe(body);
+        observer?.observe(status);
+        win.visualViewport?.addEventListener('resize', reveal);
+        this.stopRecoveryReveal = () => {
+            win.visualViewport?.removeEventListener('resize', reveal);
+            observer?.disconnect();
+            if (frame) win.cancelAnimationFrame(frame);
+        };
+        return reveal;
+    }
     onOpen(): void {
         if (!this.canPresent()) {
             this.shouldRestoreSelection = false;
@@ -82,7 +113,12 @@ export class QuickNoteModal extends DraftModal {
         }
 
         this.setTitle('Quick note');
-        this.titleEl.createSpan({cls: 'library-modal-context', text: this.title});
+        const mobile = this.modalEl.classList.contains('library-mobile-sheet');
+        // Keep the final word with its year or season in the displayed context only.
+        const context = mobile ? this.title.replace(/ \((?:\d{4}|Season \d+)\)$/iu,
+            suffix => suffix.replaceAll(' ', '\u00a0')) : this.title;
+        this.titleEl.createSpan({cls: 'library-modal-context', text: context});
+        if (mobile) this.titleEl.setAttribute('aria-label', 'Quick note, ' + this.title);
         this.modalEl.addClass('library-finish-modal', 'library-quick-note-modal', 'library-ui');
         const area = new TextAreaComponent(this.contentEl).setValue(this.value).setPlaceholder('What do you want to remember?').onChange(value => {this.value = value;});
         area.inputEl.rows = 4; area.inputEl.addClass('library-quick-note-input');
@@ -108,6 +144,7 @@ export class QuickNoteModal extends DraftModal {
                 status.id = 'library-quick-note-' + crypto.randomUUID();
                 input.after(status);
                 input.setAttribute('aria-describedby', status.id);
+                const reveal = this.watchRecovery(input, status);
                 status.setText(error instanceof Error && error.message === UNSAVED_EDITOR ? UNSAVED_EDITOR : "Couldn't confirm the save. Copy or discard your draft, then reopen the note to check it.");
                 const discard = new ButtonComponent(buttons).setButtonText('Discard draft').onClick(() => {
                     this.uncopied = undefined;
@@ -122,9 +159,10 @@ export class QuickNoteModal extends DraftModal {
                     const manual = () => {
                         if (!this.visible()) return;
                         primary.setDisabled(false);
-                        status.setText('Draft selected. Copy it manually, then discard this draft and reopen the note to check it.');
-                        input.focus();
+                        status.setText('Draft selected. Copy it manually before discarding. Reopen the note to check it.');
+                        input.focus({preventScroll: true});
                         input.select();
+                        reveal();
                     };
                     try {
                         const clipboard = input.ownerDocument.defaultView?.navigator.clipboard;
@@ -136,10 +174,12 @@ export class QuickNoteModal extends DraftModal {
                             status.setText('Draft copied. Reopen the note to check it before trying again.');
                             discard.setButtonText('Close');
                             discard.buttonEl.focus();
+                            reveal();
                         }, manual);
                     } catch {manual();}
                 };
-                input.focus();
+                input.focus({preventScroll: true});
+                reveal();
             });
         };
         let action = run;
@@ -165,7 +205,14 @@ export class QuickNoteModal extends DraftModal {
         this.saving = false;
         super.dispose();
     }
-    onClose(): void {this.uncopied = undefined;if(this.focusFrame)this.modalEl.ownerDocument.defaultView?.cancelAnimationFrame(this.focusFrame);this.focusFrame=0;this.contentEl.empty();}
+    onClose(): void {
+        this.stopRecoveryReveal?.();
+        this.stopRecoveryReveal = undefined;
+        this.uncopied = undefined;
+        if (this.focusFrame) this.modalEl.ownerDocument.defaultView?.cancelAnimationFrame(this.focusFrame);
+        this.focusFrame = 0;
+        this.contentEl.empty();
+    }
 }
 
 /** The existing native UI; guarded Markdown/property save and exact Notice Undo. */

@@ -13,18 +13,64 @@
 
 
 .library-media-card-cover{display:block;text-decoration:none}.library-media-card-title{display:block;color:var(--text-normal);text-decoration:none}.library-media-card-context{display:flex;align-items:baseline;gap:5px;font-size:var(--folio-type-12);line-height:1.5;color:var(--text-muted);margin-top:4px;overflow-wrap:anywhere}.library-media-card-context-icon{flex:0 0 12px;align-self:center;height:12px}.library-media-card-context-icon svg{width:12px;height:12px}.library-media-card-note{grid-column:1 / -1;border-top:1px solid var(--background-modifier-border);padding-top:10px}.library-media-card-note-text{font-size:var(--folio-type-13);line-height:1.5;color:var(--text-normal);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
-.is-mobile .library-card-sheet .modal-header{display:none}.is-mobile .library-card-sheet .modal-content{margin-top:0}.is-mobile .library-card-sheet .modal-close-button{position:absolute;top:12px;right:12px;z-index:1}.is-mobile .library-card-sheet .library-media-card{padding:16px 12px calc(14px + env(safe-area-inset-bottom))}.is-mobile .library-card-sheet .library-media-card-title{padding-right:40px}.is-mobile .library-card-sheet .library-media-card-note-text{-webkit-line-clamp:8}
+.is-mobile .library-card-sheet .modal-header{display:none}.is-mobile .library-card-sheet .modal-content{margin-top:0}.is-mobile .library-card-sheet .modal-close-button{position:absolute;top:12px;right:12px;z-index:1}
+.is-mobile .library-card-sheet {
+  & .library-media-card { padding: 24px 12px calc(14px + env(safe-area-inset-bottom)); }
+  & .library-media-card-fallback {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--text-muted);
+  }
+  & .library-media-card-fallback svg { width: 24px; height: 24px; }
+  /* Keep the link box itself clear of Close, including on cards without art. */
+  & :is(.library-media-card-title, .library-media-card-meta) {
+    margin-inline-end: 56px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .library-media-card-title { min-height: 44px; align-content: center; }
+  & .library-media-card-year { white-space: nowrap; }
+  & .library-media-card-note-text { -webkit-line-clamp: 8; }
+}
 
 .hover-popover.library-card-popover{width:320px;max-width:calc(100vw - 24px);min-width:0}.hover-popover.library-card-popover>.library-media-card{width:100%;max-width:100%}
 /* Keep Library's native suggestion container readable at a phone edge. */
-.is-mobile .suggestion-container:has(.library-editor-suggest-row),.is-mobile .suggestion-container:has(.library-editor-suggest-empty){left:10px!important;right:10px!important;width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important}
-
-.is-mobile .library-card-sheet .library-media-card-meta{padding-right:44px}
+.is-mobile .suggestion-container:has(.library-editor-suggest-row, .library-editor-suggest-empty) {
+  --library-inline-left: calc(env(safe-area-inset-left, 0px) + 10px);
+  --library-inline-right: calc(env(safe-area-inset-right, 0px) + 10px);
+  left: var(--library-inline-left) !important;
+  right: var(--library-inline-right) !important;
+  width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+  max-width: calc(100vw - var(--library-inline-left) - var(--library-inline-right)) !important;
+}
+/* Above the caret Obsidian sets bottom and caps max-height inline. Keep
+   that anchor and the native scroller. Allow one row plus 12px list
+   padding, the 1px row margin and the two hairline borders. */
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row) {
+  min-height: 66px;
+}
+.is-mobile .suggestion-container[style*="bottom:"][style*="max-height:"]:has(.library-editor-suggest-row.library-editor-suggest-lens, .library-editor-suggest-empty[role="status"]) {
+  min-height: 58px;
+}
+/* Leave the transient scrollbar clear of the selectable row edge. */
+.is-mobile .suggestion-container > .suggestion:has(> .library-editor-suggest-row ~ .library-editor-suggest-row) {
+  padding-inline-end: 16px;
+}
 
 .library-media-card.is-reading{grid-template-columns:minmax(0,1fr)}
 
 .library-editor-suggest-status.is-green{color:var(--color-green)}.library-editor-suggest-status.is-blue{color:var(--color-blue)}.library-editor-suggest-status.is-orange{color:var(--color-orange)}.library-editor-suggest-status.is-purple{color:var(--color-purple)}
 .theme-light .library-editor-suggest-status.is-green{color:color-mix(in srgb,var(--color-green) 72%,black)}.theme-light .library-editor-suggest-status.is-blue{color:color-mix(in srgb,var(--color-blue) 72%,black)}.theme-light .library-editor-suggest-status.is-orange{color:color-mix(in srgb,var(--color-orange) 72%,black)}.theme-light .library-editor-suggest-status.is-purple{color:color-mix(in srgb,var(--color-purple) 72%,black)}
+@media (forced-colors: none) {
+  body.is-mobile .suggestion-container .library-editor-suggest-row.is-selected .library-editor-suggest-status.is-green,
+  body.is-mobile.theme-light .suggestion-container .library-editor-suggest-row .library-editor-suggest-status.is-green {
+    color: color-mix(in srgb, var(--color-green) 50%, var(--color-base-100));
+  }
+  body.is-mobile.theme-dark .suggestion-container .library-editor-suggest-row .library-editor-suggest-status.is-blue {
+    color: color-mix(in srgb, var(--color-blue) 60%, var(--text-normal));
+  }
+}
 .library-search-all{justify-content:center;min-height:44px;color:var(--text-accent);font-size:var(--folio-type-13);font-weight:var(--font-medium,500)}
 
 .library-search .library-editor-suggest-meta{font-size:var(--folio-type-13);overflow-wrap:anywhere}
@@ -67,10 +113,80 @@
 .library-list-footer{display:flex;justify-content:space-between;gap:12px;flex:none;padding-top:16px}
 .library-list-footer>.mod-cta:only-child{margin-left:auto}
 .modal.library-list-add.library-mobile-sheet{padding:0}
-.library-list-add.library-mobile-sheet .modal-content{height:100%;padding:16px}
-.library-list-add.library-mobile-sheet textarea.library-list-text{height:100%;min-height:0;resize:none;font-size:16px}
-.library-list-add.library-mobile-sheet .library-list-footer>button{min-height:44px}
-.library-list-add.library-mobile-sheet .library-list-footer>.mod-cta{flex:1}
+/* The shared sheet supplies the bottom safe inset. Keep actions outside the scroller. */
+body.is-mobile .modal.library-list-add.library-mobile-sheet > .modal-content {
+  box-sizing: border-box;
+  height: auto;
+  padding: 16px;
+  overflow: hidden;
+}
+body.is-mobile .modal.library-list-add.library-mobile-sheet {
+  & .library-list-main { display: contents; }
+  & .library-list-heading { flex-direction: column; align-items: stretch; gap: 4px; padding: 0 44px 8px 0; }
+  & .library-list-count { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+  & .library-list-body { min-width: 0; scroll-padding-block: 8px; overscroll-behavior: contain; }
+  & .library-list-rows { flex: none; overflow: visible; }
+  /* A repeat explains why the title is skipped. Keep the native disabled button. */
+  & button.library-list-row.is-repeat:disabled {
+    opacity: 1;
+    cursor: default;
+    & :is(.library-list-title,.library-list-year,.library-list-state) {
+      color: color-mix(in srgb, var(--text-muted) 60%, var(--text-normal));
+    }
+    & .library-list-cover { color: var(--text-muted); opacity: .7; }
+  }
+  & .is-ambiguous .library-list-state { color: var(--fv-accent-ink, var(--lib-ring, var(--text-normal))); }
+  & .library-list-playlist.setting-item { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+  & .library-list-playlist .setting-item-control,
+  & .library-list-playlist .setting-item-control :is(input,select) { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; }
+  & .library-playlist-destination {
+    box-sizing: border-box;
+    padding-inline: var(--setting-items-padding-x, 16px);
+    padding-block-end: 8px;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & .modal-content .library-list-body .library-list-input textarea.library-list-text { height: 100%; min-height: 0; resize: none; font-size: 16px; border-radius: 12px; }
+  & .library-list-footer { gap: 8px; padding-top: 12px; }
+  & .library-list-footer > button { min-height: 44px; min-width: 44px; height: auto; margin: 0; flex: none; }
+  & .library-list-footer > .mod-cta { flex: 1; white-space: normal; overflow-wrap: anywhere; }
+}
+/* With a landscape keyboard the title, count and settings scroll away
+   together. Keep the same editor mounted when the viewport changes. */
+body.is-mobile .modal.library-list-add.library-mobile-sheet.library-sheet-short {
+  & > .modal-content { padding-block: 4px calc(8px + env(safe-area-inset-bottom,0px)); }
+  & .library-list-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 8px;
+  }
+  & .library-list-body { flex: 1 0 auto; overflow: visible; }
+  & .library-list-input { flex: 1 0 80px; min-height: 80px; }
+  & .library-list-input .setting-item-control { height: 100%; min-height: 80px; }
+  & .modal-content .library-list-body .library-list-input textarea.library-list-text {
+    min-height: clamp(44px, var(--library-sheet-field-max-height,80px), 80px);
+  }
+  & .library-list-footer { padding-top: 8px; }
+}
+/* In a wide review, reserve the area below Close and let the two
+   pickers share their own label rows. The name and path stay full width. */
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-list-add.library-mobile-sheet.library-sheet-short:has(.library-list-rows) {
+    & > .modal-content { padding-top: 20px; }
+    & .library-list-heading { flex-direction: row; align-items: baseline; gap: 2px 12px; padding-bottom: 4px; }
+    & .library-list-body > .library-sheet-group { margin-bottom: 8px; }
+    & .library-sheet-group .setting-item:has(select) { padding-block: 4px; margin-block: 0; }
+    & .library-list-playlist.setting-item:has(select) { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+    & .library-list-playlist.setting-item:has(input) { padding-block-end: 4px; margin-block-end: 0; }
+    & .library-playlist-destination { margin-block-start: 0; }
+  }
+}
 @media(prefers-reduced-motion:reduce){.library-list-add .library-list-row,.library-list-cover img{transition:none}}
 
 

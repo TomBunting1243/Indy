@@ -36,6 +36,24 @@ body.show-inline-title .library-has-header .library-playlist-header .library-hea
 @container (max-width:300px){.library-playlist-header .library-header-id{grid-template-columns:96px minmax(0,1fr);justify-items:start;text-align:start}}
 @media(prefers-reduced-motion:reduce){.library-playlist-row{transition:none}}
 
+/* The prompt owns search and results. Bound long names independently of both. */
+body.is-mobile .prompt.library-mobile-sheet:is(.library-playlist-add,.library-playlist-suggest) {
+    & .library-playlist-context {
+        color: color-mix(in srgb, var(--text-muted) 60%, var(--text-normal));
+        font-size: var(--folio-type-14);
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        max-height: 4lh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    & > .library-playlist-context { flex: none; margin: 4px 16px 8px; }
+    & > .library-playlist-add-header { flex: none; }
+    &.library-sheet-short .library-playlist-context { max-height: 2lh; }
+    &.library-sheet-short > .library-playlist-context { margin-block: 0 4px; }
+}
+
 .library-playlist-add .library-playlist-add-header {
     display: flex;
     align-items: center;
@@ -46,3 +64,17 @@ body.show-inline-title .library-has-header .library-playlist-header .library-hea
 .library-playlist-add .library-playlist-add-header > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .library-playlist-add .library-playlist-add-header > button { flex: none; min-width: 44px; min-height: 44px; }
 .library-playlist-add .suggestion-aux { white-space: nowrap; }
+
+/* TV alone places a Close/Skip row above results. Leave the middle of
+   that row free for the grabber and keep a full result above the input. */
+body.is-mobile .prompt.library-mobile-sheet.library-sheet-short.library-playlist-add:has(> .library-playlist-add-header) {
+    padding-top: 12px;
+    & > .prompt-results .suggestion-item.mod-complex {
+        min-height: 44px;
+        padding-block: 4px;
+    }
+    & > .prompt-results .suggestion-note {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
