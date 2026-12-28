@@ -200,6 +200,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         private closing = false;
         private writing = false;
         private draft?: DraftGuard;
+        private playlistReview?: AbortController;
         private readonly controls = new AbortController();
         private finish(): void {
             this.closing = true;
@@ -209,6 +210,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         close(): void {
             if (retired) return this.finish();
             if (this.closing || this.writing) return;
+            this.playlistReview?.abort();
             if (this.draft) this.draft.dismiss(() => this.finish());
             else this.finish();
         }
@@ -225,7 +227,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                     ...(deps.read ? [{value: 'playlist' as const, label: 'Playlist'}] : []),
                     {value: 'note', label: 'In a note'},
                 ],
-                onChange: () => render(),
+                onChange: () => { this.playlistReview?.abort(); render(); },
             });
             const count = body.createDiv({cls: 'library-modal-context', attr: {role: 'status'}});
             const nameGroup = new SettingGroup(body.createDiv({cls: 'library-finish-group'}));
@@ -233,7 +235,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
             nameGroup.addSetting(setting => { setting.setName('Name').addText(t => {
                 nameInput = t.inputEl;
                 nameInput?.setAttribute('aria-label', 'Name');
-                t.onChange(v => { state.name = v; });
+                t.onChange(v => { this.playlistReview?.abort(); state.name = v; });
             }); });
             const consequence = body.createDiv('library-lens-consequence');
             const note = body.createDiv('library-lens-note');
@@ -327,13 +329,16 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                 return false;
             };
             const reviewPlaylist = () => {
+                this.playlistReview?.abort();
                 if (!deps.read) return;
                 if (folder === null) return void new Notice('Choose a media folder in settings first.');
                 const lens = picker.lens, query = JSON.stringify(lens), chosen = folder, version = revision;
-                offerPlaylist({app, medium: def.key, read: deps.read, active: () => deps.active?.() !== false,
+                this.playlistReview = new AbortController();
+                const {signal: reviewSignal} = this.playlistReview;
+                offerPlaylist({app, signal: reviewSignal, medium: def.key, read: deps.read, active: () => deps.active?.() !== false,
                     rows: picker.items, name: state.name.trim() || suggestLensName(def, lens, schema),
                     pending: created => deps.pending?.(created) === true, unchanged: deps.unchanged,
-                    current: () => ownsBuilder() && !this.writing && destination.value() === 'playlist' && chosen === deps.folder?.()
+                    current: () => !reviewSignal.aborted && ownsBuilder() && !this.writing && destination.value() === 'playlist' && chosen === deps.folder?.()
                         && version === deps.folderRevision?.() && query === JSON.stringify(picker.lens),
                     results: baseline => run(snapshotRows(deps.rows(), baseline), lens, schema).groups.flatMap(([, group]) => group),
                     close: file => {this.finish(); deps.opened?.(file);}});
@@ -364,6 +369,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         }
         refresh(): void { this.refreshView?.(); }
         onClose(): void {
+            this.playlistReview?.abort();
             this.controls.abort();
             this.draft?.dispose();
             this.refreshView = null; this.contentEl.empty();

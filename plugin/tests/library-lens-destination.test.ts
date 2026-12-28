@@ -1,16 +1,21 @@
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type {App, Component, TFile} from 'obsidian';
 import {Component as Scope, installObsidianDom, TFile as File} from './obsidian-mock';
 import {mediaDef} from '../src/dashboard-media';
 import {renderLibraryLens} from '../src/library-lens';
 import type {Lens} from '../src/lens';
+import {offerPlaylist} from '../src/search-playlist-entry';
+import * as sheet from '../src/search-playlist-sheet';
 
-const review = vi.hoisted(() => vi.fn<typeof import('../src/search-playlist-entry').offerPlaylist>());
-vi.mock('../src/search-playlist-entry', () => ({offerPlaylist: review}));
+vi.mock('../src/search-playlist-entry', {spy: true});
+vi.mock('../src/native-hub-actions', () => ({playlistDestinationHint: vi.fn()}));
+vi.mock('../src/search-playlist-write', () => ({}));
+const review = vi.fn<typeof sheet.openSearchPlaylist>();
+beforeEach(() => { vi.spyOn(sheet, 'openSearchPlaylist').mockImplementation(review); });
 vi.mock('../src/dashboard-hub', () => ({beginFolio: (root: HTMLElement) => root.createDiv()}));
 vi.mock('../src/library-picker', () => ({
-    mountPicker(root: HTMLElement, options: {lens: Lens}) {
-        return {root, lens: options.lens, items: [{}], setRows: vi.fn(), destroy: vi.fn()};
+    mountPicker(root: HTMLElement, options: {lens: Lens; rows: unknown[]}) {
+        return {root, lens: options.lens, items: [...options.rows], setRows: vi.fn(), destroy: vi.fn()};
     },
 }));
 vi.mock('../src/mobile-sheet', () => ({
@@ -44,6 +49,7 @@ afterEach(() => {
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     review.mockClear();
+    vi.mocked(offerPlaylist).mockClear();
 });
 
 function open(playlist = true) {
@@ -55,8 +61,9 @@ function open(playlist = true) {
     const scope = new Scope(), source = {folder: 'Library/Movies' as string | null, revision: 1, pending: false};
     let refresh!: () => void;
     const root = document.body.createDiv();
+    const rows = [{file: new File('Library/Movies/Weekend.md') as unknown as TFile, frontmatter: {Runtime: 140}, title: 'Weekend', year: 2011}];
     const picker = renderLibraryLens(root, new File('Find.md') as unknown as TFile, mediaDef('movie'), {build: true, lens: '-runtime:<120'}, {
-        app: {} as App, scope: scope as unknown as Component, rows: () => [], cover: () => '', runtimeText: String, premise: async () => '',
+        app: {} as App, scope: scope as unknown as Component, rows: () => rows, cover: () => '', runtimeText: String, premise: async () => '',
         saved: {list: () => existing, save, remove: vi.fn()}, folder: () => source.folder, folderRevision: () => source.revision,
         pending: () => source.pending, watchRows: fn => {refresh = fn;}, read: playlist ? () => ({revision: 1, selection: undefined}) : undefined,
     });
@@ -75,7 +82,7 @@ function set(field: HTMLInputElement | HTMLSelectElement, value: string) {
     field.dispatchEvent(new Event(field instanceof HTMLInputElement ? 'input' : 'change'));
 }
 
-it('keeps one draft across keyboard and pointer choices, with only one explicit action', () => {
+it('keeps one draft across keyboard and pointer choices, with only one explicit action', async () => {
     const {modal, segment, submit, name, format, save, writeText} = open();
     expect(modal.querySelectorAll('.fd-btn--primary')).toHaveLength(1);
     expect(submit.textContent).toBe('Save search');
@@ -86,8 +93,9 @@ it('keeps one draft across keyboard and pointer choices, with only one explicit 
     expect(submit.textContent).toBe('Create playlist…');
     expect(review).not.toHaveBeenCalled();
     submit.click();
+    await vi.dynamicImportSettled();
     expect(review).toHaveBeenCalledOnce();
-    expect(review.mock.calls[0][0].name).toBe('Weekend films');
+    expect(review.mock.calls[0][1]).toBe('Weekend films');
     segment('note').click();
     expect(review.mock.calls[0][0].current()).toBe(false);
     expect(format.closest('[hidden]')).toBeNull();
@@ -179,3 +187,39 @@ it('revokes consent when the underlying search changes and allows its exact widg
     expect(writeText.mock.calls[0][0]).toContain('view media-lens');
     expect(writeText.mock.calls[0][0]).toContain('Gerwig');
 });
+
+it.each(['destination', 'rename', 'restore name', 'dismiss', 'resubmit'])(
+    'only opens the latest playlist review if the user acts before the sheet loads (%s)', async action => {
+        const {segment, name, submit} = open();
+        set(name, 'Weekend');
+        segment('playlist').click();
+        submit.click();
+        expect(review).not.toHaveBeenCalled();
+        if (action === 'destination') {
+            segment('note').click();
+            segment('playlist').click();
+        } else if (action === 'dismiss') {
+            document.querySelector<HTMLButtonElement>('.fp-lens-build-toggle')!.click();
+            const keep = document.querySelector<HTMLButtonElement>('.library-confirm-sheet button')!;
+            expect(keep.textContent).toBe('Keep editing');
+            keep.click();
+        } else if (action === 'resubmit') {
+            submit.click();
+        } else {
+            set(name, 'Summer');
+            if (action === 'restore name') set(name, 'Weekend');
+        }
+        await vi.dynamicImportSettled();
+        if (action === 'resubmit') {
+            expect(offerPlaylist).toHaveBeenCalledTimes(2);
+            expect(vi.mocked(offerPlaylist).mock.calls.map(([entry]) => entry.current())).toEqual([false, true]);
+        }
+        expect(review).toHaveBeenCalledTimes(action === 'resubmit' ? 1 : 0);
+        expect(name.value).toBe(action === 'rename' ? 'Summer' : 'Weekend');
+        if (action !== 'resubmit') {
+            submit.click();
+            await vi.dynamicImportSettled();
+            expect(review).toHaveBeenCalledOnce();
+            expect(review.mock.calls[0][1]).toBe(name.value);
+        }
+    });
