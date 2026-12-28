@@ -16,7 +16,9 @@ type Win = Window & {createImageBitmap?: typeof createImageBitmap; OffscreenCanv
 export class Thumbnails {
     private urls = new Map<string, string>();
     private pending = new Map<string, Promise<string | null>>();
-    private queue: Array<() => void> = [];
+    private localQueue: Array<() => void> = [];
+    private remoteQueue: Array<() => void> = [];
+    private remoteNext = false;
     private running = 0;
     private db: Promise<IDBDatabase | null> | null = null;
     private disposed = false;
@@ -39,7 +41,7 @@ export class Thumbnails {
         if (known) return Promise.resolve(known);
         if (!this.supported || this.disposed) return Promise.resolve(null);
         // Remote covers are made in the background for next time; a long queue of them (a big hub at once) waits for the next visit.
-        if (typeof source === 'string' && this.queue.length > 8) return Promise.resolve(null);
+        if (typeof source === 'string' && this.localQueue.length + this.remoteQueue.length > 8) return Promise.resolve(null);
         let work = this.pending.get(key);
         if (!work) {work = this.load(source, key, width).finally(() => this.pending.delete(key)); this.pending.set(key, work);}
         return work;
@@ -51,7 +53,7 @@ export class Thumbnails {
             const db = await Promise.race([this.open(), new Promise<null>(resolve => this.win.setTimeout(() => resolve(null), 250))]);
             let blob = db ? await this.read(db, key) : null;
             if (!blob) {
-                const made = await this.slot(() => this.make(source, width));
+                const made = await this.slot(source, () => this.make(source, width));
                 if (made) void this.open().then(open => open && this.write(open, key, source, made));
                 blob = made;
             }
@@ -63,11 +65,23 @@ export class Thumbnails {
         } catch {return null;}
     }
     /** At most two decodes at once, so a hub's first open doesn't decode 60 full-size covers together. */
-    private slot<T>(work: () => Promise<T>): Promise<T> {
+    private slot<T>(source: CoverSource, work: () => Promise<T>): Promise<T> {
         return new Promise<T>((resolve, reject) => {
-            const run = () => {this.running++; work().then(resolve, reject).finally(() => {this.running--; this.queue.shift()?.();});};
-            if (this.running < CONCURRENT) run(); else this.queue.push(run);
+            const run = () => {this.running++; work().then(resolve, reject).finally(() => {this.running--; this.runNext();});};
+            if (this.running < CONCURRENT) run();
+            else if (typeof source === 'string') this.remoteQueue.push(run);
+            else this.localQueue.push(run);
         });
+    }
+    /** Local cards wait for a thumbnail. Alternate when both queues have work so background covers progress too. */
+    private runNext(): void {
+        if (this.localQueue.length && (!this.remoteNext || !this.remoteQueue.length)) {
+            this.remoteNext = this.remoteQueue.length > 0;
+            this.localQueue.shift()?.();
+        } else {
+            this.remoteNext = false;
+            this.remoteQueue.shift()?.();
+        }
     }
     private async make(source: CoverSource, width: number): Promise<Blob | null> {
         if (this.disposed) return null;
@@ -110,7 +124,7 @@ export class Thumbnails {
         });
     }
     dispose(): void {
-        this.disposed = true; this.queue = [];
+        this.disposed = true; this.localQueue = []; this.remoteQueue = [];
         for (const url of this.urls.values()) URL.revokeObjectURL(url);
         this.urls.clear();
         void this.db?.then(db => db?.close());
