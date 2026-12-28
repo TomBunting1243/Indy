@@ -13,6 +13,7 @@
     "raw:typecheck": "tsc --noEmit",
     "build": "npm run raw:build",
     "typecheck": "npm run raw:typecheck",
+    "typecheck:watch": "tsc --noEmit --watch --preserveWatchOutput",
     "lint": "npm run raw:lint",
     "test": "npm run raw:test && node --test src/kit/kit.test.ts && node --test ../tools/standard-trio-compat.test.cjs"
   },

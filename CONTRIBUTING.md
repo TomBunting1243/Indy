@@ -20,6 +20,8 @@ The production build writes `main.js`, `manifest.json` and `styles.css` to `plug
 
 For local UI development, `npm run dev` watches the JavaScript and TypeScript dependency graph. Restart it after CSS changes. Run `npm run build` to regenerate the build ID and matching manifest before installation checks in a disposable vault. Include a populated title and a copy of a note with personal writing. Reopen the vault and compare the saved Markdown after editing, cancelling and undoing.
 
+For repeated TypeScript edits, run `npm run typecheck:watch` in `plugin/`. Wait for the initial check and look for a fresh error count after each save. If a save produces no update, run `npm run typecheck` separately. Press Ctrl+C to free the watcher's memory when you finish. Run the usual checks before opening a pull request.
+
 ## Where to work
 
 - `plugin/src/` contains the entry point, settings, note writers, commands, views, the shared interface kit and styles.
