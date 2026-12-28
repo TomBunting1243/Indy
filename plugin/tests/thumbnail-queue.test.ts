@@ -62,3 +62,20 @@ it('counts both kinds of waiting covers for remote admission and discards both q
     expect(await Promise.all(active)).toEqual([null, null]);
     expect(starts).toEqual([remote(0), remote(1)]);
 });
+
+it.each(['queued', 'late cache miss'])('settles %s local and remote covers on disposal while both workers are busy', async phase => {
+    const {thumbs, local, starts, release} = fixture();
+    const active = [thumbs.get(remote(0)), thumbs.get(remote(1))];
+    await turn();
+    expect(starts).toEqual([remote(0), remote(1)]);
+    const waiting = [thumbs.get(local('waiting.jpg')), thumbs.get(remote(2))];
+    // Without the extra turn the cache awaits resume only after disposal.
+    if (phase === 'queued') await turn();
+    thumbs.dispose();
+    const settled = await Promise.all(waiting.map(job => Promise.race([job, turn().then(() => 'still waiting')])));
+    await release();
+    await release();
+    expect(await Promise.all(active)).toEqual([null, null]);
+    expect(starts).toEqual([remote(0), remote(1)]);
+    expect(settled).toEqual([null, null]);
+});
