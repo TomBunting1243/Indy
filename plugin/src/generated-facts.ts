@@ -1,4 +1,5 @@
 import {inspectMarkdown} from './markdown-regions';
+import {movieWritingBoundary} from './movie-writing-mask';
 import {documentSlots, reviewHeadings} from './review-order';
 import {propertyRegistry} from './property-registry';
 
@@ -55,6 +56,8 @@ function unique(fm: Properties, key: string) {
 const regions = {standaloneDollar:true, standaloneDetailsClose:true};
 function inventory(body: string) {
     const slots = documentSlots(body,regions);
+    // An orphaned stamp leaves even an exact table match without proven ownership.
+    movieWritingBoundary(body,slots);
     const heads = reviewHeadings(body,false,2,true,regions);
     const boundaries = slots.map(slot => slot.start);
     const visible = new Set<number>();

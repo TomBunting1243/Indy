@@ -1,0 +1,47 @@
+.library-movie-editor .mc-widgets section { margin-top: var(--fd-space-4); }
+.library-movie-editor .mc-widgets .mc-widget-open {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: start;
+    gap: var(--fd-space-2);
+    min-height: 44px;
+}
+.library-movie-editor .mc-widget-open[aria-expanded=true] {
+    background: var(--background-modifier-active-hover);
+    color: var(--text-accent);
+}
+.library-movie-editor .mc-widget-open .mc-hint { margin-inline-start: auto; text-align: end; }
+.library-movie-editor :is(.mc-widget-open,.mc-widget-sample,.mc-widget-option) .mc-hint {
+    margin-top: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.library-movie-editor .mc-widget-open + .mc-box { margin-block: var(--fd-space-2); }
+.library-movie-editor .mc-widgets .mc-switch { border: 0; }
+.library-movie-editor .mc-widget-option {
+    border-bottom: var(--fd-hairline);
+    padding-block: var(--fd-space-2);
+}
+.library-movie-editor .mc-widget-option > .mc-field { margin-top: 0; }
+.library-movie-editor .mc-widgets .fd-btn { height: auto; max-width: 100%; }
+.library-movie-editor .mc-widget-sample { display: grid; gap: var(--fd-space-2); margin-block: 0 var(--fd-space-4); }
+.library-movie-editor .mc-widgets :is(select,input,.fd-btn):focus-visible { outline: 2px solid var(--fd-focus); outline-offset: 2px; }
+@container mc-sheet (max-width: 880px) {
+    .library-movie-editor .mc-widgets :is(input[type=text],select) { font-size: 16px; }
+    .library-movie-editor .mc-widgets :is(.fd-btn,input[type=text],select) { min-height: 44px; }
+}
+.library-movie-editor .mc-widget-open[aria-expanded=true] .fd-icon { transform: rotate(90deg); }
+.library-movie-editor .mc-widget-art {
+    display: grid;
+    place-items: center;
+    width: 5em;
+    aspect-ratio: 2 / 3;
+    font-size: var(--fd-type-12);
+    color: var(--fd-text);
+    background: linear-gradient(145deg,var(--fd-surface-sunk) 50%,var(--background-modifier-hover) 50%);
+    border: var(--fd-hairline);
+    border-radius: var(--fd-radius-m);
+}
+.library-movie-editor .mc-widget-art.mc-widget-small { width: 4em; }
+.library-movie-editor .mc-widget-art.mc-widget-large { width: 7em; }
+.library-movie-editor .mc-widget-art.mc-widget-banner { width: 100%; aspect-ratio: 6 / 1; }

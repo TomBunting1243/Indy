@@ -1,8 +1,8 @@
 import type {App,TFile} from 'obsidian';
 import {DocumentIssue, type DocumentKind, type DocumentTemplate} from './document-defaults';
-import {indexKind} from './document-template';
+import {indexKind, parseTemplate, stockTemplate} from './document-template';
 import {previewArrangement, type ArrangementBatch} from './document-apply';
-import {arrangeExisting, compileDocument, describeArrangement} from './document-layout';
+import {arrangeExisting, checkMovieWritingPosition, compileDocument, describeArrangement} from './document-layout';
 import {isScopedBookNote, isScopedBookPath} from './book-folder-scope';
 import {isScopedMovieChild, isScopedMovieNote} from './movie-note-eligibility';
 import {isScopedGameCreationCandidate, isScopedGameNote, scopedGameProviderId} from './game-note-eligibility';
@@ -10,6 +10,7 @@ import {consistentTvNumbers, isScopedTvPath, scopedTvLink} from './tv-import-sco
 import {tvIdentity, tvNoteKind} from './tv-schema';
 import {isTrackingFrontmatter, matchesRetainedWriteKind} from './tracking-write-retired';
 import {isResearchRunPath, isTrackingPath} from './tracking-fence';
+import {profileFromSettings} from './media-customization';
 import {SettingsEdit} from './settings-edit';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {splitMediaFrontmatter} from './media-frontmatter';
@@ -21,10 +22,17 @@ import {isHubContent, isReservedHubPath} from './hub-ownership';
 import {hubMarkdown} from './hub-markdown';
 
 export async function saveTemplate(plugin: LibraryPlugin, kind: DocumentKind, body: string | null, expected: DocumentTemplate | undefined) {
+    const checkPosition = (settings: LibraryPlugin['settings']) => {
+        if (indexKind(kind)) return;
+        const config = profileFromSettings(settings,kind);
+        if (config.template.trim()) checkMovieWritingPosition(parseTemplate(kind,body ?? stockTemplate(kind)),config.after);
+    };
+    checkPosition(plugin.settings);
     if (body !== null) exampleNote(kind,body,plugin.settings.markdownOnlyNewNotes);
     if (plugin.disposed || !plugin.runtimeReady) throw new DocumentIssue('Wait for Library to finish opening.');
     const next = body === null ? undefined : {version:1 as const,revision:(expected?.revision ?? 0) + 1,body};
     const change = new SettingsEdit(settings => {
+        checkPosition(settings);
         const current = settings.documentTemplates?.[kind];
         if (JSON.stringify(current) !== JSON.stringify(expected)) throw new DocumentIssue('The saved template changed. Reopen Note templates to see the latest version.');
         const templates = {...settings.documentTemplates};
@@ -34,7 +42,10 @@ export async function saveTemplate(plugin: LibraryPlugin, kind: DocumentKind, bo
         else delete settings.documentTemplates;
     });
     try {await change.save(plugin);}
-    catch {throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');}
+    catch (error) {
+        if (error instanceof DocumentIssue) throw error;
+        throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
+    }
     if (!change.confirmed || JSON.stringify(plugin.settings.documentTemplates?.[kind]) !== JSON.stringify(next)) {
         throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
     }
@@ -50,7 +61,7 @@ function ambiguousRole(fm: Record<string,unknown>) {
 // Discovery can infer a role from a filename or a field's presence. A batch
 // write needs independent evidence in the note, with no contradictory role.
 const tvRoles = new Map([['TV/Episode','tv-episode'],['TV/Season','tv-season'],['TV/Series','tv-show']]);
-function ownsTitle(kind: DocumentKind, fm: Record<string,unknown>, path: string) {
+function ownsTitle(app: App, kind: DocumentKind, fm: Record<string,unknown>, path: string) {
     const tags = Array.isArray(fm.tags) ? fm.tags : typeof fm.tags === 'string' ? fm.tags.split(',') : [];
     const tagged = tags.flatMap(tag => typeof tag === 'string' ? tvRoles.get(tag.trim().replace(/^#/u,'')) ?? [] : []);
     if (tagged.some(role => role !== kind)) return false;
@@ -67,8 +78,19 @@ function ownsTitle(kind: DocumentKind, fm: Record<string,unknown>, path: string)
     if (kind === 'tv-show') return fm.Season === undefined && fm.Code === undefined && fm.Show === undefined;
     if (series || identity.seasonNumber === null) return false;
     const declared = [fm.Type,fm.type].some(value => typeof value === 'string' && !!value.trim());
-    const linked = [fm.Show,fm.Series].some(value => !!scopedTvLink(value));
-    if (!declared && !linked && !tagged.length) return false;
+    const present = (value: unknown) => value != null && (typeof value !== 'string' || !!value.trim());
+    const hasShow = present(fm.Show);
+    const hasSeries = present(fm.Series) && fm.Series !== false && !(typeof fm.Series === 'string' && fm.Series.trim().toLowerCase() === 'false');
+    const show = hasShow ? scopedTvLink(fm.Show) : null;
+    const parent = hasSeries ? scopedTvLink(fm.Series) : null;
+    if ((hasShow && !show) || (hasSeries && !parent)) return false;
+    if (show && parent && show !== parent) {
+        // A short link must resolve from this note to the explicit path, even at Save.
+        const [full,short] = show.includes('/') ? [show,parent] : [parent,show];
+        if (!full.includes('/') || short !== full.slice(full.lastIndexOf('/') + 1)
+            || app.metadataCache.getFirstLinkpathDest(short,path)?.path !== full + '.md') return false;
+    }
+    if (!declared && !show && !parent && !tagged.length) return false;
     if (kind === 'tv-season') return fm.Code === undefined && consistentTvNumbers(fm,path,identity.seasonNumber);
     return identity.episodeNumber !== null && identity.episodeNumber > 0 && !/\(Season \d+\)(?: \(Folio\))?\.md$/iu.test(path)
         && consistentTvNumbers(fm,path,identity.seasonNumber,identity.episodeNumber);
@@ -97,7 +119,7 @@ function selection(plugin: LibraryPlugin, kind: DocumentKind) {
         accepts(file: TFile, fm?:Record<string,unknown>) {
             if (!fm || ambiguousRole(fm) || isTrackingFrontmatter(fm) || isReservedHubPath(file.path) || isTrackingPath(file.path) || isResearchRunPath(file.path)
                 || /(?:^|\/)resume_session\.md$/iu.test(file.path) || Object.hasOwn(fm,'jack_preview_of')) return false;
-            if (!ownsTitle(kind,fm,file.path)) return false;
+            if (!ownsTitle(app,kind,fm,file.path)) return false;
             if (kind === 'book') return isScopedBookPath(file.path,scope) && isScopedBookNote(fm) && matchesRetainedWriteKind(fm,kind);
             if (kind === 'movie') return isScopedMovieChild(file,scope) && isScopedMovieNote(fm,file.path) && matchesRetainedWriteKind(fm,kind);
             if (kind === 'game') return isScopedGameCreationCandidate(file,scope) && isScopedGameNote(fm,scope.path) && matchesRetainedWriteKind(fm,kind);
@@ -164,3 +186,5 @@ export function exampleNote(kind: DocumentKind, body: string, plain = false, gra
     if (plain && gradeExampleApp) result.content = reconcileMarkdownGrade(gradeExampleApp,result.content,result.content,true);
     return result;
 }
+
+export {selection as documentSelection};

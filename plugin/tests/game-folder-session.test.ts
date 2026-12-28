@@ -16,6 +16,7 @@ import {splitMediaFrontmatter} from '../src/media-frontmatter';
 import {TemplaterCompat, type MomentFactory} from '../src/templater-compat';
 import {registerLibraryMediaCommands} from '../src/library-media-commands';
 import {MediaCommandController} from '../src/media-commands';
+import LibraryPlugin from '../src/main';
 import {clearRecentChanges, recentChanges, undoRecent} from '../src/undo-toast';
 import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 
@@ -370,7 +371,6 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
     });
 
     async function sessionHost() {
-        const {default: LibraryPlugin} = await import('../src/main');
         vi.spyOn(await import('../src/runtime-proof'), 'verifyRuntime').mockResolvedValue(true);
         vi.useFakeTimers({toFake: ['Date'], now: new Date(today + 'T12:00:00')});
         cleanups.push(() => vi.useRealTimers());
@@ -472,6 +472,8 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         const next = await activate(before);
         const history = async () => {
             next.command('view-title-history');
+            // Let the command's lazy import finish before timing the picker render.
+            await vi.dynamicImportSettled();
             await vi.waitFor(() => expect(document.querySelector('.library-history-picker input')).toBeTruthy());
             type('.library-history-picker input', 'Signal');
             document.querySelector<HTMLButtonElement>('.library-history-picker .suggestion-item')!.click();

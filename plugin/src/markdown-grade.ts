@@ -4,7 +4,7 @@ import {listScope} from './markdown-list';
 import {inspectMarkdown,visibleInlineRuns} from './markdown-regions';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {quickNoteCalloutOf, summaryCalloutsOf} from './note-callouts';
-import {reviewHeadings} from './review-order';
+import {reviewHeadings,writingSlots} from './review-order';
 import {titleGrade} from './title-grade';
 
 const regions = {standaloneDollar:true, standaloneDetailsClose:true};
@@ -25,7 +25,7 @@ function section(grade: string,nl: string) {
 
 // A blank line terminates a CommonMark HTML block, not the surrounding authored
 // HTML element. Keep its examples out of ownership even after such a blank.
-function htmlContainers(body: string) {
+export function htmlContainers(body: string) {
     const protectedAt = new Set<number>();
     const tokens: Array<{at:number; name:string; close:boolean; single:boolean}> = [];
     // Consume complete quoted attributes (including multiline values). Text in an
@@ -74,6 +74,22 @@ function inventory(body: string) {
         if (/^(?:\*\*|<!--[ \t]*library-grade:)/u.test(line) && /<!--[ \t]*library-grade:/iu.test(line)) rows.push(at);
     }, regions);
     const heads = reviewHeadings(body,false,2,false,regions).filter(h => !html.protectedAt.has(h.at));
+    // A snapshot can start with unheaded prose. Its opening comment precedes
+    // any heading inside it, and is the boundary for both adding and clearing Grade.
+    // Check both halves of ownership even when the stamp or the brackets vanished.
+    let slots: ReturnType<typeof writingSlots>;
+    try {slots = writingSlots(body);}
+    catch {throw conflict();}
+    if (slots.length) {
+        for (const slot of slots) {
+            if (html.protectedAt.has(slot.start)) continue;
+            if (rows.some(at => at >= slot.from && at < slot.to)) throw conflict();
+            const previous = heads.find(h => h.at < slot.start && h.end > slot.start);
+            if (previous) previous.end = slot.start;
+            heads.push({at:slot.start,after:slot.from,end:slot.end,level:2,title:''});
+        }
+        heads.sort((a,b) => a.at - b.at);
+    }
     // With no closing tag, a later stamped row might be a moved real Grade,
     // not an HTML example. Never add a duplicate or silently leave it stale.
     const uncertain = html.openFrom !== undefined && /^\*\*[^\r\n]*<!--[ \t]*library-grade:/imu.test(body.slice(html.openFrom));

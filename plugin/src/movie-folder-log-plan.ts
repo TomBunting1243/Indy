@@ -81,7 +81,9 @@ export function checkMovieHistoryLocation(source: string, body: string): void {
 /** The review is authored Markdown. An edit must leave the same history visible. */
 export function appendMovieReview(body: string, path: string, text: string): string {
     if (!text.trim()) return body;
-    const edited = appendReview(clearReviewReminder(body, path), text);
+    // Follow the note's opening line ending, not a stray CRLF in later prose.
+    const nl = /\r?\n/u.exec(body)?.[0] ?? '\n';
+    const edited = appendReview(clearReviewReminder(body, path), text, 'Review', nl);
     checkMovieHistoryLocation(edited, edited);
     if (JSON.stringify(parseHistory(edited)?.rows) !== JSON.stringify(parseHistory(body)?.rows)) review();
     return edited;

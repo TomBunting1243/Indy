@@ -1,3 +1,4 @@
+import {artworkGrid} from './title-widget-display';
 import {validateArt} from './validate-art';
 import {currentPosterUrl, downloadCurrentPoster} from './current-poster';
 import {catalogImageUrl, createImages} from './images';
@@ -170,7 +171,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                 });
                 const load = async () => {
                     const generation = ++this.generation; this.picked = null; body.empty(); errorEl.empty(); primary.hidden = false; sync();
-                    const skeleton = body.createDiv({cls: 'library-shots-grid library-art-grid'});
+                    const skeleton = artworkGrid(body.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind);
                     for (let i = 0; i < 8; i++) skeleton.createDiv({cls: 'library-shot-tile is-placeholder'});
                     try {
                         this.note ??= await captureAttachmentNote(app, file, prepared);
@@ -199,7 +200,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         const currentSrc = createImages(app).display(current, role === 'poster' ? 'cover' : 'banner', file.path);
                         if (currentSrc) {
                             body.createDiv({cls: 'library-art-heading', text: 'Current'});
-                            const grid = body.createDiv({cls: 'library-shots-grid library-art-grid'}), tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
+                            const grid = artworkGrid(body.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind), tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
                             this.image(tile, currentSrc, 'Current');
                         }
                         const identity = artIdentity(current);
@@ -216,7 +217,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         const groups = new Map<string, {grid: HTMLElement; heading?: HTMLElement}>(), failed = new Set<string>(), drawn = new Set<string>();
                         for (const group of [...new Set(options.map(o => o.group))]) {
                             const heading = both ? body.createDiv({cls: 'library-art-heading'}) : undefined;
-                            groups.set(group, {grid: body.createDiv({cls: 'library-shots-grid library-art-grid'}), heading});
+                            groups.set(group, {grid: artworkGrid(body.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind), heading});
                         }
                         const more = body.createEl('button', {cls: 'library-art-more', attr: {type: 'button'}});
                         const counts = () => {

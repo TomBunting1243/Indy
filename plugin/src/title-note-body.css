@@ -152,3 +152,6 @@
   }
 }
 :is([data-library-plain], .markdown-source-view:not(.is-live-preview)) .library-title-body { display: none; }
+
+/* A facts row normally uses display: contents, which can override [hidden]. */
+.library-movie-detail-hidden[hidden] { display: none !important; }

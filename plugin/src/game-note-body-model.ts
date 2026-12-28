@@ -127,7 +127,7 @@ function missingCompanies(fm: Fields, body: string, sections: ReturnType<typeof 
 
 /** Supplement facts only where the note has no corresponding label. The
  * platform catalogue and the played-date ledger cannot identify an edition. */
-export function gameBodyFacts(text: string, fields: Fields) {
+export function gameBodyFacts(text: string, fields: Fields, show = (_key: string) => true, platform = false) {
     const fm = resolveFrontmatter(fields);
     const {body, sections, history, has, headings} = source(text);
     const progress: GameFact[] = [], details: GameFact[] = [];
@@ -147,20 +147,23 @@ export function gameBodyFacts(text: string, fields: Fields) {
     };
     if (!has('Progress', 'My progress')) {
         const total = decimal(fm['Time Played']), run = activeRun(history, fm, total);
-        if (run && run.hours !== null) {
+        if (platform) add(progress, 'Played on', fm['Primary Platform'], 'Primary platform', 'Playing on');
+        if (run && show('run') && !show('hours')) {
+            add(progress, 'Current playthrough', String(run.id), 'Current run', 'Playthrough ' + run.id);
+        } else if (run && run.hours !== null && show('run')) {
             const combined = total !== null && total > run.hours ? ' · ' + total + ' h in all' : '';
             add(progress, 'Playthrough ' + run.id, run.hours + ' h' + combined, 'Current run', 'Current playthrough');
-        } else if (total && Math.round(total * 10) / 10 !== total) {
+        } else if (total && show('hours') && (Math.round(total * 10) / 10 !== total || (run && !show('run')))) {
             // The header rounds to tenths. Retain a more precise recorded total.
             add(progress, 'Time played', total + ' h in all', 'Hours played');
         }
         const percent = decimal(fm['Completion Percentage']);
         // A replay can still carry the preceding completion's 100%.
-        if (percent !== null && percent < 100 && fm.Status === 'In Progress') {
+        if (show('completion') && percent !== null && percent < 100 && fm.Status === 'In Progress') {
             add(progress, 'Completion', percent + '%', 'Completion percentage', 'Progress');
         }
         const last = word(fm['Last Session Date']);
-        if (day(last) && (!history || gameTitleHistory(fm, body).some(row => row.label === 'Played' && row.date === last))) {
+        if (show('last') && day(last) && (!history || gameTitleHistory(fm, body).some(row => row.label === 'Played' && row.date === last))) {
             add(progress, 'Last session', displayDate(last), 'Last session date');
         }
     }

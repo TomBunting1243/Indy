@@ -1,3 +1,6 @@
+import {widgetEnabled} from './widget-settings';
+import {watchMediaCustomization} from './media-customization';
+import {eligibleStatusMedium, sharedStatusMedium, statusChoiceText, statusText} from './movie-status-display';
 import {playlistDirectory} from './playlist-source';
 import {gradeSnapshot, titleGrade} from './title-grade';
 import {movieLogLabel} from './movie-log-label';
@@ -9,7 +12,7 @@ import {openHubSection} from './hub-section-commands';
 import {hubSectionForKey} from './hub-sections';
 import {isDownloaded,paintRowGlyphs} from './poster-signals';
 import {MobileModal, sheetFocusResolver} from './mobile-sheet';
-import {displayGrade,displayStatus,plainQuickNote,gradeOffered} from './display-format';
+import {displayGrade,plainQuickNote,gradeOffered} from './display-format';
 import {stringValue} from './lens';
 import {undoToast} from './undo-toast';
 import {App,Component,setIcon,MarkdownView,HoverPopover,Menu,Modal,Notice,Platform,TFile,type Editor,type MenuItem} from 'obsidian';
@@ -55,17 +58,33 @@ export function menuLabel(medium:Medium,status=''):string {
 }
 export function plexURL(media:EditorMedia,server:string):string|null {const key=stringValue(media.fm.plex_rating_key??'');if(!/^\d+$/u.test(key))return null;let url:URL;try{url=new URL(server);}catch{return null;}if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return null;url.pathname='/web/index.html';url.search='';url.hash='!/details?key='+encodeURIComponent('/library/metadata/'+key);return url.href;}
 export function linkAtCursor(editor:Editor):string|null {const pos=editor.getCursor(),line=editor.getLine(pos.line);for(const m of line.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/gu))if(pos.ch>=m.index&&pos.ch<=m.index+m[0].length)return m[1].split('#')[0];return null;}
-export function renderMediaCard(root:HTMLElement,media:EditorMedia,images:ReturnType<typeof createImages>,now=Date.now(),openNote?:()=>void):void {
- root.classList.add('library-media-card');root.classList.toggle('is-reading',media.kind==='article');const cover=root.createEl('a',{cls:'library-media-card-cover',attr:{href:media.file.path}}),src=images.display(cardPoster(media.file,media.fm),'card',media.file.path);
- if(media.kind==='article')cover.remove();
- if(src&&media.kind!=='article'){const img=cover.createEl('img',{attr:{src,alt:'',width:'72',height:'108'}});img.addClass('library-media-card-image');img.onerror=()=>img.remove();}
- const body=root.createDiv({cls:'library-media-card-body'}),title=body.createEl('a',{cls:'library-media-card-title',text:media.title,attr:{href:media.file.path}});if(media.year)title.createSpan({cls:'library-media-card-year',text:media.year});
+export function renderMediaCard(root:HTMLElement,media:EditorMedia,images:ReturnType<typeof createImages>,now=Date.now(),openNote?:()=>void,app?:App,register?:(stop:()=>void)=>void):void {
+ const enabled=(key:string)=>media.kind==='article'||widgetEnabled(app,'library','link-suggestions.'+key);
+ const eligible=eligibleStatusMedium(media.medium,media.fm,media.file.path);
+ const label=()=>statusText(media.status,media.medium,eligible?app:undefined);
+ const art=media.kind!=='article'&&enabled('art');
+ root.classList.add('library-media-card');root.classList.toggle('is-reading',!art);
+ const cover=root.createEl('a',{cls:'library-media-card-cover',attr:{href:media.file.path}});
+ if(!art)cover.remove();
+ const src=art&&images.display(cardPoster(media.file,media.fm),'card',media.file.path);
+ if(src){const img=cover.createEl('img',{attr:{src,alt:'',width:'72',height:'108'}});img.addClass('library-media-card-image');img.onerror=()=>img.remove();}
+ const body=root.createDiv({cls:'library-media-card-body'}),title=body.createEl('a',{cls:'library-media-card-title',text:media.title,attr:{href:media.file.path}});if(media.year&&enabled('year'))title.createSpan({cls:'library-media-card-year',text:media.year});
 
  for(const link of [cover,title]){link.dataset.href=media.file.path;link.onclick=event=>{if(openNote){event.preventDefault();openNote();}};}
  body.createDiv({cls:'library-media-card-meta',text:mediaFacts(media)});const chips=root.ownerDocument.defaultView!.createDiv();chips.className='library-media-card-chips';
- if(media.status)chips.createSpan({cls:'library-status library-status-'+statusTone(media.status),text:displayStatus(media.status,media.medium)});const grade=media.kind==='article'?'':stringValue(media.fm.Rating??'');if(GRADES.includes(grade))chips.createSpan({cls:'library-grade',text:displayGrade(grade)});if(media.kind!=='article'&&media.fm.Favorite===true)chips.createSpan({cls:'library-media-card-heart',text:'♥'}).createSpan({cls:'library-link-status-text',text:'Favourite'});paintRowGlyphs(chips,{favorite:false,downloaded:isDownloaded(media.fm,media.medium)});if(chips.childNodes.length)body.append(chips);
+ if(media.status&&enabled('status'))chips.createSpan({cls:'library-status library-status-'+statusTone(media.status),text:label()});const grade=media.kind==='article'?'':stringValue(media.fm.Rating??'');if(GRADES.includes(grade))chips.createSpan({cls:'library-grade',text:displayGrade(grade)});if(media.kind!=='article'&&media.fm.Favorite===true)chips.createSpan({cls:'library-media-card-heart',text:'♥'}).createSpan({cls:'library-link-status-text',text:'Favourite'});paintRowGlyphs(chips,{favorite:false,downloaded:isDownloaded(media.fm,media.medium)});if(chips.childNodes.length)body.append(chips);
  const context=(cls:string,icon:string,text:string)=>{if(!text)return;const line=body.createDiv({cls:'library-media-card-context '+cls}),mark=line.createSpan({cls:'library-media-card-context-icon'});mark.setAttribute('aria-hidden','true');setIcon(mark,icon);line.createSpan({text});};
  context('library-media-card-resume','play',resumeLine(media,now));context('library-media-card-history','clock',completionContext(media));
+ if(register&&app&&media.kind!=='article'){
+  const flags=()=>[enabled('art'),enabled('year'),enabled('status')].join();
+  let previous=flags();
+  register(watchMediaCustomization(app,()=>{
+   const next=flags();
+   if(next!==previous){previous=next;root.empty();renderMediaCard(root,media,images,now,openNote,app);return;}
+   const chip=root.querySelector('.library-status');
+   if(chip&&chip.textContent!==label())chip.textContent=label();
+  }));
+ }
  const quick=plainQuickNote(media.fm['Quick Note']);if(quick)root.createDiv({cls:'library-media-card-note'}).createDiv({cls:'library-media-card-note-text',text:quick});
 }
 /** Per-menu ordering seam: native sort still owns separators, submenus and rendering. */
@@ -191,7 +210,7 @@ export class EditorSurfaces extends Component {
  const choices=statusChoices(media,this.app,live??undefined);
  if(choices.length&&!live?.folderPersonal&&(!tvChild||!live||live.supports?.('setStatus',media.kind)))menu.addItem(item=>{
   item.setSection('library-actions').setTitle('Set status').setIcon('circle-dot');
-  const fill=(sub:Menu)=>{for(const value of statusChoices(media,this.app,live))sub.addItem(row=>row.setTitle(displayStatus(value,media.medium)).setChecked(value===media.status).onClick(()=>setStatus(value)));};
+  const fill=(sub:Menu)=>{for(const value of statusChoices(media,this.app,live))sub.addItem(row=>row.setTitle(statusChoiceText(value,eligibleStatusMedium(media.medium,media.fm,media.file.path),this.app,media.status)).setChecked(value===media.status).onClick(()=>setStatus(value)));};
   const sub=this.submenu(item);
   if(sub)fill(sub);
   else item.onClick(()=>{if(!active())return;const fallback=new Menu();fill(fallback);fallback.showAtPosition({x:0,y:0});});
@@ -208,12 +227,12 @@ export class EditorSurfaces extends Component {
  filesMenu(menu:Menu,files:TFile[]):void {
   if(files.length<2)return;const media=files.map(file=>this.bulkMedia(file));if(media.some(item=>!item))return;
   const items=media as EditorMedia[],statuses=sharedStatuses(items,this.app);if(!statuses.length)return;
-  const targets=files.map(file=>file.path),books=this.batchScope(files);
+  const targets=files.map(file=>file.path),books=this.batchScope(files),medium=sharedStatusMedium(items);
   if(!books||!books.active()||files.some(file=>!this.groupTarget(file,books)))return;
   prepareLibraryMenu(menu);menu.addSeparator();menu.addItem(item=>{
    item.setSection('library-actions').setTitle(`Set status for ${files.length} notes${new Set(items.map(m=>m.medium)).size>1?' (mixed media)':''}`).setIcon('circle-dot');
    const sub=this.submenu(item);
-   if(sub)for(const value of statuses)sub.addItem(row=>row.setTitle(displayStatus(value,items.every(m=>m.medium==='movie')?'movie':'')).onClick(()=>this.run(()=>this.setStatus(files,value,books,targets,items.map(item=>item.medium)),books?.active)));
+   if(sub)for(const value of statuses)sub.addItem(row=>row.setTitle(statusText(value,medium,this.app)).onClick(()=>this.run(()=>this.setStatus(files,value,books,targets,items.map(item=>item.medium)),books?.active)));
   });
  }
  urlMenu(menu:Menu,url:string):void {try{parseLibraryProtocol({do:'add',url});}catch{return;}prepareLibraryMenu(menu);menu.addSeparator();menu.addItem(item=>item.setSection('library-actions').setTitle('Add to Library…').setIcon('plus-circle').onClick(()=>this.run(()=>this.dispatch({do:'add',url}))));}
@@ -230,7 +249,7 @@ export class EditorSurfaces extends Component {
   const media=files.map(file=>this.bulkMedia(file));
   if(value==='Wishlist')for(const item of media)if(item)assertWishlistDestination(this.app,item.medium,value);
   if(media.some(m=>!m)||!sharedStatuses(media as EditorMedia[],this.app).includes(value))throw new Error('status unavailable');
-  const label=`${files.length} notes → ${displayStatus(value,media.every(m=>m?.medium==='movie')?'movie':'')}`;
+  const label=`${files.length} notes → ${statusText(value,sharedStatusMedium(media as EditorMedia[]), this.app)}`;
   try{
    const changes=files.map((file,i)=>({file,status:value,expectedPath:paths[i],expectedMedium:expectedMedia?.[i]??media[i]?.medium}));
    const result=await this.journal.setStatuses(changes,books);
@@ -400,8 +419,8 @@ export class EditorSurfaces extends Component {
  const {active}=this.captureAction(target);
  if(!active())return false;
  const open=()=>{if(active())void this.app.workspace.openLinkText(media.file.path,file.path,false);};
- if(Platform.isMobile){const images=this.images,cards=this.cards;class Card extends MobileModal{onOpen(){this.modalEl.addClass('library-card-sheet','library-ui');this.contentEl.empty();renderMediaCard(this.contentEl.createDiv(),media!,images,Date.now(),()=>{open();this.close();});}onClose(){this.contentEl.empty();cards.delete(this);}}const modal=new Card(this.app);this.cards.add(modal);modal.open();}
- else{this.closeCard();const target=this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.querySelector<HTMLElement>(CM_EDITOR)??null,coords=(editor as Editor&{coordsAtPos?:(position:ReturnType<Editor['getCursor']>)=>{left:number;bottom:number}|null}).coordsAtPos?.(editor.getCursor());const popover=new HoverPopover(this.hoverParent,target,0,coords?{x:coords.left,y:coords.bottom}:null);popover.hoverEl.addClass('library-card-popover');this.popovers.add(popover);popover.register(()=>this.popovers.delete(popover));renderMediaCard(popover.hoverEl.createDiv(),media,this.images,Date.now(),()=>{open();this.closeCard();});const host=popover as HoverPopover&{setIsFocused?:(value:boolean)=>void};host.setIsFocused?.(true);const doc=popover.hoverEl.ownerDocument;popover.registerDomEvent(doc,'keydown',event=>{if(event.key==='Escape')this.closeCard();});popover.registerDomEvent(doc,'pointerdown',event=>{if(!popover.hoverEl.contains(event.target as Node))this.closeCard();});}
+ if(Platform.isMobile){const images=this.images,cards=this.cards;class Card extends MobileModal{private stop?:()=>void;onOpen(){this.modalEl.addClass('library-card-sheet','library-ui');this.contentEl.empty();renderMediaCard(this.contentEl.createDiv(),media!,images,Date.now(),()=>{open();this.close();},this.app,stop=>{this.stop=stop;});}onClose(){this.stop?.();this.contentEl.empty();cards.delete(this);}}const modal=new Card(this.app);this.cards.add(modal);modal.open();}
+ else{this.closeCard();const target=this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.querySelector<HTMLElement>(CM_EDITOR)??null,coords=(editor as Editor&{coordsAtPos?:(position:ReturnType<Editor['getCursor']>)=>{left:number;bottom:number}|null}).coordsAtPos?.(editor.getCursor());const popover=new HoverPopover(this.hoverParent,target,0,coords?{x:coords.left,y:coords.bottom}:null);popover.hoverEl.addClass('library-card-popover');this.popovers.add(popover);popover.register(()=>this.popovers.delete(popover));renderMediaCard(popover.hoverEl.createDiv(),media,this.images,Date.now(),()=>{open();this.closeCard();},this.app,stop=>popover.register(stop));const host=popover as HoverPopover&{setIsFocused?:(value:boolean)=>void};host.setIsFocused?.(true);const doc=popover.hoverEl.ownerDocument;popover.registerDomEvent(doc,'keydown',event=>{if(event.key==='Escape')this.closeCard();});popover.registerDomEvent(doc,'pointerdown',event=>{if(!popover.hoverEl.contains(event.target as Node))this.closeCard();});}
  return true;
  }
 }

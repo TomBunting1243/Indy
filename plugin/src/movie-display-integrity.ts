@@ -1,4 +1,6 @@
+import {foldSummary} from './summary-disclosure';
 import type {Component, TFile} from 'obsidian';
+import {EditorView} from '@codemirror/view';
 import {linkMovieGenres, movieGenreCurrent, type MovieGenreOpener} from './movie-genre';
 import {VEIL} from './navigation-veil';
 
@@ -28,33 +30,9 @@ export function movieDetails(el: HTMLElement): void {
     }
 }
 
-const expanded = new WeakSet<HTMLElement>();
 const liveSummary = '.cm-callout > .markdown-rendered > .callout[data-callout="summary"]';
 const excluded = '.internal-embed,.markdown-embed,.library-section-hidden,[hidden],.is-collapsed';
 const bindings = new WeakMap<HTMLElement, () => void>();
-
-/** Share the Reading fold treatment without replacing Obsidian's editable callout or its links. */
-function fold(callout: HTMLElement): () => void {
-    const wrap = callout.parentElement!;
-    const more = callout.createEl('button', {cls: 'library-lede-more', text: 'More', attr: {type: 'button'}});
-    wrap.classList.add('library-summary-callout', 'is-folded');
-    const release = () => {
-        wrap.classList.remove('library-summary-callout', 'is-folded');
-        more.remove();
-    };
-    // Let the button receive keyboard focus without entering the callout editor on pointer down.
-    more.addEventListener('pointerdown', event => event.stopPropagation());
-    more.addEventListener('mousedown', event => event.stopPropagation());
-    more.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-    });
-    more.addEventListener('click', event => {
-        event.stopPropagation();
-        expanded.add(callout);
-        release();
-    }, {once: true});
-    return release;
-}
 
 const unavailable = excluded + ',.callout,details:not([open]),[inert],[aria-hidden="true"],fieldset:disabled';
 /** Fact | Value stays native. Only the nominated plain Genres cell can take
@@ -142,13 +120,14 @@ function matches(lists: readonly HTMLElement[], label: string, span: HTMLElement
 }
 
 /** Never remove a Markdown row or the sole route to a genre. Restore the header when a table leaves. */
-export function bindMovieDisplay(root: HTMLElement, scope: Component, date?: HTMLElement, genres?: HTMLElement): void {
+export function bindMovieDisplay(root: HTMLElement, scope: Component, noteLines: typeof import('./page-rhythm').noteLines,
+    date?: HTMLElement, genres?: HTMLElement, threshold = 520): void {
     const view = root.closest<HTMLElement>(ownerView);
     const win = view?.ownerDocument.defaultView;
     if (!view || !win || !root.closest('.library-auto-header') || root.closest('.internal-embed,.markdown-embed')) return;
     const container = view.closest<HTMLElement>('.workspace-leaf-content');
     bindings.get(view)?.();
-    const folds = new Map<HTMLElement, () => void>();
+    const folds = new Map<HTMLElement, NonNullable<ReturnType<typeof foldSummary>>>();
     let lists: HTMLElement[] = [];
     const updateFacts = () => {
         const update = (span: HTMLElement, label: string) => {
@@ -184,22 +163,57 @@ export function bindMovieDisplay(root: HTMLElement, scope: Component, date?: HTM
         }
         updateFacts();
     };
-    const sync = () => {
-        for (const [callout, release] of folds) {
-            if (!view.contains(callout) || expanded.has(callout) || !callout.querySelector(':scope > button.library-lede-more')) {
-                release();
+    // A retained callout can move across a writing boundary without changing its DOM.
+    let editor: EditorView | undefined, doc: EditorView['state']['doc'] | undefined;
+    let writing: ReturnType<typeof noteLines>['writingRanges'] = [];
+    const personal = (callout: HTMLElement) => {
+        const content = callout.closest<HTMLElement>('.cm-content');
+        if (!content) return false;
+        const current = EditorView.findFromDOM(content);
+        if (!current || current.contentDOM !== content) return true;
+        editor = current;
+        try {
+            if (doc !== current.state.doc) {
+                writing = noteLines(current.state.doc.toString()).writingRanges;
+                doc = current.state.doc;
+            }
+            if (!writing.length) return false;
+            const block = callout.closest('.cm-callout')!;
+            const from = current.posAtDOM(block), to = current.posAtDOM(block, block.childNodes.length);
+            return writing.some(slot => from < slot.to && to >= slot.from);
+        } catch {return true;}
+    };
+    const syncFolds = (records?: MutationRecord[]) => {
+        editor = undefined;
+        for (const [callout, fold] of folds) {
+            // Source movement still invalidates ownership. Only a change inside this
+            // callout needs another layout read. ResizeObserver handles width changes.
+            if (!view.contains(callout) || personal(callout) ||
+                (records?.some(record => callout.contains(record.target)) && !fold.refresh())) {
+                fold.release();
                 folds.delete(callout);
             }
         }
         if (view.classList.contains('is-live-preview')) {
             for (const callout of view.querySelectorAll<HTMLElement>(liveSummary)) {
-                if (folds.has(callout) || expanded.has(callout) || callout.closest(excluded + ',.is-collapsible')
+                if (folds.has(callout) || callout.closest(excluded + ',.is-collapsible')
                     || callout.querySelector(':scope > .library-lede-more')) continue;
-                const content = callout.querySelector(':scope > .callout-content');
-                if (content?.firstElementChild?.tagName === 'P' && (content.textContent?.trim().length ?? 0) > 520)
-                    folds.set(callout, fold(callout));
+                const content = callout.querySelector<HTMLElement>(':scope > .callout-content');
+                if (content?.firstElementChild?.tagName === 'P' && (content.textContent?.trim().length ?? 0) > threshold && !personal(callout)) {
+                    const wrap = callout.parentElement!;
+                    wrap.classList.add('library-summary-callout');
+                    const fold = foldSummary(wrap,callout,content,threshold);
+                    if (!fold) {wrap.classList.remove('library-summary-callout'); continue;}
+                    for (const name of ['pointerdown','mousedown']) fold.more.addEventListener(name, e => e.stopPropagation());
+                    fold.more.addEventListener('keydown', e => {if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();});
+                    const release = () => {fold.release(); wrap.classList.remove('library-summary-callout');};
+                    folds.set(callout,{...fold,release});
+                }
             }
         }
+    };
+    const sync = (records?: MutationRecord[]) => {
+        syncFolds(records);
         if (date || genres) watchFacts();
     };
     // Most editor mutations are unrelated keystrokes. Only rescan for changed callouts and fact lists.
@@ -211,16 +225,17 @@ export function bindMovieDisplay(root: HTMLElement, scope: Component, date?: HTM
                 || [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1
                     && (generatedDetails.has(node as HTMLElement) || (node as Element).matches(relevant)
                         || (node as Element).querySelector(relevant)))) {
-                sync();
+                sync(records);
                 return;
             }
         }
+        if (editor && editor.state.doc !== doc) syncFolds();
     });
     const dispose = () => {
         observer.disconnect();
         availability.disconnect();
         lists = [];
-        for (const release of folds.values()) release();
+        for (const fold of folds.values()) fold.release();
         folds.clear();
         if (date) date.hidden = false;
         if (genres) genres.hidden = false;

@@ -1,3 +1,4 @@
+import {widgetChoice, widgetEnabled} from './widget-settings';
 import {Notice, type App, type TFile} from 'obsidian';
 import {showMovieWatchGrades} from './home-watch-grades';
 import type {HistorySource} from './title-history-data';
@@ -140,7 +141,8 @@ export function renderYearWrap(root: HTMLElement, file: TFile, args: Record<stri
     }
     const ledger = counts(sectionOf(lead.body), items, signal);
     [...ledger.children].forEach((el, i) => (el as HTMLElement).dataset.medium = kinds[i]);
-    const ones = numberOnes(entries, year);
+    const enabled = (key: string) => widgetEnabled(app, 'library', key);
+    const ones = enabled('recap.featured') ? numberOnes(entries, year) : [];
     if (ones.length) {
         const winners = section(box, 'Your number ones').card.createDiv({cls: 'library-wrap-ones'});
         for (const entry of ones) {
@@ -148,12 +150,13 @@ export function renderYearWrap(root: HTMLElement, file: TFile, args: Record<stri
             const paint = (cover: HTMLElement) => paintPosterSignals(cover, posterSignals(fmOf(entry.row), entry.medium, {status: false}));
             paint(coverInto(item, entry, true, paint));
             item.createDiv({cls: 'library-wrap-one-title', text: entry.row.title});
-            item.createDiv({cls: 'library-wrap-one-meta', text: noun[entry.medium]});
+            if (enabled('recap-winners.medium')) item.createDiv({cls: 'library-wrap-one-meta', text: noun[entry.medium]});
         }
     }
     const busiest = busiestMonth(entries);
     if (busiest) {
         const part = section(box, `${monthLabel(busiest.key)} was your busiest month`, busiest.finishes.length);
+        if (ones.length && widgetChoice(app, 'library', 'recap.order') === 'month') lead.root.after(part.card);
         const chart = part.card.createDiv({cls: 'lhm-chart'}), plot = chart.createDiv({cls: 'lhm-bars'});
         hiddenLabel(chart, plot, 'Finishes by month');
         for (let month = 1; month <= 12; month++) {
@@ -171,7 +174,7 @@ export function renderYearWrap(root: HTMLElement, file: TFile, args: Record<stri
             const key = legend(chart, series.map(medium => ({label: mediumLabel[medium], mark: 'bar'})));
             series.forEach((medium, index) => key.children[index].classList.add(`is-${medium}`));
         }
-        const monthShelf = shelf('', busiest.finishes.map(entry => ({...entry, meta: displayDate(entry.date, false)})), undefined, true);
+        const monthShelf = enabled('busiest-month.titles') && shelf('', busiest.finishes.map(entry => ({...entry, meta: displayDate(entry.date, false)})), undefined, true);
         if (monthShelf) {monthShelf.querySelector('.lhm-head')?.remove(); const strip = monthShelf.querySelector<HTMLElement>('.lhm-flow'); if (strip) part.card.append(strip); monthShelf.remove();}
     }
     const path = file.path;
@@ -181,14 +184,15 @@ export function renderYearWrap(root: HTMLElement, file: TFile, args: Record<stri
     const ends = firstAndLast(entries);
     if (ends) {
         const list = section(box, current ? 'First and latest' : 'First and last').card.createDiv({cls: 'lhm-list'});
-        const first = listRow(list, ends.first, `First · ${displayDate(ends.first.date, false)}`, displayedFinishGrade(ends.first, deps.historySource));
-        const last = listRow(list, ends.last, `${current ? 'Latest' : 'Last'} · ${displayDate(ends.last.date, false)}`, displayedFinishGrade(ends.last, deps.historySource));
-        if (deps.historySource) void showMovieWatchGrades(deps.historySource,
+        const grades = enabled('recap-first-last.grade');
+        const first = listRow(list, ends.first, `First · ${displayDate(ends.first.date, false)}`, grades ? displayedFinishGrade(ends.first, deps.historySource) : '');
+        const last = listRow(list, ends.last, `${current ? 'Latest' : 'Last'} · ${displayDate(ends.last.date, false)}`, grades ? displayedFinishGrade(ends.last, deps.historySource) : '');
+        if (grades && deps.historySource) void showMovieWatchGrades(deps.historySource,
             [{entry: ends.first, link: first}, {entry: ends.last, link: last}], () => root.isConnected && currentEntry(ends.first) && currentEntry(ends.last));
     }
     const fm = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
     const empty = emptyYears.get(year)?.get(root);
-    if (!fm['Favourite Line'] && empty?.length === entries.length && entries.every(({row}, i) => row.file === empty[i])) {
+    if (!enabled('recap-quotation.show') || !fm['Favourite Line'] && empty?.length === entries.length && entries.every(({row}, i) => row.file === empty[i])) {
         if (!arrived.has(file.path)) {arrived.add(file.path); arrive(box);}
         return;
     }

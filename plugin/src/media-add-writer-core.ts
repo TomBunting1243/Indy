@@ -1,3 +1,5 @@
+import {END, START, historyLocation, placeGameHistory} from './game-history-location';
+import {maskMovieWriting,movieWritingBoundary} from './movie-writing-mask';
 import {resolveProperty} from './props';
 import {statusMirrors} from './status-change-core';
 import {canonicalGoogleBooksUrl,canonicalOpenLibraryKey} from './book-provider-identities';
@@ -83,12 +85,12 @@ export function updateBookProgress(content:string,draft:BookProgressDraft,today:
  if((fm.Status==='Completed'||fm.status==='Completed')&&Object.keys(fm).some(key=>isStartKey(key)&&filled(fm[key])))throw rereadsError();
  const prior=lastPage?checkedBookFinish(fm,today):'';
  if(held&&prior&&draft.started&&(calendarDate(prior)!==prior||draft.started<=prior))throw rereadsError();
- const placement=historyPlacement(body,'reading-log'),nl=newline(content),heads=reviewHeadings(body,false).filter(h=>h.title==='Reading log');if(heads.length>1)throw Error('Reading log needs review');
+ const visible=maskMovieWriting(body),placement=historyPlacement(body,'reading-log'),nl=newline(content),heads=reviewHeadings(visible,false).filter(h=>h.title==='Reading log');if(heads.length>1)throw Error('Reading log needs review');
  const row='| '+draft.date+' | '+draft.page+' | '+cell(draft.note??'')+' |',header='| Date | Page | Note |'+nl+'| --- | --- | --- |';let nextBody=body;
  if(heads.length){const {after:at,end}=heads[0],stop=placement.end(heads[0].at,end),table=body.slice(at,stop).trim(),lines=table.split(/\r?\n/u);
  if(lines[0]!=='| Date | Page | Note |'||lines[1]!=='| --- | --- | --- |'||lines.slice(2).some(l=>!/^\| \d{4}-\d{2}-\d{2} \| \d+ \| [^|]* \|$/u.test(l)))throw Error('Reading log needs review');
  if(lines.at(-1)!==row){const lastLine=lines.at(-1)!,insert=at+body.slice(at,stop).lastIndexOf(lastLine)+lastLine.length;nextBody=body.slice(0,insert)+nl+row+body.slice(insert);}
- }else{const at=placement.fallback(reviewHeadings(body,false).find(h=>h.title==='Review')?.end??body.length);const before=body.slice(0,at),gap=!before||before.endsWith(nl+nl)?'':before.endsWith(nl)?nl:nl+nl;const log='## Reading log'+nl+nl+header+nl+row;nextBody=placement.replace(log)??before+gap+log+nl+nl+body.slice(at);}
+ }else{const at=placement.fallback(reviewHeadings(visible,false).find(h=>h.title==='Review')?.end??body.length);const before=body.slice(0,at),gap=!before||before.endsWith(nl+nl)?'':before.endsWith(nl)?nl:nl+nl;const log='## Reading log'+nl+nl+header+nl+row;nextBody=placement.replace(log)??before+gap+log+nl+nl+body.slice(at);}
  const next:Record<string,unknown>={...fm,'Current Page':draft.page,'Date Modified':today,Status:'Reading'};
  delete next['Queue Position'];delete next['Backlog Position'];
  if(pages>0){next.Progress=bookPagePercent(draft.page,pages);if(lastPage){next.Status='Completed';next['Date Completed']=prior||draft.date;}}else delete next.Progress;
@@ -119,6 +121,7 @@ function finish(draft:FinishDraft,allowNoGrade=false){if(draft.note!==undefined&
 export function completeBook(content:string,draft:FinishDraft,today:string,options:{clearPreviewGrade?:boolean}={}):string{
  finish(draft,true);validateTvDate(today);if(draft.date>today)throw Error('Choose a date no later than today');
  const {fm,body}=splitMedia(content);if(text(fm.Type).toLowerCase()!=='book')throw Error('Choose a book preview');
+ movieWritingBoundary(body);
  checkedBookFinish(fm,today);
  checkActiveFinish(fm,draft.date,today);
  const keepGrade=!draft.grade&&!options.clearPreviewGrade;
@@ -136,14 +139,16 @@ export interface BookReadTable {rows:BookReadRow[];body:string;header:string;}
 const rereadsError=()=>Error('Rereads table needs review');
 /** Parse only the managed table; retain every existing row's bytes, including escaped cells. */
 function parseBookReads(body:string) {
- const sections=reviewHeadings(body,false,3);
+ // Discover both headings and headers outside personal writing. Splice only
+ // the original body at matching UTF-16 offsets, even after handwritten edits.
+ const visible=maskMovieWriting(body),sections=reviewHeadings(visible,false,3);
  // Review boundaries recognize legacy names without regard to case. Only the
  // canonical form below is writable. Never treat another spelling as absence.
  const heads=sections.filter(h=>/^rereads$/iu.test(h.title)||h.level===3&&/^ {0,3}###[ \t]+rereads(?:[ \t]+#+)?[ \t]*\r?$/imu.test(body.slice(h.at,h.after)));
  // A renamed parent can leave an otherwise intact table behind. Do not seed
  // a second history or select one of two plausible tables. Ignore literals.
  let headers=0;
- inspectMarkdown(body,(line,_at,hidden)=>{
+ inspectMarkdown(visible,(line,_at,hidden)=>{
   if(!hidden&&/^ {0,3}\|[ \t]*Date[ \t]*\|[ \t]*(?:Grade|Rating)[ \t]*\|[ \t]*Notes[ \t]*\|[ \t]*$/iu.test(line))headers++;
  });
  if(headers>1||headers===1&&!heads.length)throw rereadsError();
@@ -151,7 +156,7 @@ function parseBookReads(body:string) {
  if(heads.length!==1)throw rereadsError();
  const {at:index,level}=heads[0];
  if(level===3){
-  const parents=sections.filter(h=>h.level<=2&&h.at<index),owner=reviewSection(body);
+  const parents=sections.filter(h=>h.level<=2&&h.at<index),owner=reviewSection(visible);
   if(!owner||parents.at(-1)?.at!==owner.at)throw rereadsError();
  }
  const block=/^#{2,3} Rereads[ \t]*\r?\n(?:[ \t]*\r?\n)?((?:\|[^\n]*\|[ \t]*(?:\r?\n|$))+)/u.exec(body.slice(index));
@@ -456,23 +461,25 @@ export function renderBook(seed:BookSeed,status:string,draft:FinishDraft,today:s
  validateTvDate(today);if(!bookWriterStatuses.includes(status))throw Error('Unknown book status');if(!seed.title.trim()||!stem(seed.title)||!seed.id&&!seed.manual)throw Error('Book identity unavailable');const path=MEDIA_ADD_ROOT+'/Books/'+stem(seed.title+(seed.subtitle?.trim()?' — '+seed.subtitle.trim():''))+(qualify&&seed.authors[0]?' — '+stem(seed.authors[0]):'')+'.md',published=seed.published??'',fm={Type:'book',Title:seed.title,'Book Schema Version':1,Subtitle:seed.subtitle,Author:seed.authors,Status:status,Publisher:seed.publisher,Pages:seed.pages,'Google Books ID':seed.googleBooksId,'Google Books URL':google?url:undefined,'Open Library Key':openLibrary,'ISBN 10':seed.isbn10,'ISBN 13':seed.isbn13,'Publish Year':published.slice(0,4),'Release Date':published,release_date_precision:/^\d{4}-\d{2}-\d{2}$/u.test(published)?'day':/^\d{4}-\d{2}$/u.test(published)?'month':/^\d{4}$/u.test(published)?'year':undefined,release_date_type:firstPublished?(published?'First published':undefined):'Publication date (edition)',release_date_source:url,display_cover:seed.cover,display_banner:seed.banner,Series:seed.series,'Readwise Book ID':seed.readwiseId,URL:url,Genres:seed.categories,'Date Added':today,'Date Modified':today};
  const doc=note(path,fm,mediaBlocks('book',blocks,seed.description??'','',seed,detailsTable([['Author',seed.authors.join(', ')],['Publisher',seed.publisher],[firstPublished?'First published':'Publication date',seed.published],['Pages',seed.pages],['ISBN 13',seed.isbn13],['ISBN 10',seed.isbn10]])));return status==='Completed'?{...doc,content:completeBook(doc.content,draft,today)}:doc;
 }
-const START='<!-- folio-game-history: begin -->',END='<!-- folio-game-history: end -->';
+
 export function startOrFinishGame(content:string,status:string,draft:FinishDraft,today:string):string{
  validateTvDate(today);if(!['In Progress','Completed'].includes(status)){if(!['Index','Queue','Backlog','Wishlist'].includes(status))throw Error('Unknown game status');const {fm,body}=splitMedia(content);if((fm.Status??fm.status)==='In Progress')throw Error('Finish or abandon the active playthrough first');if(text(fm.Type).toLowerCase()!=='game')throw Error('Choose a game preview');const next:Record<string,unknown>={...fm,Status:status,'Date Modified':today};delete next['Queue Position'];return serialize(content,next,body);}validateTvDate(draft.date);if(status==='Completed')finish(draft);const parsed=splitMedia(content),fm=parsed.fm,oldBody=parsed.body;if(text(fm.Type).toLowerCase()!=='game')throw Error('Choose a game preview');
- const first=oldBody.indexOf(START),last=oldBody.indexOf(END);if((first<0)!==(last<0)||last<first||oldBody.indexOf(START,first+START.length)>=0&&first>=0||last>=0&&oldBody.indexOf(END,last+END.length)>=0)throw Error('Playthrough history needs review');let body=oldBody;
+ const location=historyLocation(oldBody,true);
+ const first=location.old?.start??-1,last=(location.old?.end??0)-END.length;
  const managed=first>=0?oldBody.slice(first+START.length,last).trim().split(/\r?\n/u):[],header=managed[0]??'',dp11=header==='| # | Outcome | Started | Finished | Days | Hours | Grade |';
  if(first>=0&&managed.length<2)throw Error('Playthrough history needs review');
  if(managed.length&&(header!=='| Playthrough | Outcome | Started | Finished / abandoned | Grade | Hours | Elapsed days | Source |'&&!dp11||managed[1]!==('|'+ ' --- |'.repeat(dp11?7:8))||managed.slice(2).some(l=>!l.startsWith('|')||!l.endsWith('|'))))throw Error('Playthrough history needs review');
  const rows=managed.slice(2).map(line=>splitUnescapedPipes(line.replace(/^\||\|$/gu,'')).map(s=>s.trim())).map(r=>{if(r.length!==(dp11?7:8))throw Error('Playthrough history needs review');return dp11?[r[0],r[1],r[2],r[3],r[6],r[5],r[4],'']:r;});if(rows.some(r=>!/^\d+$/u.test(r[0])||!['In Progress','Completed','Abandoned'].includes(r[1])))throw Error('Playthrough history needs review');
  if(new Set(rows.map(r=>r[0])).size!==rows.length)throw Error('Playthrough history needs review');for(const r of rows){for(const date of [r[2],r[3]])if(!['Unknown','—'].includes(date)){try{validateTvDate(date);}catch{throw Error('Playthrough history needs review');}}if(!['Unknown','—'].includes(r[4])&&!GRADES.includes(r[4])||[r[5],r[6]].some(v=>!['Unknown','—'].includes(v)&&(!/^\d+(?:\.\d+)?$/u.test(v))))throw Error('Playthrough history needs review');}
  const active=rows.filter(r=>r[1]==='In Progress');if(active.length>1)throw Error('More than one active playthrough');if(status==='In Progress'&&(active.length||(fm.Status??fm.status)==='In Progress'))throw Error('A playthrough is already active');
- const legacy=[...body.matchAll(/^> \[![^\]]+\] Playthrough (\d+)/gmu)].map(m=>Number(m[1])),number=Math.max(Number(fm['In Progress Count'])||0,...rows.map(r=>Number(r[0])),...legacy,0)+1;
+ const legacy=[...location.visible.matchAll(/^> \[![^\]]+\] Playthrough (\d+)/gmu)].map(m=>Number(m[1])),number=Math.max(Number(fm['In Progress Count'])||0,...rows.map(r=>Number(r[0])),...legacy,0)+1;
  if(status==='Completed'&&active.length){const row=active[0];if(!['Unknown','—'].includes(row[2])&&draft.date<row[2])throw Error('Finished date precedes start');row[1]='Completed';row[3]=draft.date;row[4]=draft.grade;row[6]=['Unknown','—'].includes(row[2])?'Unknown':String(Math.round((Date.parse(draft.date)-Date.parse(row[2]))/86400000));}
  else if(status==='Completed'&&(fm.Status??fm.status)==='In Progress'){const started=text(resolveProperty(fm,'Date Started').value).slice(0,10)||'Unknown';if(started!=='Unknown'&&draft.date<started)throw Error('Finished date precedes start');rows.push([String(Math.max(Number(fm['In Progress Count'])||0,...legacy,1)),'Completed',started,draft.date,draft.grade,'Unknown',started==='Unknown'?'Unknown':String(Math.round((Date.parse(draft.date)-Date.parse(started))/86400000)),'Active properties']);}
  else rows.push([String(number),status,status==='In Progress'?draft.date:'Unknown',status==='Completed'?draft.date:'Unknown',status==='Completed'?draft.grade:'Unknown','Unknown','Unknown','Preview']);
  const provenance=fm['Playthrough Provenance'];if(provenance!==undefined&&(!provenance||typeof provenance!=='object'||Array.isArray(provenance)))throw Error('Playthrough provenance needs review');fm['Playthrough Provenance']={...(provenance??{}),...Object.fromEntries(rows.filter(r=>r[7]).map(r=>[r[0],r[7]]))};
  const nl=newline(content),table=START+nl+'| # | Outcome | Started | Finished | Days | Hours | Grade |'+nl+'| --- | --- | --- | --- | --- | --- | --- |'+nl+rows.map(r=>'| '+[r[0],r[1],r[2],r[3],r[6],r[5],r[4]].map(v=>v==='Unknown'?'—':v).join(' | ')+' |').join(nl)+nl+END;
- if(first>=0)body=body.slice(0,first)+table+body.slice(last+END.length);else {const heading=/^## Playthroughs[^\n]*\n/mu.exec(body);if(heading){const at=heading.index+heading[0].length;body=body.slice(0,at)+nl+table+nl+body.slice(at);}else body+=nl+nl+'## Playthroughs'+nl+nl+table+nl;}
+ const {body}=placeGameHistory(oldBody,table,nl,location);
+ if(!historyLocation(body,true).old)throw Error('Playthrough history needs review');
  const next:Record<string,unknown>={...fm,Status:status,'Date Modified':today,'In Progress Count':Math.max(...rows.map(r=>Number(r[0])),...legacy,Number(fm['In Progress Count'])||0)};delete next['Queue Position'];if(draft.platform&&platformName(draft.platform)!==platformName(fm['Primary Platform']))next['Primary Platform']=draft.platform;
  if(status==='In Progress'){next['Date Started']=draft.date;delete next['In Progress Ended'];next['Completion Percentage']=0;}else{next['Date Completed']=draft.date;next.Rating=draft.grade;next['Completion Percentage']=100;}
  return serialize(content,next,body);

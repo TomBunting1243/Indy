@@ -70,6 +70,7 @@ export function undoFailure(error: unknown, label?: string): string {
         case 'Library: newer Book edits prevent Undo':
             return label ? label + ' · can’t undo, the note changed' : 'Can’t undo, the note changed';
         case NEWER_EDITOR: return NEWER_EDITOR;
+        case 'The editor is still updating. Try Undo again in a moment.': return message;
         case 'The edits couldn’t be verified. Check the open note.': return message;
         case 'Newer edits prevent Undo':
         case 'Library: newer edits prevent Undo':

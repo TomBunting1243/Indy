@@ -93,6 +93,18 @@ export function displayHeader(file: TFile, display: NonNullable<ReturnType<typeo
     return {
         app, allowDelete: false, displayCurrent: display.current, openLens: deps.openLens,
         bindDisplayOwner: current => {owner = current;},
+        customize: deps.customize ? (kind, widget, invoker) => {
+            if (kind === display.kind && owner() && display.current()) deps.customize?.(kind, widget, invoker);
+        } : undefined,
+        updateWriting: deps.updateWriting ? (target, kind) => {
+            if (target === file && kind === display.kind && owner() && display.current()) deps.updateWriting?.(file, kind);
+        } : undefined,
+        customizeMovieWidgets: display.kind === 'movie' && deps.customizeMovieWidgets ? invoker => {
+            if (owner() && display.current()) deps.customizeMovieWidgets?.(invoker);
+        } : undefined,
+        editMovieProperties: display.kind === 'movie' && deps.editMovieProperties ? target => {
+            if (target === file && owner() && display.current()) deps.editMovieProperties?.(file);
+        } : undefined,
         bindAppearance: root => deps.bindAppearance?.(root),
         bindTitle: (root, update) => deps.bindTitle?.(root, update),
         actions: {setStatus: refuse, rate: refuse, log: refuse, tv: refuse, change: refuse,

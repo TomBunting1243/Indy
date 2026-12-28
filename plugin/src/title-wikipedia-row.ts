@@ -1,3 +1,7 @@
+import {articleFromLinks, articleURL, articleIdentity} from './title-article-link';
+import {wikipediaMode} from './related-widget-runtime';
+import {widgetChoice} from './widget-settings';
+import type {ConnectionKind} from './connections-core';
 import type {App, Component, TFile} from 'obsidian';
 import type {HiddenStore} from './hidden-store';
 import {captureBookFolderScope, checkCurrentBookFolder, isScopedBookNote, isScopedBookPath, type BookFolderScope} from './book-folder-scope';
@@ -109,7 +113,7 @@ const opened = new Map<string, boolean>();
 const expanded = new WeakMap<TFile, {target: TitleWikipediaTarget; deps: TitleWikipediaDeps}>();
 export function canReadWikipedia(deps: TitleWikipediaDeps, target: TitleWikipediaTarget, restoring = false): boolean {
     // A read-only summary without a confirmed collection requires an explicit click.
-    return deps.active?.() !== false && target.original() && (!restoring && !target.scoped || target.current());
+    return wikipediaMode(deps.app, target.kind) === 'article' && deps.active?.() !== false && target.original() && (!restoring && !target.scoped || target.current());
 }
 /** Store notifications cover every title. Only a change to this note can invalidate its article. */
 export function onArticleChange(store: HiddenStore, path: string, changed: () => void) {
@@ -130,13 +134,37 @@ export function qualifies(kind: string, text: string): boolean {
     const {kept, incomplete} = wikiHeadings(text, false);
     return !kept && !incomplete;
 }
+export function knownArticle(file: TFile, deps: TitleWikipediaDeps, text: string): string | null {
+    const direct = articleFromLinks(deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, text);
+    if (direct) return direct;
+    const saved = [...deps.store.keys(file.path)].find(key => key.startsWith('article:'))?.slice(8);
+    try {return saved && articleIdentity(articleURL(saved)) ? saved : null;}
+    catch {return null;}
+}
+
 /** The closed row is static: no article code, providers or public reads until its first opening. */
 export function mountTitleWikipedia(host: HTMLElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string, heights?: BlockHeights): void {
     const target = captureTitleWikipediaTarget(file, deps);
     if (!qualifies(target.kind, text) || host.querySelector('.library-title-wiki')) return;
+    const mode = wikipediaMode(deps.app, target.kind);
+    if (mode === 'off') return;
+    const label = widgetChoice(deps.app, target.kind as ConnectionKind, 'wikipedia.label') === 'short' ? 'Wikipedia' : ['From', 'Wikipedia'].join(' ');
+    if (mode === 'link') {
+        const link = host.createEl('a', {cls: 'library-title-wiki library-ui external-link', text: label, attr: {target: '_blank', rel: 'noopener'}});
+        const update = () => {
+            const article = deps.store.keys(file.path).has('none') ? null : knownArticle(file, deps, text);
+            link.hidden = !article;
+            if (article) link.href = articleURL(article);
+            else link.removeAttribute('href');
+        };
+        update();
+        scope.register(onArticleChange(deps.store, target.path, update));
+        scope.register(() => link.remove());
+        return;
+    }
     const root = host.createEl('details', {cls: 'library-title-wiki library-ui'});
     const more = host.querySelector('.library-more-like'); if (more) more.before(root);
-    const summary = root.createEl('summary', {text: ['From', 'Wikipedia'].join(' ')});
+    const summary = root.createEl('summary', {text: label});
     const previous = expanded.get(file);
     const resume = previous && previous.deps.store === deps.store && previous.target.kind === target.kind
         && canReadWikipedia(previous.deps, previous.target, true)

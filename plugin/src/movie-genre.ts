@@ -52,11 +52,51 @@ export function movieGenreOpener(plugin: LibraryPlugin): MovieGenreOpener {
     };
 }
 
+// Keep ownership by node identity. Another renderer may replace one button,
+// edit its children, or normalize away the spaces around the buttons.
+function restoreGenreText(host: HTMLElement, original: ChildNode, rendered: ChildNode[]) {
+    const parts = rendered.map(part => {
+        const label = part.firstChild, text = label?.firstChild;
+        const plain = () => part.nodeType === 3 || (part.childNodes.length === 1 && part.firstChild === label &&
+            label?.childNodes.length === 1 && label.firstChild === text && text?.nodeType === 3);
+        return {part, plain, text};
+    });
+    return () => {
+        if (!original.parentNode && rendered[0].parentNode === host &&
+            parts.every(({part, plain}, i) => plain() && (!i || rendered[i - 1].nextSibling === part)) &&
+            rendered.map(part => part.textContent).join('') === original.textContent) {
+            rendered[0].replaceWith(original);
+            for (const part of rendered.slice(1)) part.remove();
+            return;
+        }
+        // Unwrap only our controls. Join adjacent owned text so a later mount
+        // sees a single plain value without normalizing any authored neighbors.
+        let previous: ChildNode | undefined;
+        for (const {part, plain, text} of parts) {
+            if (!host.contains(part)) continue;
+            let current = part;
+            if (part.nodeType === 1) {
+                if (!plain() || !text) {
+                    part.replaceWith(...part.childNodes);
+                    continue;
+                }
+                part.replaceWith(text);
+                current = text;
+            }
+            if (previous?.nextSibling === current) {
+                previous.textContent += current.textContent ?? '';
+                current.remove();
+            } else previous = current;
+        }
+    };
+}
+
 /** Only enhance complete, plain comma-separated names. Leave Markdown elements and punctuation in place. */
-export function linkMovieGenres(host: HTMLElement, file: TFile, opener?: MovieGenreOpener, current = () => true) {
+export function linkMovieGenres(host: HTMLElement, file: TFile, opener?: MovieGenreOpener, current = () => true, restoreText = false) {
     const open = opener?.(file);
     if (!open) return;
     const controller = new (host.ownerDocument.defaultView?.AbortController ?? AbortController)();
+    const restores: Array<() => void> = [];
     for (const node of [...host.childNodes]) {
         if (node.nodeType !== 3) continue;
         const parts = (node.textContent ?? '').split(',');
@@ -82,9 +122,15 @@ export function linkMovieGenres(host: HTMLElement, file: TFile, opener?: MovieGe
             link.setAttribute('aria-haspopup', 'dialog');
             content.append(part.slice(start + label.length));
         }
-        if (content.children.length) node.replaceWith(...content.childNodes);
+        if (!content.children.length) continue;
+        const rendered = [...content.childNodes];
+        node.replaceWith(...rendered);
+        if (restoreText) restores.push(restoreGenreText(host, node, rendered));
     }
-    return () => controller.abort();
+    return () => {
+        controller.abort();
+        for (const restore of restores) restore();
+    };
 }
 
 // Custom collections have no general Details widget. Limit their decoration to Movie genre tables.
@@ -102,7 +148,7 @@ export function linkMovieGenreFacts(list: HTMLElement, file: TFile, opener: Movi
         if (row.children.length !== 2) continue;
         const [label, value] = row.children;
         if (!/^genres?$/iu.test(label.textContent?.trim() ?? '') || label.querySelector(':not(strong)')) continue;
-        const dispose = linkMovieGenres(value as HTMLElement, file, opener, current);
+        const dispose = linkMovieGenres(value as HTMLElement, file, opener, current, true);
         if (dispose) register(dispose);
     }
 }

@@ -1,3 +1,4 @@
+import {maskMovieWriting} from './movie-writing-mask';
 import {END, START, gameHistoryTable, parseGameRuns, validDate, type GameRun} from './game-edits-core';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {resolveProperty} from './props';
@@ -72,7 +73,8 @@ export function checkFolderFinish(before: string, after: string, date: string): 
     run.status = 'Completed';
     run.ended = date;
     const table = gameHistoryTable(runs, before.includes('\r\n') ? '\r\n' : '\n');
-    const body = old.body.slice(0, old.body.indexOf(START)) + table + old.body.slice(old.body.indexOf(END) + END.length);
+    const visible = maskMovieWriting(old.body);
+    const body = old.body.slice(0, visible.indexOf(START)) + table + old.body.slice(visible.indexOf(END) + END.length);
     if (next.body !== body) throw invalid();
     const expected: Record<string, unknown> = {...old.fm, Status: 'Completed', 'Completion Percentage': 100};
     expected[Object.hasOwn(old.fm, 'Date-Completed') ? 'Date-Completed' : 'Date Completed'] = date;

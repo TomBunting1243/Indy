@@ -1,4 +1,5 @@
 import type {App, TFile} from 'obsidian';
+import {creationSnapshot} from './title-creation-review';
 import {listLoading} from './library-media-commands';
 import {loadChunk} from './module-loader';
 import {tvToday} from './tv-writer';
@@ -14,7 +15,8 @@ export async function productionAdd(
 ): Promise<null | {add(request: Record<string, unknown>, label: string, presentation?: {silent?: boolean}): Promise<{files: TFile[]; undo: () => Promise<void>; createdPath?: string}>}> {
     if (medium === 'book' && ProductionEdits.usesScopedBooks(plugin.app)) throw new Error('Library: use a scoped Book Add route');
     if (plugin.disposed) return null;
-    return bindProductionAdd(plugin.app, medium, await plugin.creationWriter(medium, 'production'));
+    const snapshot = medium === 'movie' ? undefined : creationSnapshot(plugin.app, medium);
+    return bindProductionAdd(plugin.app, medium, await plugin.creationWriter(medium, 'production'), undefined, snapshot);
 }
 
 /** Presents a created file and the exact Undo belonging to the writer that committed it. */
@@ -23,11 +25,13 @@ export function bindProductionAdd(
     medium: import('./media-creation').CreationMedium,
     writer: import('./media-creation').MediaCreationWriter,
     moviePlaylists?: import('./movie-add-playlists').MoviePlaylistChoices,
+    snapshot?: string,
 ) {
     return {
         add: async (request: Record<string, unknown>, label: string, presentation?: {silent?: boolean; beforeCreate?: () => void}) => {
             const doc = await writer.prepare({
                 ...request,
+                titleSettingsSnapshot: request.titleSettingsSnapshot ?? snapshot,
                 medium,
                 today: tvToday()
             } as unknown as import('./media-creation').CreationRequest, moviePlaylists);
@@ -59,6 +63,7 @@ export async function productionAddMany(
         }
     };
     checkDestination();
+    const snapshot = medium === 'movie' ? undefined : creationSnapshot(plugin.app, medium);
     const writer = await plugin.creationWriter(medium, 'production');
     return {
         add: async (requests, label) => {
@@ -66,7 +71,7 @@ export async function productionAddMany(
             if (!requests.length || requests.length > 50) throw new Error('Library: add between 1 and 50 titles');
             const docs = await Promise.all(
                 requests.map(request =>
-                    writer.prepare({...request, medium, today: tvToday()} as unknown as import('./media-creation').CreationRequest)
+                    writer.prepare({...request, titleSettingsSnapshot: request.titleSettingsSnapshot ?? snapshot, medium, today: tvToday()} as unknown as import('./media-creation').CreationRequest)
                 )
             );
             const result = await writer.commit(docs, label, {silent: true, ...(opening ? {beforeCreate: checkDestination} : {})});

@@ -1,3 +1,5 @@
+import type {App} from 'obsidian';
+import {widgetEnabled} from './widget-settings';
 
 
 
@@ -185,12 +187,13 @@ export function hideEmptyPlaythroughLogs(el: HTMLElement): void {
     }
 }
 
-export function enhancePlaythroughs(el: HTMLElement, stats: PlaythroughStats | null): number {
+export function enhancePlaythroughs(el: HTMLElement, stats: PlaythroughStats | null, app?: App): number {
     const table = [...el.querySelectorAll<HTMLTableElement>('table')].find(t => {const heads = [...t.querySelectorAll('th')].map(th => clean(th.textContent ?? '').toLowerCase()); return heads.includes('outcome') && (heads.includes('playthrough') || heads.includes('#'));});
     if (!table || table.dataset.libraryPlays || !stats || !stats.count) return 0;
     table.dataset.libraryPlays = 'true'; table.classList.add('library-plays-table');
     const heads = [...table.querySelectorAll('thead th')].map(th => clean(th.textContent ?? '').toLowerCase()), col = (name: string) => heads.indexOf(name);
     const source = col('source'), outcome = col('outcome'), narrow = [col('days'), col('hours')].filter(i => i >= 0), dates = [col('started'), col('finished')].filter(i => i >= 0);
+    const formatted = widgetEnabled(app, 'game', 'playthroughs.dates'), gap = widgetEnabled(app, 'game', 'playthroughs.gap');
     for (const row of table.querySelectorAll('tr')) {
         const cells = [...row.children] as HTMLElement[];
         if (source >= 0) cells[source]?.classList.add('library-plays-hidden');
@@ -199,7 +202,7 @@ export function enhancePlaythroughs(el: HTMLElement, stats: PlaythroughStats | n
         for (const cell of cells) if (/^unknown$/iu.test(clean(cell.textContent ?? ''))) cell.textContent = '—';
         if (cells[0]?.tagName !== 'TD') continue;
         // Started and Finished in the header's date format; Outcome with its status dot (the word stays).
-        for (const i of dates) {const iso = /^(\d{4}-\d{2}-\d{2})$/u.exec(clean(cells[i]?.textContent ?? '')); if (iso && cells[i].children.length === 0) cells[i].textContent = displayDate(iso[1]);}
+        if (formatted) for (const i of dates) {const iso = /^(\d{4}-\d{2}-\d{2})$/u.exec(clean(cells[i]?.textContent ?? '')); if (iso && cells[i].children.length === 0) cells[i].textContent = displayDate(iso[1]);}
         const out = outcome >= 0 ? cells[outcome] : undefined, word = clean(out?.textContent ?? '');
 
         if (out && word && out.children.length === 0) {const shown = displayStatus(/^complete$/iu.test(word) ? 'Completed' : word); if (shown !== word) out.textContent = shown;}
@@ -209,7 +212,7 @@ export function enhancePlaythroughs(el: HTMLElement, stats: PlaythroughStats | n
     const days = heads.findIndex(head => /^(?:days|elapsed)/u.test(head));
     const after = days >= 0 ? days : heads.findIndex(head => head.startsWith('finished'));
     const header = table.querySelector('thead tr');
-    if (stats.count >= 2 && bodyRows.length === stats.gaps.length && header && after >= 0) {
+    if (gap && stats.count >= 2 && bodyRows.length === stats.gaps.length && header && after >= 0) {
         const gapHead = createEl('th'); gapHead.textContent = 'Gap'; gapHead.className = 'library-plays-narrow';
         header.insertBefore(gapHead, header.children[after + 1] ?? null);
         bodyRows.forEach((bodyRow, i) => {
@@ -222,12 +225,12 @@ export function enhancePlaythroughs(el: HTMLElement, stats: PlaythroughStats | n
     add('Playthroughs', String(stats.count));
     add('Finished', stats.finished ? `${stats.completed} of ${stats.finished}` : String(stats.completed));
     if (stats.hours !== null && stats.hours > 0) add('Hours', String(Number(stats.hours.toFixed(2))));
-    if (stats.meanGap !== null && stats.count >= 2) add('Days between', `${stats.meanGap.toLocaleString('en-US')} ${stats.meanGap === 1 ? 'day' : 'days'}`);
+    if (gap && stats.meanGap !== null && stats.count >= 2) add('Days between', `${stats.meanGap.toLocaleString('en-US')} ${stats.meanGap === 1 ? 'day' : 'days'}`);
     const wrap = createDiv(); wrap.className = 'library-plays-stats-wrap'; wrap.appendChild(row);
     // Reading view and the Live Preview widget can render a bare table; keep only the table in the sideways scroller.
     if (!table.closest('.table-wrapper')) {
         const scroller = createDiv({cls: 'table-wrapper'}); table.before(scroller); scroller.appendChild(table);
     }
-    (table.closest('.table-wrapper') ?? table).before(wrap);
+    if (widgetEnabled(app, 'game', 'playthroughs.stats')) (table.closest('.table-wrapper') ?? table).before(wrap);
     return 1;
 }

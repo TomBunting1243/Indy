@@ -1,3 +1,5 @@
+import {historyLocation, placeGameHistory} from './game-history-location';
+import {maskMovieWriting} from './movie-writing-mask';
 import {hasGameIdentity} from './game-note-eligibility';
 import {statusMirrors} from './status-change-core';
 
@@ -17,6 +19,7 @@ import type {ProductionPatch} from './production-edits';
 import {platformName} from './game-links';
 import {END, START, elapsed, gameHistoryTable, parseGameRuns, validDate, type GameRun} from './game-edits-core';
 
+export {historyLocation};
 export type LibraryGameMode = 'start' | 'session' | 'finish' | 'abandon' | 'dates' | 'discard' | 'complete';
 export interface LibraryGameDraft {mode: LibraryGameMode; date: string; hours?: number | string; grade?: string; notes?: string; review?: string; nextStatus?: string; platform?: string;
     /** Telling Library about the past (the games sort): the date may be '' and, for abandon, no playthrough was running. */
@@ -26,7 +29,11 @@ export class LegacyPlaythroughs extends Error {constructor() {super('This game鈥
 export const DISCARD_STATUSES = ['Queue', 'Backlog', 'Wishlist', 'Index'];
 
 const LEGACY = /^> \[![^\]]+\] Playthrough \d+/mu;
-export const hasLegacyPlaythroughs = (content: string): boolean => LEGACY.test(content);
+export function hasLegacyPlaythroughs(content: string): boolean {
+    if (!LEGACY.test(content)) return false;
+    const header = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u.exec(content)?.[0] ?? '';
+    return LEGACY.test(header + maskMovieWriting(content.slice(header.length)));
+}
 const ALIASES: Record<string, string[]> = {
     'Date Started': ['Date Started', 'In Progress Started', 'Started', 'StartedWatching'],
     'Date Completed': ['Date Completed', 'Date-Completed'],
@@ -57,30 +64,6 @@ function addSessionHours(previous: number, units: number): number {
     const sum = Math.round(previous * 100) + units;
     if (!Number.isSafeInteger(sum) || Math.round(sum / 100 * 100) !== sum) throw new Error('The total hours are too large.');
     return sum / 100;
-}
-
-// Both the first insertion and all later replacements must own a visible section.
-export function historyLocation(body: string) {
-    // A later, unfinished example is harmless when the real section precedes it.
-    // Check the final location too so appending inside that example can never pass.
-    const sections = reviewHeadings(body, false, 2, false).filter(h => h.level === 2 && /^Playthroughs$/iu.test(h.title));
-    const refuse = () => {throw new Error('The playthrough table needs review.');};
-    if (sections.length > 1) refuse();
-    const section = sections[0];
-    const a = body.indexOf(START), b = body.indexOf(END);
-    if (a < 0 && b < 0) return {section};
-    if (!section || a < section.after || b < a || b + END.length > section.end
-        || body.indexOf(START, a + 1) >= 0 || body.indexOf(END, b + 1) >= 0) refuse();
-    let found = 0;
-    inspectMarkdown(body, (text, at, hidden) => {
-        if (!hidden && ((at === a && text === START) || (at === b && text === END))) found++;
-    });
-    if (found !== 2) refuse();
-    // Reading old tables is lossless. Replacing one with seven columns would drop Source.
-    if (/^\s*\|\s*Playthrough\s*\|/u.test(body.slice(a + START.length, b))) {
-        throw new Error('This playthrough table has a Source column. Preserve it before converting the table.');
-    }
-    return {section, old: {start: a, end: b + END.length}};
 }
 
 const LEGACY_HEADER = /^> \[!warning\|no-icon\] Playthrough ([1-9]\d*)$/u;
@@ -126,7 +109,8 @@ function generatedGameStart(region: ReturnType<typeof bodyLines>, fm: Record<str
 
 /** Locate the active scaffold emitted at the start of Playthroughs. The generated session caption and all session text stay. */
 export function legacyGameDiscard(content: string) {
-    const {fm, body} = splitMediaFrontmatter(content);
+    const {fm, body: original} = splitMediaFrontmatter(content);
+    const body = maskMovieWriting(original);
     if (!hasGameIdentity(fm, '') || fm.Status !== 'In Progress' ||
         (Object.hasOwn(fm, 'status') && fm.status !== fm.Status) || body.includes(START) || body.includes(END)) throw legacyReview();
     const lines = bodyLines(body);
@@ -155,7 +139,7 @@ export function legacyGameDiscard(content: string) {
         discard(patch: ProductionPatch): string {
             const next = {...fm, ...patch};
             if (Object.hasOwn(fm, 'In Progress Count')) next['In Progress Count'] = Math.max(0, ...oldIds);
-            return preserveMediaFrontmatter(content, next, body.slice(0, heading.at) + body.slice(startLine.after));
+            return preserveMediaFrontmatter(content, next, original.slice(0, heading.at) + original.slice(startLine.after));
         },
     };
 }
@@ -164,7 +148,8 @@ export function legacyGameDiscard(content: string) {
 // handing ownership to the native table.
 export function prepareLegacyGameHistory(content: string, mode: Exclude<LibraryGameMode, 'discard'>, today: string) {
     const review = () => new Error('Library: the playthrough history needs review before using this action.');
-    const {fm, body} = splitMediaFrontmatter(content);
+    const {fm, body: original} = splitMediaFrontmatter(content);
+    const body = maskMovieWriting(original);
     const active = mode !== 'start' && mode !== 'complete';
     if (!hasGameIdentity(fm, '') || typeof fm.Status !== 'string' || !fm.Status.trim() || (fm.Status === 'In Progress') !== active ||
         (Object.hasOwn(fm, 'status') && fm.status !== fm.Status) || body.includes(START) || body.includes(END)) throw review();
@@ -174,7 +159,9 @@ export function prepareLegacyGameHistory(content: string, mode: Exclude<LibraryG
     const section = sections[0];
     if (sections.length !== 1 || body.slice(section.at, section.after).trimEnd() !== '## Playthroughs') throw review();
     // Account for every raw match, even across lines or inside a literal block.
-    const raw = new Set([...content.matchAll(new RegExp(LEGACY, 'gmu'))].map(m => m.index - (content.length - body.length)));
+    const offset = content.length - original.length;
+    const visible = content.slice(0, offset) + body;
+    const raw = new Set([...visible.matchAll(new RegExp(LEGACY, 'gmu'))].map(m => m.index - offset));
     const records: {line: string; at: number; dates?: string}[] = [];
     inspectMarkdown(body, (line, at, hidden) => {
         const inside = at >= section.after && at < section.end;
@@ -209,7 +196,7 @@ export function prepareLegacyGameHistory(content: string, mode: Exclude<LibraryG
     const runs: GameRun[] = [];
     const ranges: Array<{at: number; after: number; text: string}> = [];
     const nl = content.includes('\r\n') ? '\r\n' : '\n';
-    const parsed = parseGameRuns(body, {...fm, 'Date Started': started}, today);
+    const parsed = parseGameRuns(original, {...fm, 'Date Started': started}, today);
     if (active) {
         const current = generatedGameStart(bodyLines(body.slice(section.after, section.end)), fm, review);
         if (records[0].dates !== current.startLine.text || ended || (completed && completed > current.started)) throw review();
@@ -253,7 +240,7 @@ export function prepareLegacyGameHistory(content: string, mode: Exclude<LibraryG
     }
     // Only recognized scaffolding changes. The archived callout text, all other
     // sections and the existing frontmatter keep their original bytes here.
-    let nextBody = body;
+    let nextBody = original;
     for (const range of ranges.reverse()) nextBody = nextBody.slice(0, range.at) + range.text + nextBody.slice(range.after);
     const table = gameHistoryTable(runs.sort((a, b) => a.id - b.id), nl);
     nextBody = nextBody.slice(0, section.after) + nl + table + nl + nextBody.slice(section.after);
@@ -300,7 +287,7 @@ export function journalDates(body: string, active?: GameRun) {
 
 // Match the text appendReview will insert, including its first-line whitespace handling.
 export function gameReviewError(value?: string): string {
-    return value && hasLegacyPlaythroughs(reviewText(value))
+    return value && LEGACY.test(reviewText(value))
         ? 'Remove the old playthrough callout from Review, even inside a code block.' : '';
 }
 
@@ -308,7 +295,7 @@ export function gameNotesError(value?: string): string {
     const notes = text(value);
     if (!notes) return '';
     if (notes.includes(START) || notes.includes(END)) return 'Remove the reserved table markers from the notes.';
-    if (hasLegacyPlaythroughs(notes)) return 'Remove the old playthrough callout from Notes, even inside a code block.';
+    if (LEGACY.test(notes)) return 'Remove the old playthrough callout from Notes, even inside a code block.';
     // Probe the next section with the history reader. A pasted heading can
     // split the journal, and an unfinished example can hide older entries.
     const prefix = notes + '\n\n';
@@ -340,14 +327,14 @@ export function prepareGameMove(before: string, today: string) {
     const started = gameMoveStart(fm, today);
     const prepared = legacy?.content ?? before;
     const body = legacy ? splitMediaFrontmatter(prepared).body : original;
-    const {old, section} = historyLocation(body);
+    const {old, section, visible} = historyLocation(body);
     // Without a table, In Progress identifies a run even if its start date is unknown.
     const runs = parseGameRuns(body, {...fm, 'Date Started': started}, today);
     const active = runs.at(-1);
     if (!active || active.status !== 'In Progress' || active.ended || active.started > today ||
         (started && started !== active.started) ||
         (fm['In Progress Count'] != null && Number(fm['In Progress Count']) !== active.id)) throw changed();
-    const {sessions, highest} = journalDates(section ? body.slice(section.after, section.end) : '', active);
+    const {sessions, highest} = journalDates(section ? visible.slice(section.after, section.end) : '', active);
     if (!old && highest > active.id) throw changed();
     for (const day of playedDays(fm, today).all) if (!active.started || day >= active.started) sessions.push(day);
     const completions = [fm['Date Completed'], fm['Date-Completed']].filter(value => !blank(value));
@@ -430,10 +417,11 @@ function editGame(content: string, draft: LibraryGameDraft, today: string, yaml:
     const canonicalFm = {...raw, 'Date Started': move ? gameMoveStart(raw, today) : read('Date Started'), 'Date Completed': read('Date Completed')};
     const runs: GameRun[] = parseGameRuns(body, canonicalFm, draft.date);
     let active = runs.find(r => r.status === 'In Progress');
-    const {old, section} = historyLocation(body);
+    const location = historyLocation(body);
+    const {old, section, visible} = location;
     if (active?.ended) throw new Error('Check the finish date on the active playthrough.');
     for (const run of runs) recordedHours(run.hours);
-    const {highest, sessions} = journalDates(old && section ? body.slice(old.end, section.end) : '', active);
+    const {highest, sessions} = journalDates(old && section ? visible.slice(old.end, section.end) : '', active);
     const nextId = () => {
         const id = Math.max(highest, Number(raw['In Progress Count']) || 0, ...runs.map(r => r.id)) + 1;
         if (!Number.isSafeInteger(id)) throw new Error('Playthrough count needs review.');
@@ -528,15 +516,12 @@ function editGame(content: string, draft: LibraryGameDraft, today: string, yaml:
 
     const table = move && old && active ? endGameRow(body.slice(old.start, old.end), active)
         : gameHistoryTable(runs.map(r => ({...r, days: elapsed(r.started, r.status === 'In Progress' ? draft.date : r.ended)})), nl);
-    if (old) body = body.slice(0, old.start) + table + body.slice(old.end);
-    else {
-        if (section) {const at = section.after; body = body.slice(0, at) + nl + table + nl + body.slice(at);}
-        else body += nl + nl + '## Playthroughs' + nl + nl + table + nl;
-    }
+    const placed = placeGameHistory(body, table, nl, location);
+    body = placed.body;
     // A dated notes entry after the table: always for a session, otherwise only when there are notes.
     if (draft.mode === 'session' || notes) {
         const title = draft.mode === 'session' ? `Session 路 ${sessionUnits / 100} h` : ({start: 'Started', complete: 'Completed', finish: 'Completed', abandon: 'Abandoned', dates: 'Dates', discard: 'Discarded'} as Record<string, string>)[draft.mode];
-        const at = body.indexOf(END) + END.length, entry = nl + nl + `#### Playthrough ${entryId} 路 ${draft.date} 路 ${title}` + nl + (notes ? nl + notes.replace(/\r?\n/gu, nl) + nl : '');
+        const at = placed.end, entry = nl + nl + `#### Playthrough ${entryId} 路 ${draft.date} 路 ${title}` + nl + (notes ? nl + notes.replace(/\r?\n/gu, nl) + nl : '');
         body = body.slice(0, at) + entry + body.slice(at);
     }
     if (!historyLocation(body).old) throw new Error('The playthrough table needs review.');

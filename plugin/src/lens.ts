@@ -4,7 +4,7 @@ export type LensDirection = 'asc' | 'desc';
 export interface LensToken { key: string; negate: boolean; op: string; values?: Array<string | boolean>; value?: number; min?: number; max?: number; }
 export interface Lens { text: string; tokens: LensToken[]; sort?: string; direction?: LensDirection; group?: string; }
 export interface Preset { label: string; token: string; }
-export interface FieldSpec<R> { label?: string; type?: FieldType; get?: (row: R) => unknown; aliases?: string[]; icon?: string; facet?: boolean; facetLimit?: number; unit?: string; format?: ((value: unknown) => string) | null; presets?: Preset[]; contains?: boolean; order?: ((a: string, b: string) => number) | null; suggest?: boolean; }
+export interface FieldSpec<R> { canonicalize?: (value: string) => string; label?: string; type?: FieldType; get?: (row: R) => unknown; aliases?: string[]; icon?: string; facet?: boolean; facetLimit?: number; unit?: string; format?: ((value: unknown) => string) | null; presets?: Preset[]; contains?: boolean; order?: ((a: string, b: string) => number) | null; suggest?: boolean; }
 export interface Field<R> extends FieldSpec<R> { key: string; label: string; type: FieldType; get: (row: R) => unknown; icon: string; facet: boolean; facetLimit: number; unit: string; format: ((value: unknown) => string) | null; presets: Preset[]; contains: boolean; order: ((a: string, b: string) => number) | null; }
 export interface Sort<R> { key: string; label: string; suggest?: boolean; get: ((row: R) => unknown) | null; direction?: LensDirection; }
 export interface Group<R> { key: string; label: string; get: (row: R) => unknown; empty?: string; order?: (a: string, b: string) => number; }
@@ -51,6 +51,7 @@ export function defineSchema<R = Record<string, unknown>>(spec: SchemaSpec<R> = 
             facetLimit: field.facetLimit || 8,
             unit: field.unit || "",
             format: field.format || null,
+            canonicalize: field.canonicalize,
             presets: field.presets || [],
             contains: field.contains === true,
             suggest: field.suggest,
@@ -180,6 +181,17 @@ export function parse<R>(input: unknown, schema: Schema<R>): Lens {
         tokens.push({ key: field.key, negate: part.negate === true, ...parsed });
     });
     return { text: words.join(" ").trim(), tokens };
+}
+
+/** Only resolve display aliases in newly typed filters. Saved and recent queries
+ * may intentionally target an imported value with the same spelling. */
+export function parseTyped<R>(input: unknown, schema: Schema<R>): Lens {
+    const lens = parse(input, schema);
+    for (const token of lens.tokens) {
+        const resolve = schema.fields[token.key].canonicalize;
+        if (resolve && token.values) token.values = token.values.map(value => typeof value === 'string' ? resolve(value) : value);
+    }
+    return lens;
 }
 
 export function formatToken<R>(token: LensToken, schema: Schema<R>): string {
@@ -433,7 +445,7 @@ export function suggest<R>(fragment: unknown, schema: Schema<R>, facetValues: Re
         return out.slice(0, limit);
     }
     (facetValues[field.key] || [])
-        .filter((entry) => !partial || fold(entry.value).includes(partial))
+        .filter((entry) => !partial || fold(entry.value).includes(partial) || (field.canonicalize && fold(entry.label).includes(partial)))
         .sort((a, b) => Number(fold(b.value).startsWith(partial)) - Number(fold(a.value).startsWith(partial)) || b.count - a.count)
         .slice(0, limit)
         .forEach((entry) => out.push({ label: entry.label ?? stringValue(entry.value), detail: stringValue(entry.count), insert: `${negate ? "-" : ""}${field.key}:${quote(entry.value)} ` }));
@@ -459,7 +471,7 @@ export function decadeOf(year: unknown): string {
     return Number.isFinite(number) && number > 1800 ? `${Math.floor(number / 10) * 10}s` : "";
 }
 
-export const api = { VERSION: "2026-09-29.1", fold, defineSchema, parse, serialize, formatToken, describeToken, prepare, run, toggleValue, toggleFlag, removeToken, suggest, minutes, decadeOf };
+export const api = { VERSION: "2026-09-29.1", fold, defineSchema, parse, parseTyped, queryIssue, queryFragment, serialize, formatToken, describeToken, prepare, run, toggleValue, toggleFlag, removeToken, suggest, minutes, decadeOf };
 
 export const JackLens = Object.assign(function JackLens() { return api; }, api);
 export default JackLens;

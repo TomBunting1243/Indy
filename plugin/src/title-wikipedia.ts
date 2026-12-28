@@ -1,22 +1,13 @@
-import {articleURL, articleIdentity, linkedArticle} from './title-article-link';
-export {articleURL, articleIdentity} from './title-article-link';
+import {articleURL} from './title-article-link';
+export {articleURL, articleIdentity, articleFromLinks} from './title-article-link';
+import {movieWritingBoundary} from './movie-writing-mask';
+import {documentSlots} from './review-order';
+import {htmlContainers} from './markdown-grade';
 import {wikiHeadings} from './title-wikipedia-headings';
 
 interface WikiSection {heading: string; group?: 'production' | 'reception'; text: string; level?: number;}
 export interface WikiArticle {title: string; url: string; lead: string; sections: WikiSection[]; fetched: string; revid?: number;}
 
-export function articleFromLinks(fm: Record<string, unknown>, body: string): string | null {
-    const saved = linkedArticle(fm);
-    if (saved) return saved;
-    const text = body.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '');
-    for (const match of text.matchAll(/https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>\]]+/gu)) {
-        // A Markdown link's final parenthesis isn't part of the URL; balanced title parentheses are.
-        let url = match[0];
-        while (url.endsWith(')') && (url.match(/\)/gu)?.length ?? 0) > (url.match(/\(/gu)?.length ?? 0)) url = url.slice(0, -1);
-        const title = articleIdentity(url); if (title) return title;
-    }
-    return null;
-}
 const SPOILER = /plot|synops|summar(?:y|ies)|episode|spoiler|\bending|\bstory(?:line)?\b|narrative|premise|twist|finale|denouement|characters?|season\s*\d/iu;
 const groupOf = (heading: string) => /^(?:Development|Production|Filming)\b/iu.test(heading) ? 'production'
     : /^(?:Reception|Critical reception|Critical response|Release and reception|Legacy|Impact)\b/iu.test(heading) ? 'reception' : undefined;
@@ -80,12 +71,32 @@ export function parseFullArticle(title: string, html: string, fetched: string, r
 const escape = (text: string) => text.replace(/([\\\x60*_[\]<>|~=#%$^{}])/gu, '\\$1')
     .replace(/^([-+])(?=\s|-)/gmu, '\\$1').replace(/^(\d+)([.)])(?=\s)/gmu, '$1\\$2')
     .replace(/(\S)\n(?=\S)/gu, '$1  \n').replace(/:(?=\/\/)/gu, '&#58;');
+
+// A heading inside personal writing must never become the insertion point.
+// Keep the whole slot intact, including prose before its first heading.
+function outsideWriting(body: string, heading: number, end: number): number {
+    const ambiguous = () => new Error('Check the writing near this section before keeping Wikipedia.');
+    // A Review or Notes heading can be preceded by its opening comment.
+    // Stop at that boundary even on notes that have no generated writing.
+    if (!/folio-slot|library-movie-writing/iu.test(body)) return end;
+    try {
+        movieWritingBoundary(body);
+        const slots = documentSlots(body);
+        if (slots.some(s => heading >= s.start && heading < s.end)) throw ambiguous();
+        const next = slots.find(s => s.start > heading && s.start < end);
+        if (!next) return end;
+        if (/<[a-z]/iu.test(body.slice(0,next.start)) && htmlContainers(body).protectedAt.has(next.start)) throw ambiguous();
+        return next.start;
+    } catch {throw ambiguous();}
+}
+
 export function keptSection(note: string, article: WikiArticle, anchor: 'details' | 'credits'): string {
-    const {heads, kept} = wikiHeadings(note);
+    const {start, heads, kept} = wikiHeadings(note);
     if (kept) throw new Error('That note already has a Wikipedia section');
     const anchors = heads.filter(h => h.name === anchor);
-    if (anchors.length !== 1 || anchors[0].title !== (anchor === 'details' ? 'Details' : 'Credits')) throw new Error('That note has no clear Wikipedia anchor');
-    const head = anchors[0], at = anchor === 'credits' ? head.at : heads.find(h => h.at > head.at)?.at ?? note.length;
+    if (start === undefined || anchors.length !== 1 || anchors[0].title !== (anchor === 'details' ? 'Details' : 'Credits')) throw new Error('That note has no clear Wikipedia anchor');
+    const head = anchors[0], end = heads.find(h => h.at > head.at)?.at ?? note.length;
+    const at = start + outsideWriting(note.slice(start), head.at - start, (anchor === 'credits' ? head.at : end) - start);
     const eol = note.includes('\r\n') ? '\r\n' : '\n';
     const blocks = ['## Wikipedia', escape(article.lead)];
     for (const {heading, text, group, level} of article.sections) {

@@ -1,5 +1,5 @@
 import type {App, TFile} from 'obsidian';
-import {bindTvScopedImportPort, type TvScopedImportPort} from './list-add-tv';
+import {bindTvScopedImportPort, captureTvSettings, type TvScopedImportPort} from './list-add-tv';
 import type {MediaFolderRevision} from './media-folders';
 import {captureTvImportScope, tvImportSeriesIdentity} from './tv-import-scope';
 import {planManualTv} from './tv-manual-add';
@@ -14,12 +14,14 @@ interface TvPickerTarget {
 /** Own the opening selection. Only this picker's context can use the confirmed import port. */
 export function createTvAddHost(app: App, pickerApp: App, readSelection: () => MediaFolderRevision, active: () => boolean) {
     const {vault} = app;
+    const settings = captureTvSettings(app);
     const scope = captureTvImportScope(vault, readSelection);
     if (pickerApp.vault.getFolderByPath(scope.root) !== scope.folder) throw new Error('Library: TV import context changed');
-    const bindImporter = bindTvScopedImportPort(app, scope, active);
+    const bindImporter = bindTvScopedImportPort(app, scope, active, settings);
     function check() {
         if (!active()) throw new Error('Library: Add Media closed');
         scope.checkCurrent();
+        settings();
     }
     function rows() {
         try {check();}

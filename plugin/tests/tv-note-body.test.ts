@@ -1,3 +1,7 @@
+import {bindMediaCustomization, refreshMediaCustomization} from '../src/media-customization';
+import {normalizeSettings} from '../src/settings-model';
+import {bindWidgetSettings} from '../src/widget-settings';
+import {mountSeasonGrid} from '../src/tv-page-widgets';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Component, MarkdownView, stringifyYaml, type TFile, type WorkspaceLeaf} from 'obsidian';
 import {MediaNoteBodies} from '../src/media-note-bodies';
@@ -343,5 +347,132 @@ describe('generated TV note body', () => {
         f.options.fm = {Director: [null, {}, ''], Writer: 'N/A', 'Date Watched': 'bad', Runtime: -1};
         await f.run();
         expect(f.root.childElementCount).toBe(0);
+    });
+});
+
+describe('TV guide display choices', () => {
+    it('respects empty date ranges, preserves day precision and stops before a missing neighbour', async () => {
+        const f = fixture();
+        f.rows[2].n = 4;
+        f.rows[2].code = 'S01E04';
+        const reset = bindWidgetSettings(f.m.app, {read: () => ({all: {'air-dates.style': 'iso'},
+            'tv-episode': {'in-season.previous': false, 'in-season.count': '3', 'air-dates.range': 'future'}}), revision: () => '1'});
+        await f.run();
+        expect(f.section('In this season')?.textContent).toContain('Season 1');
+        expect(f.section('In this season')?.querySelector('.tvb-adjacent')).toBeNull();
+        expect(f.section('Air dates')).toBeUndefined();
+        reset();
+        const g = fixture();
+        bindWidgetSettings(g.m.app, {read: () => ({all: {'air-dates.style': 'iso'}, 'tv-episode': {'air-dates.compact': true}}), revision: () => '2'});
+        await g.run();
+        expect(g.section('Air dates')?.querySelector('time')?.textContent).toBe('2022-02-18');
+        expect(g.root.querySelector('.library-calendar-compact')).not.toBeNull();
+    });
+    it('avoids artwork fetches while keeping the season target and next episode', async () => {
+        const f = fixture('tv-show');
+        bindWidgetSettings(f.m.app, {read: () => ({'tv-show': {'tv-seasons.layout': 'grid', 'tv-seasons.art': false,
+            'tv-seasons.count': false, 'tv-seasons.progress': false, 'tv-seasons.next': true}}), revision: () => '1'});
+        await mountSeasonGrid(f.root, f.show, f.options.tv!, 0);
+        expect(f.options.tv!.cover).not.toHaveBeenCalled();
+        expect(f.root.querySelector<HTMLElement>('.library-season-card')?.dataset.seasonPath).toBe(f.season.path);
+        expect(f.root.querySelector('.library-season-status,.library-season-count,.library-season-image')).toBeNull();
+        expect(f.root.querySelector('.library-season-next')?.textContent).toContain('Episode 2');
+        expect(f.root.classList.contains('library-guide-grid')).toBe(true);
+    });
+});
+
+it('renames the selected status in place without collapsing History or changing the selected month',async()=>{
+    const f=fixture('tv-show');
+    const settings=normalizeSettings({});
+    Object.assign(f.options.fm,{Status:'Watching'});
+    const prefs=(Watching:string)=>({version:1 as const,titles:{'tv-show':{labels:{Watching},facts:['status.label']}},
+        options:{'tv-show':{'history.rows':'3'}}});
+    settings.mediaCustomization=prefs('Watching');
+    const dispose=bindMediaCustomization(f.m.app,()=>settings);
+    for(const ep of f.rows) Object.assign(ep,{watched:true,watchedDate:'2022-02-21'});
+    for(let n=4;n<=7;n++) f.rows.push({...f.rows[2],n,code:'S01E0'+n,title:'Episode number '+n});
+    f.scope.load();
+    try {
+        await f.run();
+        const value=[...f.root.querySelectorAll('dt')].find(node=>node.textContent==='Status label')!.nextElementSibling!;
+        expect(value.textContent).toBe('Watching');
+        const more=f.section('History')!.querySelector<HTMLButtonElement>('.library-see-all')!;
+        more.click();
+        expect(more.getAttribute('aria-expanded')).toBe('true');
+        const next=f.root.querySelector<HTMLButtonElement>('[aria-label^="Next month"]')!;
+        next.click();
+        const calendar=f.section('Air dates')!;
+        expect(calendar.textContent).toContain('March 2022');
+        const focus=f.root.querySelector<HTMLButtonElement>('[aria-label^="Previous month"]')!;
+        focus.focus();
+        for(const label of ['Series in progress','Watching']){
+            settings.mediaCustomization=prefs(label);
+            refreshMediaCustomization(f.m.app);
+            await Promise.resolve();
+            expect(value.isConnected).toBe(true);
+            expect(value.textContent).toBe(label);
+            expect(f.section('Air dates')).toBe(calendar);
+            expect(calendar.textContent).toContain('March 2022');
+            expect(more.getAttribute('aria-expanded')).toBe('true');
+            expect(document.activeElement).toBe(focus);
+        }
+        f.scope.unload();
+        settings.mediaCustomization=prefs('Off screen');
+        refreshMediaCustomization(f.m.app);
+        await Promise.resolve();
+        expect(value.textContent).toBe('Watching');
+        expect(f.m.writes).toEqual([]);
+    } finally { f.scope.unload();dispose(); }
+});
+
+describe('one episode code per guide row', () => {
+    it.each([
+        {named:true, still:true}, {named:true, still:false},
+        {named:false, still:true}, {named:false, still:false},
+    ])('keeps navigation and a single spoken code with %o', async ({named, still}) => {
+        const f = fixture();
+        f.rows[1].watched = true;
+        f.rows[2].still = still ? 'app://local/coast.jpg' : '';
+        f.rows.push({...f.rows[2],n:4,code:'S01E04',title:'Four'});
+        bindWidgetSettings(f.m.app, {read:()=>({'tv-episode':{'in-season.names':named,'in-season.count':'2'}}),revision:()=>''});
+        await f.run();
+        const entries = [...f.section('In this season')!.querySelectorAll<HTMLButtonElement>('button.tvb-adjacent')];
+        expect(entries).toHaveLength(3);
+        for (const [i,entry] of entries.entries()) {
+            const n = [1,3,4][i], code = 'S1 E' + n, title = f.rows[n-1].title;
+            expect(entry.textContent?.split(code)).toHaveLength(2);
+            expect(entry.querySelector('.fd-row__title')?.textContent).toBe(named ? title : code);
+            if (!named) expect(entry.outerHTML).not.toContain(title);
+            expect(entry.querySelector('.fd-row__chevron')).not.toBeNull();
+            const thumb = entry.querySelector('.tvb-thumb')!;
+            expect(thumb.getAttribute('aria-hidden')).toBe('true');
+            expect(thumb.textContent).toBe('');
+            if (still && n !== 1) {
+                expect(thumb.querySelector('img')?.getAttribute('src')).toBe(f.rows[n-1].still);
+                expect(thumb.querySelector('img')?.getAttribute('alt')).toBe('');
+            } else expect(thumb.querySelector('[data-icon="tv"]')).not.toBeNull();
+        }
+        expect(entries[1].querySelector('.fd-row__meta')?.textContent).toBe(named
+            ? 'Next episode · S1 E3 · Up next' : 'Next episode · Up next');
+        entries[0].click();
+        expect(f.m.opened[0].file).toBe(f.prev);
+        entries[2].click();
+        expect(openEpisodeDetail).toHaveBeenCalledWith(f.m.app,f.season,f.rows[3],entries[2],expect.any(String));
+        expect(f.m.writes).toHaveLength(0);
+    });
+
+    it.each(['','S1 E1','S01E01'])('uses one code in adjacent, season and calendar rows for title "%s"', async title => {
+        for (const kind of ['tv-episode','tv-season']) {
+            const f = fixture(kind);
+            f.rows[0].title = title;
+            f.options.text = '';
+            await f.run();
+            const list = f.section(kind === 'tv-episode' ? 'In this season' : 'Episodes')!;
+            for (const section of [list,f.section('Air dates')!]) {
+                const entry = section.querySelector('button.fd-row')!;
+                expect(entry.querySelector('.fd-row__title')?.textContent).toBe('S1 E1');
+                expect(entry.textContent?.match(/S0*1\s*E0*1/gu)).toEqual(['S1 E1']);
+            }
+        }
     });
 });

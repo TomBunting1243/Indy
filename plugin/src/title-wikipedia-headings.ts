@@ -13,8 +13,8 @@ export function wikiHeadings(note: string, strict = true) {
                 const name = title.replace(/[*_~=\x60]/gu, '').replace(/[ \t]+\^[\w-]+$/u, '').trim().toLowerCase();
                 heads.push({title, name, at: start + at});
             }
-            return {heads, kept: heads.some(h => h.name === 'wikipedia'), incomplete: false};
+            return {start, heads, kept: heads.some(h => h.name === 'wikipedia'), incomplete: false};
         } catch { /* expected: incomplete or ambiguous Markdown has no safe insertion point. */ }
     }
-    return {heads: [], kept: false, incomplete: true};
+    return {start, heads: [], kept: false, incomplete: true};
 }

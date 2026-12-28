@@ -1,3 +1,4 @@
+import {bindWidgetSettings} from '../src/widget-settings';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {App, Editor, EditorPosition, EditorSuggestContext, TFile} from 'obsidian';
 import {createMockApp, installObsidianDom, TFile as MockFile, TFolder as MockFolder} from './obsidian-mock';
@@ -90,4 +91,59 @@ it('keeps scoped completions inside the current index even with a legacy preview
     Object.assign(h.index, {scopedFolderPath: () => null});
     expect(h.query('@he').suggestions).toHaveLength(0);
     h.view.dispose();
+});
+
+it('keeps same-title choices distinct only among visible matches with year hidden',()=>{
+    const edition=(name:string,year:number,medium:IndexedSuggestionRow['medium']='movie')=>{
+        const hit=entry(name,year,medium);
+        hit.row.title='Echo';
+        hit.row.year=year;
+        return hit;
+    };
+    const h=fixture([edition('Echo 1995',1995),edition('Echo 2014',2014),edition('Echo novel',1999,'book'),entry('Echoes')]);
+    const stop=bindWidgetSettings(h.app,{read:()=>({library:{'link-suggestions.year':false,'search-results.year':false}}),revision:()=>''});
+    const text=(item:LibraryEditorSuggestion,mode:'search'|'cover')=>{
+        const el=document.createElement('div');
+        h.view.renderSuggestion(item,el,mode);
+        return el.textContent;
+    };
+    try {
+        for(const [group,mode] of [[h.view.searchAll('echo'),'search'],[h.view.searchAll('kind:movie Echo'),'search'],[h.query('@echo').suggestions,'cover']] as const){
+            const labels=group.map(item=>text(item,mode));
+            expect(labels.some(label=>label?.includes('2014'))).toBe(true);
+            expect(labels.some(label=>label?.includes('1995')&&label.includes('Echo '))).toBe(true);
+            expect(labels.join(' ')).not.toContain('1999');
+            expect(labels.join(' ')).not.toContain('Echoes 1995');
+        }
+        const {e,t,suggestions}=h.query('@echo');
+        const target=suggestions.find(item=>item.kind==='link'&&item.row.year===2014)!;
+        expect(text(target,'cover')).toContain('2014');
+        h.view.selectSuggestion(target,new KeyboardEvent('keydown',{key:'Enter'}));
+        expect(e.replaceRange).toHaveBeenCalledWith('[[Library/Movies/Echo 2014.md|Echo]]',t.start,t.end);
+        expect(text(h.view.searchAll('echo',1)[0],'search')).not.toMatch(/1995|2014/);
+        expect(text(h.view.searchAll('kind:movie Echo',500,undefined,1)[0],'search')).not.toMatch(/1995|2014/);
+        expect(h.index.readwise).not.toHaveBeenCalled();
+    } finally {stop();h.view.dispose();}
+});
+
+it('keeps same-title choices distinct for same-year editions without exposing unrelated path prefixes',()=>{
+    const hits=['North/Original','South/Original','North/Revised'].map(path=>{
+        const item=entry(path);
+        item.row.title='Orbit';
+        return item;
+    });
+    const h=fixture(hits);
+    const stop=bindWidgetSettings(h.app,{read:()=>({library:{'link-suggestions.year':false,'search-results.year':false}}),revision:()=>''});
+    try {
+        for(const [group,mode] of [[h.view.searchAll('kind:movie Orbit'),'search'],[h.query('@orbit').suggestions,'cover']] as const){
+            const labels=group.map(hit=>{
+                const el=document.createElement('div');
+                h.view.renderSuggestion(hit,el,mode);
+                return el.textContent;
+            });
+            expect(new Set(labels).size).toBe(3);
+            expect(labels.join(' ')).not.toMatch(/Library|Movies|1995/);
+            expect(labels.join(' ')).toContain('South/Original');
+        }
+    } finally {stop();h.view.dispose();}
 });

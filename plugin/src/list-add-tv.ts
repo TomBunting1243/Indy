@@ -3,19 +3,20 @@ import {editorsAgree} from './editor-write-guard';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {titleGrade} from './title-grade';
 import {requireTitlePath} from './hub-ownership';
-import {prepareNewTvNote} from './document-layout';
+import {titleSettings} from './media-customization';
 import {moveToTrash} from './trash';
 import {TFile, TFolder, type App, type TAbstractFile} from 'obsidian';
 import {captureTvImportScope, consistentTvNumbers, scopedTvLink, tvImportSeriesIdentity, type TvImportScope} from './tv-import-scope';
 import {tvIdentity} from './tv-schema';
 import {resolveProperty} from './props';
-import {pathKey, type MediaFolderRevision} from './media-folders';
-import {seriesFileBase} from './tv-render';
+import type {MediaFolderRevision} from './media-folders';
+import {conflictsWithTvTitle} from './tv-title-conflict';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {reserveCreationPaths} from './creation-lease';
 import type {TemplaterCompat, TemplaterContext} from './templater-compat';
 import type {ListWriteResult} from './list-add-writer';
 
+export {conflictsWithTvTitle};
 export type TvImportResult = ListWriteResult & {savedKind?: 'add' | 'log'; failures?: {message: string}[]; hasPartialWrites?: boolean};
 type Job = {label: string; title: string; destination: string; ownedWrites: true; quiet: boolean; expectedSaves?: number; pulseReceipt?: (target: HTMLElement) => boolean; cancel(): void; success(): string; run(): Promise<TvImportResult>; done(result: Pick<TvImportResult, 'files' | 'failures'>): void;};
 export type TvListShow = Record<string, unknown> & {id: number; name: string};
@@ -23,13 +24,6 @@ export type TvListShow = Record<string, unknown> & {id: number; name: string};
 interface NoteChange {file: TFile; path: string; before?: string; after: string; createdParent?: TFolder; flat?: {parent: TFolder; mtime: number; size: number};}
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const retained = (path: string) => new Error(`Library: newer edits or an unverified write prevent Undo · ${path}`);
-
-/** A title can block creation, never identify a note to edit. Provider filenames add a year. */
-export function conflictsWithTvTitle(note: {file: TFile; fm: Record<string, unknown>}, basename: string): boolean {
-    const key = pathKey(seriesFileBase(basename));
-    return [note.file.basename, note.fm.Title, note.fm.title].some(value =>
-        (typeof value === 'string' || typeof value === 'number') && pathKey(seriesFileBase(String(value))) === key);
-}
 
 export function nextTvQueuePosition(notes: readonly {fm: Record<string, unknown>}[]): number {
     let max = 0;
@@ -128,8 +122,20 @@ function pinFlatSeasons(app: App, scope: TvImportScope, series: FlatSeries, id: 
     return {series, check, verify, matches: (path: string) => !pinned.has(path) || live(path)};
 }
 
+// Pin creation intent at review. Undo and recovery own exact bytes even after
+// the user switches templates. Manual Add creates a show only.
+export function captureTvSettings(app: App, seasons = true) {
+    const show = titleSettings(app, 'tv-show').signature;
+    const season = seasons && titleSettings(app, 'tv-season').signature;
+    return () => {
+        if (show !== titleSettings(app, 'tv-show').signature || seasons && season !== titleSettings(app, 'tv-season').signature) {
+            throw new Error('Library: TV settings changed. Review the titles again.');
+        }
+    };
+}
+
 /** The import's journal contains only its own Vault.create acknowledgements and Vault.process images. */
-export function createTvImportWriter(app: App, isActive: () => boolean, scope: TvImportScope) {
+export function createTvImportWriter(app: App, isActive: () => boolean, scope: TvImportScope, settings = captureTvSettings(app)) {
     if (!scope) throw new Error('Library: the selected TV folder is unavailable');
     const checkActive = () => { if (!isActive()) throw new Error('Library: Add Media closed'); };
     const changes = new Map<string, NoteChange>();
@@ -144,11 +150,12 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
     const uncertain = new Set<string>();
     const canReverse = ({path}: NoteChange) => !uncertain.has(path);
     const {vault} = app;
-    const checkCurrent = () => {
+    const checkScope = () => {
         checkActive();
         scope.checkCurrent();
         for (const seasons of flatSeasons) seasons.check();
     };
+    const checkCurrent = () => {checkScope(); settings();};
     const checkOriginal = () => {
         checkActive();
         scope.checkOriginal();
@@ -188,13 +195,26 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         if (flatSeasons.length) created.set(path, added);
     }
 
-    async function create(path: string, after: string, flat?: {parent: TFolder; verify(): void}, offer?: {id: string; url: string}): Promise<TFile> {
+    type Flat = {parent: TFolder; verify(): void};
+    type Poster = {id: string; url: string};
+    async function prepareCreate(path: string, source: string, flat?: Flat, offer?: Poster) {
+        checkCurrent();
+        const {prepareNewTvNote} = await import('./movie-custom-document');
         validPath(path);
-        after = prepareNewTvNote(app, path, after);
+        const after = prepareNewTvNote(app, path, source);
         if (!path.endsWith('.md')) throw new Error('Library: invalid TV note path');
         if (flat && (flat.parent !== scope.folder || path.slice(0, path.lastIndexOf('/')) !== scope.root)) {
             throw new Error('Library: invalid TV series folder');
         }
+        return () => publish(path, after, flat, offer);
+    }
+
+    async function create(path: string, source: string, flat?: Flat) {
+        return (await prepareCreate(path, source, flat))();
+    }
+
+    async function publish(path: string, after: string, flat?: Flat, offer?: Poster): Promise<TFile> {
+        checkCurrent();
         const release = await reserveCreationPaths(app, [path]);
         try {
             checkCurrent();
@@ -253,6 +273,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         checkCurrent();
         const previous = changes.get(path);
         const before = await read(file, path);
+        if (!editorsAgree(app,file,before)) throw retained(path);
         if (previous && (previous.file !== file || before !== previous.after)) throw retained(path);
         let after = await transform(before);
         // Only a confirmed Completed import may project the grade onto an existing ID-matched show.
@@ -279,7 +300,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
         try {
             await vault.process(file, current => {
                 checkCurrent();
-                if (!sameFile(file, path) || current !== before) throw retained(path);
+                if (!sameFile(file, path) || current !== before || !editorsAgree(app,file,before)) throw retained(path);
                 offered = true;
                 return after;
             });
@@ -301,7 +322,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
 
     async function reverse(change: NoteChange, recheck?: () => void): Promise<void> {
         const {path, file, before, after} = change;
-        if (await read(file, path) !== after || !sameFile(file, path) || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+        if (await read(file, path) !== after || !sameFile(file, path) || !editorsAgree(app,file,after)) throw retained(path);
         if (before === undefined) {
             // Only trash a file returned by this invocation's create, still at its original path and bytes.
             checkOriginal();
@@ -319,7 +340,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
                 await vault.process(file, current => {
                     checkOriginal();
                     recheck?.();
-                    if (!sameFile(file, path) || current !== after || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+                    if (!sameFile(file, path) || current !== after || !editorsAgree(app,file,after)) throw retained(path);
                     offered = true;
                     return before;
                 });
@@ -350,7 +371,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
             }
         };
         if ((!rollback || posters.size) && notes.length) {
-            for (const {file, path, after} of notes) if (await read(file, path) !== after || (posters.size && !editorsAgree(app,file,after))) throw retained(path);
+            for (const {file, path, after} of notes) if (await read(file, path) !== after || !editorsAgree(app,file,after)) throw retained(path);
             const verifiedImages: Array<() => void> = [];
             for (const [path, poster] of posters) {
                 try {verifiedImages.push(await poster.verify(changes.get(path)?.file,true));}
@@ -418,7 +439,7 @@ export function createTvImportWriter(app: App, isActive: () => boolean, scope: T
     }
 
     return {
-        ensureFolder, create, edit, checkCurrent, checkCreated, verifyCommit, planFlatSeasons, read, undo: () => restore(false), rollback: () => restore(true),
+        ensureFolder, create, prepareCreate, edit, checkCurrent, checkScope, checkCreated, verifyCommit, planFlatSeasons, read, undo: () => restore(false), rollback: () => restore(true),
         hasPartialWrites: () => posters.size > 0 || uncertain.size > 0 || [...changes.values()].some(canReverse),
         changedTitle(file: TFile) {
             const change = changes.get(file.path);
@@ -435,15 +456,18 @@ export function createTvScopedImportPort(app: App, readSelection: () => MediaFol
     return bindTvScopedImportPort(app, captureTvImportScope(app.vault, readSelection), isActive);
 }
 
-export function bindTvScopedImportPort(app: App, scope: TvImportScope, isActive: () => boolean) {
+export function bindTvScopedImportPort(app: App, scope: TvImportScope, isActive: () => boolean, settings = captureTvSettings(app)) {
     const {vault} = app;
     return (context: App) => {
         if (context !== app) throw new Error('Library: TV import context changed');
-        const journal = createTvImportWriter(app, isActive, scope);
+        const journal = createTvImportWriter(app, isActive, scope, settings);
         const additions = new Map<string, string>();
-        const writer = {...journal, verifyCommit, createSeries: (path: string, content: string, id: number, poster: unknown) => {
+        async function prepareSeries(path: string, content: string, id: number, poster: unknown) {
             if (additions.get(String(id)) !== path) throw retained(path);
-            return journal.create(path,content,undefined,typeof poster === 'string' ? {id: String(id), url: poster} : undefined);
+            return journal.prepareCreate(path,content,undefined,typeof poster === 'string' ? {id: String(id), url: poster} : undefined);
+        }
+        const writer = {...journal, verifyCommit, prepareSeries, async createSeries(...args: Parameters<typeof prepareSeries>) {
+            return (await prepareSeries(...args))();
         }};
 
         function noteAt(path: string): TFile | null {
@@ -460,7 +484,7 @@ export function bindTvScopedImportPort(app: App, scope: TvImportScope, isActive:
             for (const file of vault.getMarkdownFiles()) {
                 const {path} = file;
                 if (!scope.contains(path)) continue;
-                writer.checkCurrent();
+                journal.checkScope();
                 const before = await writer.read(file, path);
                 if (!/^\uFEFF?---(?:\r?\n|$)/u.test(before)) continue;
                 const {fm} = splitMediaFrontmatter(before);

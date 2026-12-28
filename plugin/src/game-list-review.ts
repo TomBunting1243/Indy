@@ -2,6 +2,7 @@ import type {App, TFile} from 'obsidian';
 import {gameFileStamp, scopedGameFiles, type GameFileStamp} from './game-folder-file';
 import {isScopedGameNote, scopedGameProviderId} from './game-note-eligibility';
 import {checkCurrentGameScope, type GameCreationScope} from './media-folders';
+import {reviewTitleCreation} from './title-creation-review';
 import type {CreationRequest} from './media-creation';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {parseMediaLink} from './media-lens-schemas';
@@ -17,6 +18,7 @@ export type GameListReview = Awaited<ReturnType<typeof reviewGamesForList>>;
 /** The rendered review and writer share the original folder and exact Game collection. */
 export async function reviewGamesForList(app: App, {scope, active}: GameListAccess, finding: () => boolean) {
     const {vault} = app, files = scopedGameFiles(vault, scope);
+    const checkCreation = reviewTitleCreation(app, 'game');
     const changed = () => new Error('Library: Games folder contents changed · find titles again');
     const unavailable = () => new Error('Library: Add from a list is closed');
     const check = () => {
@@ -86,8 +88,9 @@ export async function reviewGamesForList(app: App, {scope, active}: GameListAcce
     async function add(requests: readonly Record<string, unknown>[], label: string, viewActive: () => boolean) {
         if (!requests.length || requests.length > 50) throw new Error('Library: add between 1 and 50 titles');
         const {MediaCreationWriter} = await import('./media-creation');
+        const titleSettingsSnapshot = checkCreation();
         const writer = new MediaCreationWriter(app, 'game', 'production', active, undefined, undefined, undefined, scope);
-        const docs = await Promise.all(requests.map(request => writer.prepare({...request, medium: 'game'} as CreationRequest)));
+        const docs = await Promise.all(requests.map(request => writer.prepare({...request, titleSettingsSnapshot, medium: 'game'} as CreationRequest)));
         await verifyBytes(viewActive);
         let began = false;
         const beforeCreate = () => {

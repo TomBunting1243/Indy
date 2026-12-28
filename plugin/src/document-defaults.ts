@@ -8,6 +8,14 @@ export const DOCUMENT_KINDS = {
     'movie-index': 'Movies index', 'tv-index': 'TV index', 'book-index': 'Books index', 'game-index': 'Games index',
 } as const;
 export type DocumentKind = keyof typeof DOCUMENT_KINDS;
+export const titleBlocks: Record<Exclude<DocumentKind, `${string}-index`>, string[]> = {
+    movie: ['review','notes','history','details','connections','box-office','awards','credits','stills'],
+    book: ['review','notes','reading-log','details','highlights','connections','credits'],
+    game: ['review','notes','playthroughs','progress','details','screenshots','commercial-performance','credits','connections'],
+    'tv-show': ['review','notes','seasons','history','details','air-dates','credits','connections'],
+    'tv-season': ['review','notes','episodes','history','details','air-dates','credits','connections'],
+    'tv-episode': ['review','notes','in-season','history','details','air-dates','credits','connections'],
+};
 export interface DocumentTemplate {version: 1; revision: number; body: string}
 export type DocumentDefaults = Partial<Record<DocumentKind, DocumentTemplate>>;
 

@@ -7,6 +7,8 @@ import {ProductionEdits} from '../src/production-edits';
 import {recoveryJournal} from '../src/queue-journal';
 import type {MediaFolderRevision} from '../src/media-folders';
 import {undoToast} from '../src/undo-toast';
+// Keep Vite's initial transform of the lazy picker outside the rendered-control assertion.
+import '../src/playlist-add';
 
 const hides = vi.hoisted(() => vi.fn());
 const menu = vi.hoisted(() => new Map<string, () => void>());

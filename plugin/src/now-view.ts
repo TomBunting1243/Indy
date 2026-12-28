@@ -1,3 +1,5 @@
+import {watchMediaCustomization} from './media-customization';
+import {widgetEnabled, widgetChoice} from './widget-settings';
 import {recentChanges} from './undo-toast';
 import {renderRecentRows,updateRecentAges} from './recent-changes';
 import {paintRowGlyphs,posterSignals,type PosterSignals} from './poster-signals';
@@ -47,8 +49,8 @@ export function nowArtwork(images: NowDependencies['images']) {
  return (note: MediaRow | undefined, glyph: string) => ({path: note?.file.path ?? '', cover: images.display(note?.frontmatter.display_cover ?? note?.frontmatter.Cover ?? note?.frontmatter.poster_url, 'cover', note?.file.path ?? ''), glyph});
 }
 export function localNowQueue(deps: NowDependencies): NowGroup<NowRow> {
- const artwork = nowArtwork(deps.images);
- return {key: 'queue', title: 'Up next', queue: true, rows: queueRows(deps.index).map(r => ({key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
+ const artwork = nowArtwork(deps.images), step = widgetEnabled(deps.app, 'library', 'now.step');
+ return {key: 'queue', title: 'Up next', queue: true, rows: queueRows(deps.index).slice(0, Number(widgetChoice(deps.app, 'library', 'now.queue'))).map(r => ({key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], step && nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
 }
 /** Keep order without reattaching nodes already in their place. Restore focus on older hosts when a row moves. */
 function orderNodes(parent: HTMLElement, nodes: HTMLElement[]): void {
@@ -114,13 +116,14 @@ function renderNowRecent(root:HTMLElement,deps:NowDependencies):HTMLElement|null
  if(!entries.length&&!prior?.querySelector('.library-recent-row'))return null;
  const section=prior??root.createDiv({cls:'library-now-section library-now-recent'});
  if(!section.children.length){section.createDiv({cls:'library-now-section-title',text:'Recent changes'});section.createDiv({cls:'library-recent-list'});}
- const signature=JSON.stringify(entries.map(({id,label,action,at,stale,busy})=>[id,label,action,at,stale,busy]));
+ const limit=Number(widgetChoice(deps.app,'library','recent-changes.limit'));
+ const signature=limit+JSON.stringify(entries.map(({id,label,action,at,stale,busy})=>[id,label,action,at,stale,busy]));
  if(recentSignatures.get(section)===signature)return section;
  recentSignatures.set(section,signature);
  const list=section.querySelector<HTMLElement>('.library-recent-list')!;
- renderRecentRows(list,entries.slice(0,3),()=>{if(!recentChanges().length)section.remove();});
+ renderRecentRows(list,entries.slice(0,limit),()=>{if(!recentChanges().length)section.remove();});
  const see=section.querySelector<HTMLElement>('.library-now-see');
- if(entries.length>3){const button=see??section.createEl('button',{cls:'library-now-see',attr:{type:'button'}});const text=`See all ${entries.length}`;if(button.textContent!==text)button.setText(text);button.onclick=deps.openRecent;}else see?.remove();
+ if(entries.length>limit){const button=see??section.createEl('button',{cls:'library-now-see',attr:{type:'button'}});const text=`See all ${entries.length}`;if(button.textContent!==text)button.setText(text);button.onclick=deps.openRecent;}else see?.remove();
  return section;
 }
 
@@ -221,6 +224,12 @@ export class NowView extends ItemView {
   const schedule=()=>{if(!current()||frame!==undefined)return;if(win)frame=win.requestAnimationFrame(paint);};
   pane.register(()=>{if(frame!==undefined)win?.cancelAnimationFrame(frame);frame=undefined;});
   renderNow(root,deps);
+  const options = () => [widgetChoice(app,'library','recent-changes.limit'),widgetChoice(app,'library','now.queue'),widgetEnabled(app,'library','now.step')].join();
+  let previous = options();
+  pane.register(watchMediaCustomization(app, () => {
+   const next = options();
+   if (next !== previous) {previous = next; schedule();}
+  }));
   let revision = deps.index.mediaScopeRevision;
   pane.register(deps.index.on('changed', paths => {
    if (deps.index.mediaScopeRevision !== revision || affectsNow(paths, deps.index)) schedule();

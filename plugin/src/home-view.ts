@@ -1,3 +1,5 @@
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {collectionPosterSignals, eligibleStatusMedium, watchMediaLabels, watchMovieLabels} from './movie-status-display';
 import {hasMovieEventGrade, showMovieWatchGrades, type WatchGradeTarget} from './home-watch-grades';
 import type {HistorySource} from './title-history-data';
 import {HOME_PATH} from './hub-ownership';
@@ -10,7 +12,7 @@ import type {Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
 import {recentHighlights} from './book-signals';
 import {MEDIA, fmOf, hubProgress, hubSub, names, type ActivityRow} from './dashboard-media';
-import {beginFolio} from './dashboard-hub';
+import {beginFolio, labelCappedShelf} from './dashboard-hub';
 import {glyph, hiddenLabel, hiddenText, menuFrom, typographicCover} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
 import {displayDate, displayGrade} from './display-format';
@@ -59,6 +61,9 @@ export interface HomeDeps {
 /** The month a tap picked survives the live re-render (a note changed), not a reload. */
 const picked = new WeakMap<HTMLElement, string>();
 const homeReleases = new WeakMap<HTMLElement, () => void>();
+// A status write outlives the Home paint that started it. File identity
+// separates renamed or replaced notes from other books with the same title.
+const readingActions = new WeakMap<TFile, {busy: boolean; views: Set<(busy: boolean) => void>}>();
 type CountMode = 'all' | 'unviewed';
 const COUNT_KEY = 'library-home-count';
 const MOTION_WORD: Record<Medium, string> = {movie: 'in queue', tv: 'watching', book: 'reading', game: 'playing'};
@@ -83,6 +88,8 @@ export function withTvProgress(app: App, rows: MediaRow[], read: HomeDeps['readM
 export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () => void {
     homeReleases.get(root)?.();
     const {app} = deps, today = deps.now?.() ?? new Date();
+    const enabled = (key: string) => widgetEnabled(app, 'library', key);
+    const limit = (key: string) => Number(widgetChoice(app, 'library', key + '.limit'));
     const rows = deps.rows();
     // Read once per paint. A partial index still has usable rows and actions.
     const pending = new Set<Medium>(HOME_MEDIA.filter(medium => deps.isMediaPending?.(medium)));
@@ -95,8 +102,9 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     let countMode: CountMode = (() => { try { return app.loadLocalStorage(COUNT_KEY) === 'unviewed' ? 'unviewed' : 'all'; } catch { return 'all'; } })();
     const all = finishes(rows);
     const box = beginFolio(root, 'library-home library-ui');
-    const current = () => homeReleases.get(root) === release && root.isConnected && box.parentElement === root && deps.active?.() !== false;
-    const {section, shelf, listRow} = homeParts(box, deps);
+    const owned = () => homeReleases.get(root) === release && box.parentElement === root && deps.active?.() !== false;
+    const current = () => root.isConnected && owned();
+    const {section, shelf, listRow, statusPosters} = homeParts(box, deps);
 
     /* ------------------------------------------------------------ header: title, facts, Add, a tile per library */
     const total = HOME_MEDIA.reduce((sum, medium) => sum + rows[medium].length, 0);
@@ -150,20 +158,24 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
             if (timeline.isConnected && deps.active?.() !== false) deps.openTimeline?.();
         });
     }
-    const log = actions.createEl('button', {cls: 'lhm-log', attr: {type: 'button'}});
-    glyph(log, 'check-circle');
-    log.appendText('Log…');
-    log.addEventListener('click', () => deps.openLog?.());
-    const add = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
-    glyph(add, 'plus');
-    add.appendText('Add');
-    add.addEventListener('click', () => menuFrom(add, ADD.map(([medium, label, command]) => ({label, icon: MEDIA[medium].icon, run: () =>
-        deps.runCommand(command, {targetFilePath: file.path}).catch(() => { new Notice('Couldn’t open the form. Wait for syncing to finish and try again.'); })}))));
-
+    if (enabled('home.log')) {
+        const log = actions.createEl('button', {cls: 'lhm-log', attr: {type: 'button'}});
+        glyph(log, 'check-circle');
+        log.appendText('Log…');
+        log.addEventListener('click', () => deps.openLog?.());
+    }
+    if (enabled('home.add')) {
+        const add = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
+        glyph(add, 'plus');
+        add.appendText('Add');
+        add.addEventListener('click', () => menuFrom(add, ADD.map(([medium, label, command]) => ({label, icon: MEDIA[medium].icon, run: () =>
+            deps.runCommand(command, {targetFilePath: file.path}).catch(() => { new Notice('Couldn’t open the form. Wait for syncing to finish and try again.'); })}))));
+    }
     const counts: Array<{el: HTMLElement; all: number; unviewed: number; tile: HTMLElement; medium: Medium}> = [];
     const tiles = header.createDiv({cls: 'lhm-tiles', attr: {role: 'navigation'}});
     hiddenLabel(header, tiles, 'Libraries');
-    for (const medium of HOME_MEDIA) {
+    const first = widgetChoice(app, 'library', 'home.first');
+    for (const medium of [...HOME_MEDIA].sort((a,b) => Number(b === first) - Number(a === first))) {
         const def = MEDIA[medium];
         const tile = tiles.createEl('a', {cls: 'lhm-tile', attr: {href: def.hubNote, 'data-href': def.hubNote}});
         tile.addEventListener('click', event => {
@@ -224,21 +236,25 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         }
         const n = countMode === 'all' ? total : counts.reduce((sum, count) => sum + count.unviewed, 0);
         const label = countMode === 'all' ? plural(n, ['title', 'titles']) : `${n.toLocaleString()} not started`;
+        if (!loading && !enabled('home.total')) facts.remove();
         facts.setText(!loading ? label : n ? `Loading · ${label} so far` : countMode === 'all' ? 'Loading titles…' : 'Loading counts…');
     };
     showCounts();
 
     /* ------------------------------------------------------------ shelves */
     const {moving, waiting} = motion, openWaiting = deps.openWaiting;
-    const continueEntries: Array<HomeRow & {meta: string | string[]; progress?: number | null; link?: TFile; title?: string; signals?: false}> = moving.map(entry => ({...entry, progress: hubProgress(MEDIA[entry.medium], entry.row), meta: continueMeta(entry, today)}));
+    const showProgress = enabled('continue.progress'), playlistProgress = enabled('followed-playlists.progress'), playlistNext = enabled('followed-playlists.next');
+    const continueEntries: Array<HomeRow & {meta: string | string[]; progress?: number | null; link?: TFile; title?: string; signals?: false}> =
+        (enabled('continue.movies') ? moving : moving.filter(entry => entry.medium !== 'movie')).map(entry =>
+            ({...entry, progress: showProgress ? hubProgress(MEDIA[entry.medium], entry.row) : null, meta: continueMeta(entry, today)}));
     const followed = (deps.followed?.() ?? []).filter(state => state.next && state.done < state.total).map(state => {
         const next = state.next!, fm = app.metadataCache.getFileCache(next)?.frontmatter ?? {}, medium = playlistMemberMedium(fm, next, state.memberFolder) as Medium;
-        return {row: {file: next, frontmatter: fm, title: String(fm.Title ?? next.basename).replace(/\s*\(\d{4}\)$/u, ''), year: String(fm.Year ?? '')}, medium, link: state.file, title: state.title, signals: false as const, progress: state.done / state.total, meta: `${state.done} of ${state.total} · Next: ${String(fm.Title ?? next.basename).replace(/\s*\(\d{4}\)$/u, '')}`};
+        return {row: {file: next, frontmatter: fm, title: String(fm.Title ?? next.basename).replace(/\s*\(\d{4}\)$/u, ''), year: String(fm.Year ?? '')}, medium, link: state.file, title: state.title, signals: false as const, progress: playlistProgress ? state.done / state.total : null, meta: `${state.done} of ${state.total}` + (playlistNext ? ` · Next: ${String(fm.Title ?? next.basename).replace(/\s*\(\d{4}\)$/u, '')}` : '')};
     }).filter(entry => !!entry.medium && deps.canOpen?.(entry.medium, entry.row.file) !== false);
     const beforeMovies = continueEntries.findIndex(entry => entry.medium === 'movie');
     continueEntries.splice(beforeMovies < 0 ? continueEntries.length : beforeMovies, 0, ...followed);
     // Feature scout 5: when everything in motion has gone quiet, the card stays to hold the decision.
-    const continued = shelf('Continue', continueEntries.slice(0, 16), continueEntries.length, true, false, {continueSignals: true, partial: loading})
+    const continued = shelf('Continue', continueEntries.slice(0, 16), continueEntries.length, true, {continueSignals: true, partial: loading, limit: limit('continue')})
         ?? (waiting.length && openWaiting ? section(box, 'Continue').card : null);
     continued?.addClass('lhm-continue');
     if (continued && openWaiting && waiting.length) attentionRow(continued.createDiv({cls: 'library-attention'}), waitingLabel(waiting.length), () => openWaiting(waiting));
@@ -249,38 +265,67 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         items.forEach((item, i) => item.toggleClass('is-hidden', i >= limit));
         if (total > limit) seeAll(head, total, open => items.forEach((item, i) => item.toggleClass('is-hidden', !open && i >= limit)));
     };
+    // Keep a shortened preview expandable up to the stock list size. Use
+    // hidden independently of the pending Start reading action's is-hidden.
+    const foldPreview = (head: HTMLElement, list: HTMLElement, limit: number) => {
+        if (list.childElementCount <= limit) return;
+        const extra = [...list.children].slice(limit);
+        const show = (open: boolean) => extra.forEach(item => {(item as HTMLElement).hidden = !open;});
+        show(false);
+        const more = seeAll(head, list.childElementCount, show);
+        labelCappedShelf(more, 'Show more');
+        return more;
+    };
     const fresh = deps.tvAiring?.fresh(rows.tv, today) ?? [];
     if (fresh.length) {
         const {card, head} = section(box, 'New episodes', fresh.length, pending.has('tv'));
         const list = card.createDiv({cls: 'lhm-list'});
-        for (const {row, news, date} of fresh) listRow(list, {row, medium: 'tv'}, `Latest aired ${displayDate(date, date.slice(0, 4) !== String(today.getFullYear()))}`, news.kind === 'episodes' ? `${news.n} new` : `Season ${news.season} is out`, 'is-blue');
-        fold(head, list, fresh.length, 5);
+        const dates = enabled('new-episodes.date');
+        for (const {row, news, date} of fresh) listRow(list, {row, medium: 'tv'}, dates ? `Latest aired ${displayDate(date, date.slice(0, 4) !== String(today.getFullYear()))}` : '', news.kind === 'episodes' ? `${news.n} new` : `Season ${news.season} is out`, 'is-blue');
+        fold(head, list, fresh.length, limit('new-episodes'));
         checked(card);
     }
     /* Book notes with a recent highlight date can be moved to Continue in one tap. */
+    const releaseActions: Array<() => void> = [];
     const highlighted = deps.startReading ? recentHighlights(rows.book, today) : [];
     if (highlighted.length) {
-        const {card} = section(box, 'Highlighted lately', highlighted.length, pending.has('book'));
+        const {card, head} = section(box, 'Highlighted lately', highlighted.length, pending.has('book'));
         const list = card.createDiv({cls: 'lhm-list'});
         for (const {row, time} of highlighted.slice(0, 5)) {
             const line = list.createDiv({cls: 'lhm-row-action'});
-            listRow(line, {row, medium: 'book'}, `Highlighted ${engagedAge(time, today.getTime()).toLowerCase()}`, '');
-            const start = line.createEl('button', {text: 'Start reading', attr: {type: 'button'}});
-            start.addEventListener('click', () => {
-                if (deps.canOpen?.('book', row.file) === false) return;
-                start.disabled = true;
-                line.addClass('is-hidden');
-                void deps.startReading?.(row).catch((error: unknown) => {
-                    start.disabled = false;
-                    line.removeClass('is-hidden');
+            listRow(line, {row, medium: 'book'}, enabled('highlighted-lately.date') ? `Highlighted ${engagedAge(time, today.getTime()).toLowerCase()}` : '', '');
+            const target = row.file, path = target.path;
+            const start = line.createEl('button', {text: 'Start reading', attr: {type: 'button', 'data-library-focus-key': 'start-reading:' + path}});
+            const action = readingActions.get(target) ?? {busy:false, views:new Set<(busy: boolean) => void>()};
+            readingActions.set(target, action);
+            const paint = (busy: boolean) => {start.disabled = busy; line.toggleClass('is-hidden', busy);};
+            action.views.add(paint);
+            releaseActions.push(() => action.views.delete(paint));
+            paint(action.busy);
+            const begin = async () => {
+                if (!current() || action.busy || target.path !== path || app.vault.getFileByPath(path) !== target ||
+                    deps.canOpen?.('book', target) === false || !deps.startReading) return;
+                action.busy = true;
+                for (const view of action.views) view(true);
+                try {
+                    await deps.startReading(row);
+                } catch (error) {
+                    for (const view of action.views) view(false);
                     new Notice(error instanceof Error && 'uncertainPaths' in error
                         ? toastMessage(error)
                         : 'Couldn’t change that note · try again');
-                });
-            });
+                } finally {
+                    action.busy = false;
+                }
+            };
+            start.addEventListener('click', () => {void begin();});
         }
+        foldPreview(head, list, limit('highlighted-lately'));
     }
-    shelf('Recently added', recentlyAdded(rows, 16).map(entry => ({...entry, meta: `${MEDIUM_NOUN[entry.medium]} · ${displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear()))}`})));
+    const dates = enabled('recently-added.date');
+    shelf('Recently added', recentlyAdded(rows, 16).map(entry => ({...entry, meta: dates
+        ? `${MEDIUM_NOUN[entry.medium]} · ${displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear()))}`
+        : MEDIUM_NOUN[entry.medium]})), undefined, false, {limit: limit('recently-added')});
 
     /* ------------------------------------------------------------ the year so far, and twelve months */
     const year = section(box, `${today.getFullYear()} so far`, thisYear, loading);
@@ -299,9 +344,9 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         }
         tile.createDiv({cls: 'lhm-stat-label', text: statWords[stat.medium]});
         const previous = `Last year by now: ${stat.lastYear.toLocaleString()}`;
-        tile.createDiv({cls: 'lhm-stat-compare', text: !partial ? previous : stat.lastYear ? `${previous} so far` : 'Loading…'});
+        if (enabled('this-year.compare')) tile.createDiv({cls: 'lhm-stat-compare', text: !partial ? previous : stat.lastYear ? `${previous} so far` : 'Loading…'});
     }
-    const hours = filmHours(all, today);
+    const hours = enabled('this-year.hours') && filmHours(all, today);
     if (hours) {
         const tile = stats.createDiv({cls: 'lhm-stat'});
         const partial = pending.has('movie');
@@ -368,8 +413,14 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         columns.set(bar.key, column);
     }
     // The key names each colour (identity is never colour alone); a medium with no finishes in the twelve months stays out.
-    const key = chart.createDiv({cls: 'lhm-key', attr: {'aria-hidden': 'true'}});
-    for (const medium of HOME_MEDIA) if (bars.some(bar => bar.counts[medium])) { const item = key.createSpan({cls: 'lhm-key-item'}); item.createSpan({cls: `lhm-key-dot is-${medium}`}); item.createSpan({text: MEDIA[medium].noun[1].replace(/^./u, c => c.toUpperCase())}); }
+    if (enabled('last-twelve-months.legend')) {
+        const key = chart.createDiv({cls: 'lhm-key', attr: {'aria-hidden': 'true'}});
+        for (const medium of HOME_MEDIA) if (bars.some(bar => bar.counts[medium])) {
+            const item = key.createSpan({cls: 'lhm-key-item'});
+            item.createSpan({cls: `lhm-key-dot is-${medium}`});
+            item.createSpan({text: MEDIA[medium].noun[1].replace(/^./u, c => c.toUpperCase())});
+        }
+    }
     plot.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse' && !scrub) showPicked(); });
     const preview = (x: number) => {
         if (!scrub) return;
@@ -407,7 +458,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
 
     /* ------------------------------------------------------------ recently finished (or the picked month), coming up */
     const past = pastThisMonth(all, today);
-    shelf(`${monthName(dayKey(today).slice(0, 7), false)} in past years`, past.map(entry => ({...entry, meta: [entry.date.slice(0, 4), entry.rewatch ? entry.medium === 'book' ? 'Reread' : 'Rewatch' : ''].filter(Boolean).join(' · ')})), past.length, true, false, {partial: loading});
+    shelf(`${monthName(dayKey(today).slice(0, 7), false)} in past years`, past.map(entry => ({...entry, meta: [entry.date.slice(0, 4), entry.rewatch ? entry.medium === 'book' ? 'Reread' : 'Rewatch' : ''].filter(Boolean).join(' · ')})), past.length, true, {partial: loading, limit: limit('past-years')});
 
     const lists = box.createDiv({cls: 'lhm-lists'});
     const finishedCard = section(lists, 'Recently finished');
@@ -419,42 +470,65 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     }
     const clear = finishedCard.head.createEl('button', {cls: 'lhm-clear', text: 'Show recent', attr: {type: 'button'}});
     clear.addEventListener('click', () => { selected = ''; picked.delete(root); for (const el of columns.values()) el.setAttribute('aria-pressed', 'false'); showPicked(); drawFinished(); });
+    const grades = enabled('recently-finished.grade');
+    const recentLimit = limit('recently-finished');
+    let moreFinished: HTMLButtonElement | undefined;
     let finishedPaint = 0;
     function drawFinished(): void {
         const paint = ++finishedPaint;
+        moreFinished?.remove();
         finishedList.empty();
         const month = selected;
         finishedCard.heading.setText(month ? monthName(month) : 'Recently finished');
         clear.toggleClass('is-hidden', !month);
-        const entries: Finish[] = month ? all.filter(entry => entry.date.startsWith(month) && entry.date <= dayKey(today)) : all.filter(entry => entry.date <= dayKey(today)).slice(0, 8);
+        const entries: Finish[] = month ? all.filter(entry => entry.date.startsWith(month) && entry.date <= dayKey(today)) : all.filter(entry => entry.date <= dayKey(today)).slice(0, Math.max(8, recentLimit));
         if (!entries.length) { finishedList.createDiv({cls: 'lhm-empty', text: loading ? loadingHistory : month ? `Nothing finished in ${monthName(month, false)}` : 'No finished titles yet. Open a title to log a finish.'}); return; }
         const targets: WatchGradeTarget[] = [];
         for (const entry of entries) {
             const meta = [MEDIUM_NOUN[entry.medium], displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear())), entry.rewatch ? entry.medium === 'book' ? 'Reread' : 'Rewatch' : ''].filter(Boolean).join(' · ');
-            const link = listRow(finishedList, entry, meta, displayedFinishGrade(entry, deps.historySource));
-            if (entry.medium === 'movie') targets.push({entry, link});
+            const link = listRow(finishedList, entry, meta, grades ? displayedFinishGrade(entry, deps.historySource) : '');
+            if (grades && entry.medium === 'movie') targets.push({entry, link});
         }
+        if (!month) moreFinished = foldPreview(finishedCard.head, finishedList, recentLimit);
         if (targets.length && deps.historySource) {
             void showMovieWatchGrades(deps.historySource, targets, () => current() && paint === finishedPaint);
         }
     }
 
-    const upcoming = comingUp(rows, today, 30, deps.tvAiring?.upcoming(rows.tv, today));
+    const days = Number(widgetChoice(app, 'library', 'coming-up.days'));
+    const through = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days));
+    // Episode notices arrive preselected for the stock month. Narrow those too.
+    const upcoming = comingUp(rows, today, days, deps.tvAiring?.upcoming(rows.tv, today)).filter(entry => days === 30 || entry.date <= through);
     if (upcoming.length) {
         const soon = section(lists, 'Coming up', upcoming.length, loading);
         const list = soon.card.createDiv({cls: 'lhm-list'});
         for (const entry of upcoming) listRow(list, entry, `${entry.label ?? MEDIUM_NOUN[entry.medium]} · ${dueIn(entry.date, today)}`, displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear())));
-        fold(soon.head, list, upcoming.length, 8);
+        fold(soon.head, list, upcoming.length, limit('coming-up'));
         checked(soon.card);
     }
 
     const strip = continued?.querySelector<HTMLElement>('.lhm-continue-signals');
     const stopFade = strip && watchContinue(root, strip, current);
+    // A retained Home can be off-screen while settings change. Update only the
+    // affected signal rows, keeping images, focus, shelf positions and filters.
+    const repaint = () => {
+        if (!owned()) return;
+        for (const [cover, poster] of statusPosters) {
+            const signals = collectionPosterSignals(app, fmOf(poster.row), poster.medium);
+            if (signals.word === poster.word || !box.contains(cover)) continue;
+            paintPosterSignals(cover, signals);
+            poster.word = signals.word;
+        }
+    };
+    const stopLabels = [...new Set([...statusPosters.values()].map(poster => poster.medium))].map(medium =>
+        medium === 'movie' ? watchMovieLabels(app, repaint) : watchMediaLabels(app, repaint, medium));
     function release(): void {
         if (homeReleases.get(root) !== release) return;
         homeReleases.delete(root);
         view.removeEventListener('keydown', moveCount);
         stopFade?.();
+        for (const stop of releaseActions) stop();
+        for (const stop of stopLabels) stop();
     }
     homeReleases.set(root, release);
     drawFinished();
@@ -516,6 +590,7 @@ export function displayedFinishGrade(entry: Finish, source?: HistorySource): str
 /** Home and the yearly page share the same shelves, covers, title links and rows. */
 export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover' | 'canOpen'>) {
     const {app} = deps;
+    const statusPosters = new Map<HTMLElement, HomeRow & {word: string}>();
     const open = (target: TFile, event: MouseEvent | KeyboardEvent) => { void app.workspace.getLeaf(event.metaKey || event.ctrlKey).openFile(target); };
 
     const titleLink = (parent: HTMLElement, cls: string, target: TFile, medium?: Medium, next?: TFile) => {
@@ -558,7 +633,7 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
         return {card, head, heading};
     };
 
-    const shelf = (title: string, entries: Array<HomeRow & {meta: string | string[]; progress?: number | null; link?: TFile; title?: string; signals?: false}>, count?: number, quietStatus = false, expandable = false, options: {continueSignals?: boolean; partial?: boolean} = {}) => {
+    const shelf = (title: string, entries: Array<HomeRow & {meta: string | string[]; progress?: number | null; link?: TFile; title?: string; signals?: false}>, count?: number, quietStatus = false, options: {continueSignals?: boolean; partial?: boolean; limit?:number} = {}) => {
         if (!entries.length) return null;
         const {card, head} = section(box, title, count, options.partial);
         const strip = card.createDiv({cls: 'fp-flow lhm-flow'});
@@ -575,9 +650,15 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
                 if (entry.progress != null) cover.createDiv({cls: 'fp-cover-bar'}).createSpan().setCssProps({width: `${Math.round(Math.min(1, Math.max(0, entry.progress)) * 100)}%`});
                 if (entry.signals !== false) {
                     if (options.continueSignals) {
-                        const signals = posterSignals(fmOf(entry.row), entry.medium, {status: false});
+                        const signals = collectionPosterSignals(app, fmOf(entry.row), entry.medium, {status: false});
                         paintPosterSignals(compact ? item : cover, {...signals, downloaded: false});
-                    } else paintPosterSignals(cover, posterSignals(fmOf(entry.row), entry.medium, {status: !quietStatus}));
+                    } else {
+                        const eligible = !quietStatus && eligibleStatusMedium(entry.medium, fmOf(entry.row), entry.row.file.path);
+                        const signals = eligible ? collectionPosterSignals(app, fmOf(entry.row), entry.medium)
+                            : posterSignals(fmOf(entry.row), entry.medium, {status: !quietStatus});
+                        paintPosterSignals(cover, signals);
+                        if (eligible && signals.word) statusPosters.set(cover, {row: entry.row, medium: entry.medium, word: signals.word});
+                    }
                 }
             };
             paint(coverInto(item, entry, false, paint));
@@ -597,17 +678,27 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
                 for (const piece of entry.meta) meta.createSpan({cls: 'lhm-meta-piece', text: piece});
             } else if (entry.meta) item.createDiv({cls: 'fp-season-meta', text: entry.meta});
         };
-        entries.slice(0, expandable ? 16 : entries.length).forEach(draw);
-        if (expandable && entries.length > 16) seeAll(head, entries.length, open => {
-            if (open) {
-                const width = strip.firstElementChild?.getBoundingClientRect().width;
-                if (width) strip.setCssProps({'--lhm-see-all-column': `${width}px`});
-                entries.slice(16).forEach(draw);
-            } else {
-                [...strip.children].slice(16).forEach(item => item.remove());
-            }
-            strip.toggleClass('is-expanded', open);
-        });
+        const limit = options.limit || entries.length;
+        // Only Recently added has live status labels. Keep its bounded set of
+        // posters mounted and defer drawing longer shelves until expansion.
+        const retain = !quietStatus;
+        entries.slice(0, retain ? entries.length : limit).forEach(draw);
+        if (entries.length > limit) {
+            const extra = () => [...strip.children].slice(limit);
+            const fold = (open: boolean) => {
+                if (open) {
+                    const width = strip.firstElementChild?.getBoundingClientRect().width;
+                    if (width) strip.setCssProps({'--lhm-see-all-column': `${width}px`});
+                }
+                if (retain) extra().forEach(item => {(item as HTMLElement).hidden = !open;});
+                else if (open) entries.slice(limit).forEach(draw);
+                else extra().forEach(item => item.remove());
+                strip.toggleClass('is-expanded', open);
+            };
+            if (retain) fold(false);
+            const more = seeAll(head, entries.length, fold);
+            if (entries.length === 16) labelCappedShelf(more);
+        }
         return card;
     };
     function listRow(parent: HTMLElement, entry: HomeRow, meta: string, trailing: string, trailingClass = '') {
@@ -615,9 +706,9 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
         coverInto(item, entry).addClass('lhm-thumb');
         const copy = item.createDiv({cls: 'lhm-row-copy'});
         copy.createDiv({cls: 'lhm-row-title', text: entry.row.title});
-        copy.createDiv({cls: 'lhm-row-meta', text: meta});
+        if (meta) copy.createDiv({cls: 'lhm-row-meta', text: meta});
         if (trailing) item.createDiv({cls: `lhm-row-trailing ${trailingClass}`, text: trailing});
         return item;
     }
-    return {section, shelf, listRow, titleLink, coverInto, open};
+    return {section, shelf, listRow, titleLink, coverInto, open, statusPosters};
 }

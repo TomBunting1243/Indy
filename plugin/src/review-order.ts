@@ -6,6 +6,7 @@ import {quickNoteCallout, quickNoteCalloutOf, summaryCalloutsOf} from './note-ca
 import {validWatchDate} from './watch-date-valid';
 import {inspectMarkdown, type MarkdownRegions} from './markdown-regions';
 import {listContent, listScope} from './markdown-list';
+import {movieWritingSlot, movieWritingStamp} from './movie-writing-marker';
 
 export const TOP_SECTIONS = ['Quick note', 'Review', 'Notes'] as const;
 export type TopSection = typeof TOP_SECTIONS[number];
@@ -47,13 +48,41 @@ function isReviewPlaceholder(payload: string): boolean {
     return reviewPlaceholder.test(payload.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/gu, ''));
 }
 
+const stampLike = /^ {0,3}<!--[ \t]*library-movie-writing\b/iu;
+
+/** A physical history scan and a guarded Markdown scan must see the same
+ * delimiters, including lone receipts, at identical source offsets. */
+function inspectMarkers(body: string, visit: Parameters<typeof inspectMarkdown>[1], regions: MarkdownRegions) {
+    const dollars = /^ {0,3}\$[ \t]*\r?$/mu.test(body);
+    const html = /<\/?[a-z]/iu.test(body);
+    if (!dollars && !html) {inspectMarkdown(body,visit,regions); return;}
+    const offsets: number[] = [];
+    const marker = (text: string) => slotLike.test(text) || stampLike.test(text);
+    inspectMarkdown(body, (text, at, hidden) => {
+        if (!hidden && marker(text)) offsets.push(at);
+        visit(text,at,hidden);
+    }, regions);
+    const verify = (standaloneDollar: boolean, standaloneDetailsClose: boolean) => {
+        let index = 0;
+        inspectMarkdown(body, (text, at, hidden) => {
+            if (!hidden && marker(text) && offsets[index++] !== at) ambiguousWriting();
+        }, {standaloneDollar,standaloneDetailsClose});
+        if (index !== offsets.length) ambiguousWriting();
+    };
+    // Quick note and plain layout also use the two switches independently.
+    const dollar = !!regions.standaloneDollar, details = !!regions.standaloneDetailsClose;
+    if (dollars) verify(!dollar,details);
+    if (html) verify(dollar,!details);
+    if (dollars && html) verify(!dollar,!details);
+}
+
 /** Only exact standalone top-level comments can own an editable document block. */
 export function documentSlots(body: string, regions: MarkdownRegions = reviewWriteRegions): DocumentSlot[] {
     if (!/folio-slot/iu.test(body)) return [];
     const slots: DocumentSlot[] = [];
     const inList = listScope();
     let open: Pick<DocumentSlot, 'name' | 'start' | 'from'> | undefined;
-    inspectMarkdown(body, (line, at, hidden) => {
+    inspectMarkers(body, (line, at, hidden) => {
         if (hidden || inList(line) || !slotLike.test(line)) return;
         const marker = slotMarker.exec(line);
         if (!marker) return reviewError();
@@ -72,6 +101,38 @@ export function documentSlots(body: string, regions: MarkdownRegions = reviewWri
     }, regions);
     if (open) return reviewError();
     return slots;
+}
+
+function ambiguousWriting(): never {
+    throw Error('Check the writing markers before editing this note.');
+}
+
+/** Body offsets only. A changed checksum still protects handwritten prose.
+ * Only visible, standalone markers count, never fenced or inline examples. */
+export function movieWritingBoundary(body: string, slots?: readonly DocumentSlot[]) {
+    if (!body.includes(movieWritingSlot) && !/library-movie-writing/iu.test(body)) return;
+    const markers: number[] = [], stamps: number[] = [];
+    inspectMarkers(body, (line, at, hidden) => {
+        if (hidden) return;
+        if (stampLike.test(line)) stamps.push(at);
+        if (slotLike.test(line) && line.includes(movieWritingSlot)) markers.push(at);
+    }, reviewWriteRegions);
+    if (!markers.length && !stamps.length) return;
+    if (markers.length !== 2 || stamps.length !== 1) return ambiguousWriting();
+    const slot = (slots ?? documentSlots(body)).find(item => item.name === movieWritingSlot);
+    const at = stamps[0];
+    if (!slot || slot.start !== markers[0] || slot.to !== markers[1] || at < slot.from || at >= slot.to ||
+        !body.startsWith(movieWritingStamp, at) || !/\r?\n\r?\n$/u.test(body.slice(slot.from, at)) ||
+        !/^[a-f0-9]{16} -->\r?\n\r?\n$/u.test(body.slice(at + movieWritingStamp.length, slot.to))) return ambiguousWriting();
+    return slot;
+}
+
+/** Literal layout rows have independent identities and no checksum. The
+ * generated row alone must prove its stamp, even if its edges were lost. */
+export function writingSlots(body: string) {
+    const slots = /folio-slot[ \t]*:[ \t]*writing/iu.test(body) ? documentSlots(body) : [];
+    movieWritingBoundary(body,slots);
+    return slots.filter(slot => slot.name.startsWith('writing-'));
 }
 
 function containingSlot(slots: readonly DocumentSlot[], at: number): boolean {
@@ -327,6 +388,10 @@ export function reviewSection(body: string, regions?: MarkdownRegions) {
 function writableReviewSection(body: string) {
     const shown = reviewSection(body), guarded = reviewSection(body, reviewWriteRegions);
     if (shown?.at !== guarded?.at || shown?.after !== guarded?.after || shown?.end !== guarded?.end) return reviewError();
+    // A personal heading can put the only surviving stamp beyond the apparent
+    // Review while the preceding paragraph still looks like review prose.
+    try {movieWritingBoundary(body);}
+    catch {return reviewError();}
     return guarded;
 }
 
@@ -385,9 +450,10 @@ function reviewPrefix(prefix: string, nl: string) {
 }
 
 /** Append a new review without rewriting existing paragraphs or adjacent sections. */
-export function appendReview(content: string, review: string, title: ReviewTitle = 'Review'): string {
+export function appendReview(content: string, review: string, title: ReviewTitle = 'Review',
+    nl = content.includes('\r\n') ? '\r\n' : '\n'): string {
     if (!review.trim()) return content;
-    const nl = content.includes('\r\n') ? '\r\n' : '\n', value = reviewDraft(review, nl);
+    const value = reviewDraft(review, nl);
     const prefix = frontmatter.exec(content)?.[0] ?? '', body = content.slice(prefix.length);
     const target = writableReviewSection(body);
     if (!target) return reviewPrefix(prefix, nl) + insertWritableReview(body, title, value, nl);

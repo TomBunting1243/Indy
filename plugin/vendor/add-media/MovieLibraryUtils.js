@@ -530,6 +530,12 @@ async function replaceExistingMovie(host, file, payload, options) {
         // The scoped picker never sends legacy Notes. Do not pass a reminder through the prose writer.
         if (String(payload.notes || "").trim()) throw new Error("Movie Add: save Notes separately from Review later.");
         movie.after = scoped.deferMovieReview(movie.after, movie.path, options.tp.date.now("YYYY-MM-DD"));
+    } else if (captured && scoped) {
+        // The scoped picker sends Review only. Its Markdown writer works on
+        // original bytes, including mixed endings in signed Movie writing.
+        if (String(payload.notes || "").trim()) throw new Error("Movie Add: save Notes separately from Review.");
+        const {body} = splitMediaFrontmatter(movie.after);
+        movie.after = movie.after.slice(0, movie.after.length - body.length) + applyCapturedBody(body, file, payload, options);
     } else if (captured) {
         const {body} = splitMediaFrontmatter(movie.after);
         const usesCRLF = movie.before.includes("\r\n");

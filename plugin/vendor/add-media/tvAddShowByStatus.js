@@ -335,7 +335,10 @@ ${crew || "No production data available."}
             .sort((a, b) => Number(a.season_number) - Number(b.season_number));
     }
 
-    async function ensureSeasonNotes(show, folderPath, showNoteLinkPath, meta, details, targetStatus, planned) {
+    // Stage templates for the complete selection before any folder, poster or
+    // note is published. The journal still rechecks each destination on Save.
+    const publish = [];
+    async function planSeasonNotes(show, folderPath, showNoteLinkPath, meta, details, targetStatus, planned) {
         const seasons = positiveSeasons(details);
         let folderReady = false;
         if (seasons.length) writer.checkCurrent();
@@ -378,13 +381,16 @@ ${crew || "No production data available."}
                 targetStatus
             });
             const shaped = shapeNote(content, "tv-season");
-            // Rollback retains folders. Wait for a verified season before creating its parent.
-            if (!folderReady) {
-                await writer.ensureFolder(folderPath);
-                folderReady = true;
-            }
-            await writer.ensureFolder(seasonPaths.folderPath);
-            await writer.create(seasonPaths.notePath, shaped);
+            const create = await writer.prepareCreate(seasonPaths.notePath, shaped);
+            publish.push(async () => {
+                if (scoped.noteAt(seasonPaths.legacyNotePath)) throw new Error("Library: a TV season appeared during import");
+                if (!folderReady) {
+                    await writer.ensureFolder(folderPath);
+                    folderReady = true;
+                }
+                await writer.ensureFolder(seasonPaths.folderPath);
+                await create();
+            });
         }
 
         return seasonSummaries;
@@ -478,17 +484,24 @@ ${crew || "No production data available."}
         }
     }
 
+    async function planEdit(match, update, completedMeta) {
+        const {file, path} = match;
+        const draft = await shapeSeriesDraft(file, match.before, update);
+        publish.push(async () => {
+            await writer.edit(file, async before => {
+                if (before !== match.before || file.path !== path) {
+                    throw new Error(`Library: TV series changed during import · ${path}`);
+                }
+                return draft;
+            }, targetStatus === "Completed" ? completedMeta?.rating : undefined);
+            files.push(file);
+        });
+    }
+
     async function completeLocalSeries(show, completedMeta, queueRef) {
         const match = await scoped.findSeries(show.id);
         if (!match) throw new Error("Library: selected TV series is unavailable");
-        const { file, path } = match;
-        await writer.edit(file, (before) => {
-            if (before !== match.before || file.path !== path) {
-                throw new Error(`Library: TV series changed during import · ${path}`);
-            }
-            return shapeSeriesDraft(file, before, (fm) => applyStatusOnlyMetadata(fm, completedMeta, queueRef));
-        }, targetStatus === "Completed" ? completedMeta?.rating : undefined);
-        return file;
+        await planEdit(match, fm => applyStatusOnlyMetadata(fm, completedMeta, queueRef), completedMeta);
     }
 
     async function upsertShow(show, completedMeta = null, queueRef = { value: null }) {
@@ -504,7 +517,7 @@ ${crew || "No production data available."}
         const legacyFilePath = `${tvRoot}/${fileName}.md`;
         const match = await scoped.findSeries(show.id, filePath, legacyFilePath);
         if (match) {
-            const { file: existingFile, path: existingPath } = match;
+            const { path: existingPath } = match;
             const update = (fm) => applyCanonicalMetadata(fm, show, meta, completedMeta, queueRef);
             let planned;
             if (existingPath.slice(0, existingPath.lastIndexOf("/")) === tvRoot) {
@@ -518,16 +531,11 @@ ${crew || "No production data available."}
                 }
                 writer.planFlatSeasons(match, show.id, sibling, planned);
             }
-            await writer.edit(existingFile, (before) => {
-                if (before !== match.before || existingFile.path !== existingPath) {
-                    throw new Error(`Library: TV series changed during import · ${existingPath}`);
-                }
-                return shapeSeriesDraft(existingFile, before, update);
-            }, targetStatus === "Completed" ? completedMeta?.rating : undefined);
+            await planEdit(match, update, completedMeta);
             const showNoteLinkPath = existingPath.replace(/\.md$/i, "");
             const existingSeriesFolder = planned ? showNoteLinkPath : existingPath.slice(0, existingPath.lastIndexOf("/"));
-            await ensureSeasonNotes(show, existingSeriesFolder, showNoteLinkPath, meta, details, targetStatus, planned);
-            return existingFile;
+            await planSeasonNotes(show, existingSeriesFolder, showNoteLinkPath, meta, details, targetStatus, planned);
+            return;
         }
 
         const queuePosition = targetStatus === "Queue"
@@ -539,7 +547,7 @@ ${crew || "No production data available."}
         }
 
         const showNoteLinkPath = filePath.replace(/\.md$/i, "");
-        const seasonSummaries = await ensureSeasonNotes(
+        const seasonSummaries = await planSeasonNotes(
             show,
             folderPath,
             showNoteLinkPath,
@@ -559,18 +567,21 @@ ${crew || "No production data available."}
 
         const shaped = shapeNote(content, "tv-show");
         const draft = await shapeSeriesDraft({path: filePath, basename: fileName}, shaped);
-        await writer.ensureFolder(folderPath);
-        if (await scoped.findSeries(show.id, filePath, legacyFilePath)) {
-            throw new Error(`Library: a matching TV series appeared during import · ${filePath}`);
-        }
-        const file = writer.createSeries ? await writer.createSeries(filePath, draft, show.id, show.poster) : await writer.create(filePath, draft);
-        created++;
-        return file;
+        const create = await writer.prepareSeries(filePath, draft, show.id, show.poster);
+        publish.push(async () => {
+            await writer.ensureFolder(folderPath);
+            if (await scoped.findSeries(show.id, filePath, legacyFilePath)) {
+                throw new Error(`Library: a matching TV series appeared during import · ${filePath}`);
+            }
+            files.push(await create());
+            created++;
+        });
     }
 
     let created = 0;
     const files = [];
     try {
+        writer.checkCurrent();
         // Validate every consent before the first scoped Completed write.
         const completions = targetStatus === "Completed" ? shows.map(show => {
             const entry = scopedCompletions.get(show);
@@ -583,10 +594,10 @@ ${crew || "No production data available."}
         };
         for (const [index, show] of shows.entries()) {
             const completed = completions?.[index] ?? null;
-            files.push(completed && show.source === "local"
-                ? await completeLocalSeries(show, completed, queueRef)
-                : await upsertShow(show, completed, queueRef));
+            if (completed && show.source === "local") await completeLocalSeries(show, completed, queueRef);
+            else await upsertShow(show, completed, queueRef);
         }
+        for (const save of publish) await save();
         await writer.verifyCommit();
         if (options.suppressOpen === false && files.length) await app.workspace.getUnpinnedLeaf().openFile(files[files.length - 1]);
         return { files, failures: [], undo: writer.undo, savedKind: created === files.length ? "add" :

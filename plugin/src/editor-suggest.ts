@@ -1,9 +1,11 @@
+import {widgetEnabled} from './widget-settings';
+import {displayGrade} from './display-format';
+import {eligibleStatusMedium,statusText} from './movie-status-display';
 import {EditorSuggest, Platform, setIcon, type App, type Editor, type EditorPosition, type EditorSuggestContext, type EditorSuggestTriggerInfo, type TFile} from 'obsidian';
 import type {LibraryIndex, MediaRow} from './library-index';
-import {displayStatus} from './display-format';
 import {editorMedia, statusTone} from './editor-media';
-import {fold, parse, run, suggest, type FacetValue, type Schema, type Suggestion} from './lens';
-import {names, movieLibrarySchema, tvLibrarySchema, bookLibrarySchema, gameLibrarySchema, type LibrarySchemaRow, type Medium} from './media-lens-schemas';
+import {fold, parseTyped, run, suggest, type FacetValue, type Schema, type Suggestion} from './lens';
+import {validGrade, indexMediaStatuses, schema as librarySchema, names, movieLibrarySchema, tvLibrarySchema, bookLibrarySchema, gameLibrarySchema, type LibrarySchemaRow, type Medium} from './media-lens-schemas';
 import {loadChunk} from './module-loader';
 import {editorComposing} from './host-seams';
 import {isTrackingPath} from './tracking-fence';
@@ -18,7 +20,7 @@ export interface LibraryEditorSuggestOptions {
 }
 export type SuggestionIndex = Pick<LibraryIndex, 'rows' | 'on'> & Partial<Pick<LibraryIndex,
     'isMediaPending' | 'ready' | 'scopedFolderPath' | 'mediaScopeRevision' | 'isScopedMember' | 'scopedMovieFolderPath' | 'movieScopeRevision' | 'isScopedMovieMember'>> & {readonly isReady?: boolean};
-type LinkSuggestion = {kind: 'link'; medium: Medium; row: MediaRow; parentFolder?: string};
+type LinkSuggestion = {kind: 'link'; medium: Medium; row: MediaRow; parentFolder?: string; distinction?: string; showYear?: boolean};
 export type LibraryEditorSuggestion = LinkSuggestion | {kind: 'lens'; suggestion: Suggestion; json: boolean};
 export interface LibrarySuggestTrigger extends EditorSuggestTriggerInfo {kind: 'link' | 'lens'; medium?: Medium; json?: boolean;}
 const KIND_FILTER = /^\s*kind:((?:movie|tv|book|game)(?:,(?:movie|tv|book|game))*)(?![\w,])\s*/iu;
@@ -239,6 +241,40 @@ function linkSuggestions(matches: IndexedSuggestionRow[]): LinkSuggestion[] {
     for (const entry of matches) counts.set(identity(entry), (counts.get(identity(entry)) ?? 0) + 1);
     return matches.map(entry => ({kind: 'link', ...entry, ...(counts.get(identity(entry))! > 1 ? {parentFolder: entry.row.file.path.split('/').at(-2)} : {})}));
 }
+// Work only from the eligible, visible suggestions. Never consult the rest
+// of the catalog to disambiguate a title or reveal an excluded edition.
+function distinguish<T extends LibraryEditorSuggestion>(items: T[], visible = items.length): T[] {
+    const groups = new Map<string, LinkSuggestion[]>();
+    for (const item of items.slice(0, visible)) {
+        if (item.kind !== 'link') continue;
+        const key = item.medium + ':' + fold(item.row.title);
+        const group = groups.get(key);
+        if (group) group.push(item); else groups.set(key, [item]);
+    }
+    for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const years = new Map<string, LinkSuggestion[]>();
+        for (const item of group) {
+            const year = item.row.year;
+            const key = typeof year === 'number' || typeof year === 'string' ? String(year).trim() : '';
+            const same = years.get(key);
+            if (same) same.push(item); else years.set(key, [item]);
+        }
+        for (const same of years.values()) {
+            if (years.size > 1) for (const item of same) item.showYear = true;
+            if (same.length < 2) continue;
+            const paths = same.map(({row}) => row.file.path.replace(/\.md$/u, '').split('/'));
+            let labels = paths.map(parts => parts.at(-2) ?? '');
+            // Same folder or repeated folder name. Prefer just the filename,
+            // then use as few trailing path components as make the set unique.
+            for (let depth = 1; new Set(labels).size !== same.length && paths.some(parts => parts.length >= depth); depth++) {
+                labels = paths.map(parts => parts.slice(-depth).join('/'));
+            }
+            same.forEach((item, i) => { item.distinction = labels[i]; });
+        }
+    }
+    return items;
+}
 export function libraryLink(row: MediaRow): string | null {
     const {path} = row.file;
     // File targets cannot contain subpaths. A literal hash in the displayed title is fine.
@@ -368,7 +404,10 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
     async idle(recents: readonly string[], activePath: string | null): Promise<ReturnType<typeof import('./search-idle').idleSuggestions>> {
         try {
             const chunk = await loadChunk<typeof import('./chunks/search-idle')>('search-idle');
-            return this.disposed ? {items: [], recentCount: 0} : chunk.idleSuggestions(this.cachedRows(), recents, activePath, entry => this.inLibrary(entry));
+            if (this.disposed) return {items: [], recentCount: 0};
+            const result = chunk.idleSuggestions(this.cachedRows(), recents, activePath, entry => this.inLibrary(entry));
+            if (!widgetEnabled(this.app,'library','search-results.year')) distinguish(result.items);
+            return result;
         } catch {return {items: [], recentCount: 0};}
     }
     get movieFolderUnavailable(): boolean {return this.folderPath('movie') === null;}
@@ -410,7 +449,8 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
     prime(): void {if(!this.disposed)this.cachedRows();}
     /** Free text ranks Library movies, TV, books and games. A leading kind list runs the lens for
      *  each named medium in order, e.g. `kind:tv,movie status:watching`. */
-    searchAll(query: string, limit = 20, scope?: Medium): LinkSuggestion[] {
+    searchAll(query: string, limit = 20, scope?: Medium, visible = limit): LinkSuggestion[] {
+        const display = (hits: LinkSuggestion[]) => widgetEnabled(this.app,'library','search-results.year') ? hits : distinguish(hits, visible);
         if (this.disposed) return [];
         const rows = this.cachedRows();
         const kind = KIND_FILTER.exec(query);
@@ -418,17 +458,18 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
             const requestedKinds = kind[1].toLowerCase().split(',') as Medium[];
             const kinds = [...new Set(requestedKinds)];
             const rest = query.slice(kind[0].length);
-            return kinds.filter(medium => !scope || medium === scope).flatMap(medium => {
+            return display(kinds.filter(medium => !scope || medium === scope).flatMap(medium => {
                 const own = rows.filter(entry => entry.medium === medium && this.inLibrary(entry));
-                const lens = parse(rest, SCHEMAS[medium]);
-                const items = (lens.tokens.length || lens.text) ? run(own.map(entry => entry.row) as unknown as LibrarySchemaRow[], lens, SCHEMAS[medium]).items as unknown as MediaRow[] : own.map(entry => entry.row);
+                const definition = librarySchema(medium, this.app, indexMediaStatuses(medium,own.map(entry => entry.row)));
+                const lens = parseTyped(rest, definition);
+                const items = (lens.tokens.length || lens.text) ? run(own.map(entry => entry.row) as unknown as LibrarySchemaRow[], lens, definition).items as unknown as MediaRow[] : own.map(entry => entry.row);
                 return items.slice(0, limit).map(row => ({kind: 'link' as const, medium, row}));
-            }).slice(0, limit);
+            }).slice(0, limit));
         }
         // Title search is scoped to Library notes. Only isolated, unscoped hosts can supply preview pages.
         const matches = this.searchIndex ? rankIndexedSearch(this.searchIndex, query, limit, entry =>
             (!scope || scope === entry.medium) && this.inLibrary(entry)) : [];
-        return linkSuggestions(matches);
+        return display(linkSuggestions(matches));
     }
     getSuggestions(context: EditorSuggestContext): LibraryEditorSuggestion[] {
         if (this.disposed) return [];
@@ -437,11 +478,15 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         if (trigger?.kind === 'lens' && trigger.medium) {
             let facets = this.facets.get(trigger.medium);
             if (!facets) {facets = lensFacets(trigger.medium, this.cachedRows().filter(entry => entry.medium === trigger.medium && !isTrackingPath(entry.row.file.path)).map(entry => entry.row)); this.facets.set(trigger.medium, facets);}
-            result = suggest(context.query, SCHEMAS[trigger.medium], facets).map(suggestion => ({kind: 'lens', suggestion, json: trigger.json ?? false}));
+            const definition = librarySchema(trigger.medium, this.app, new Set(facets.status.map(entry => fold(entry.value))));
+            const format = definition.fields.status.format;
+            const shown = format ? {...facets, status: facets.status.map(entry => ({...entry, label: format(entry.value)}))} : facets;
+            result = suggest(context.query, definition, shown).map(suggestion => ({kind: 'lens', suggestion, json: trigger.json ?? false}));
         } else {
             this.cachedRows();
             const matches = this.searchIndex ? rankIndexedSearch(this.searchIndex, context.query, 8, entry => libraryLink(entry.row) !== null) : [];
             result = linkSuggestions(matches);
+            if (!widgetEnabled(this.app,'library','link-suggestions.year')) distinguish(result);
         }
         this.empty = !result.length; this.updateInstructions(); this.scheduleEmptyState(); return result;
     }
@@ -478,7 +523,7 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         if (Observer) {this.emptyObserver = new Observer(update); this.emptyObserver.observe(root, {childList: true, subtree: true});}
         update();
     }
-    renderSuggestion(value: LibraryEditorSuggestion, el: HTMLElement, art: 'cover' | 'icon' | 'search' = 'cover'): void {
+    renderSuggestion(value: LibraryEditorSuggestion, el: HTMLElement, art: 'cover' | 'icon' | 'search' | 'picker' = 'cover'): void {
         if (value.kind === 'link' && isTrackingPath(value.row.file.path)) return;
         el.classList.add('library-editor-suggest-row');
         if (value.kind === 'lens') {
@@ -488,22 +533,35 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
             return;
         }
         const {row, medium} = value;
+        const scope=art==='search'?'search-results':art==='cover'?'link-suggestions':'';
+        const show=(id:string)=>!scope||widgetEnabled(this.app,'library',scope+'.'+id);
         const cover = el.createDiv({cls: 'library-editor-suggest-cover'}); cover.setAttribute('aria-hidden', 'true');
-        const url = art !== 'icon' && this.options.images?.display(row.frontmatter.Cover ?? row.frontmatter.poster_url, 'cover', row.file.path);
+        const url = art !== 'icon' && show('art') && this.options.images?.display(row.frontmatter.Cover ?? row.frontmatter.poster_url, 'cover', row.file.path);
         if (url) {const image = cover.createEl('img', {attr: {src: url, alt: '', loading: 'lazy', width: '24', height: '36'}}); image.addEventListener('error', () => {image.remove(); setIcon(cover, ICONS[medium]);}, {once: true});}
         else setIcon(cover, ICONS[medium]);
         const body = el.createDiv({cls: 'library-editor-suggest-body'}), title = body.createDiv({cls: 'library-editor-suggest-title', text: row.title});
-        if (typeof row.year === 'string' || typeof row.year === 'number') {const year = String(row.year).trim(); if (year) title.createSpan({cls: 'library-editor-suggest-year', text: ` ${year}`});}
+        if ((show('year') || value.showYear) && (typeof row.year === 'string' || typeof row.year === 'number')) {const year = String(row.year).trim(); if (year) title.createSpan({cls: 'library-editor-suggest-year', text: ` ${year}`});}
         const status = row.status ?? row.frontmatter.Status, word = typeof status === 'string' ? status.replace(/["*]/gu, '').split('·')[0].trim() : '';
 
-        const meta = body.createDiv({cls: 'library-editor-suggest-meta', text: `${LABELS[medium]} · `});
-        meta.createSpan({cls: `library-editor-suggest-status is-${word ? statusTone(word) : 'muted'}`, text: displayStatus(word, medium) || 'No status'});
-        if (art === 'search' && medium === 'movie') {
+        const meta = body.createDiv({cls: 'library-editor-suggest-meta', text: LABELS[medium]});
+        if(show('status')){
+            meta.append(' · ');
+            meta.createSpan({cls: `library-editor-suggest-status is-${word ? statusTone(word) : 'muted'}`, text: statusText(word, eligibleStatusMedium(medium,row.frontmatter,row.file.path), this.app) || 'No status'});
+        }
+        if ((art === 'search'||art==='picker') && medium === 'movie') {
             el.addClass('library-search-film');
-            const director = names(row.frontmatter.Director)[0];
+            const director = show('creator') && names(row.frontmatter.Director)[0];
             if (director && director !== '[object Object]') meta.append(' · ' + director);
         }
-        if (value.parentFolder) meta.append(' · ' + value.parentFolder);
+        if (art==='cover') {
+            const fm=row.frontmatter;
+            const creator=show('creator')&&names(medium==='movie'?fm.Director:medium==='book'?fm.Author??fm.Authors:medium==='game'?fm.Developer:fm.Network)[0];
+            if (creator && creator!=='[object Object]') meta.append(' · '+creator);
+            const grade=show('grade')&&validGrade(fm.Rating);
+            if (grade) meta.append(' · '+displayGrade(grade));
+        }
+        const detail = show('year') ? value.parentFolder : value.distinction;
+        if (detail) meta.append(' · ' + detail);
     }
     selectSuggestion(value: LibraryEditorSuggestion, _evt: MouseEvent | KeyboardEvent): void {
         if (this.disposed || !this.context) return;

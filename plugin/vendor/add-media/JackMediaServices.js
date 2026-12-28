@@ -333,7 +333,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
                 return app.workspace.getLeaf(false).openFile(files[0]);
             } }] : [];
             let nativeReceipt;
-            report(job.success?.(files) || `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${job.destination}`,
+            report(job.success?.(files) || `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${sheet?.destinationLabel?.(job.destination, job.destination) ?? job.destination}`,
                 [...open, ...undoActions], undefined, !sheet && job.pulseReceipt ? message => { nativeReceipt = message; } : undefined);
             // Silent playlist handoffs have their own final membership receipt. A move,
             // partial batch or retired search must never inherit an Add confirmation.

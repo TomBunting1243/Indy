@@ -55,7 +55,7 @@ function nextScopedQueuePosition(rows, helpers) {
     return highest + 1;
 }
 
-async function writeOwnedBooks(app, tp, targets, destination, { today, helpers, identity, seedFrom, enrich, scope, currentGoogle, checkRow }) {
+async function writeOwnedBooks(app, tp, targets, destination, { today, helpers, identity, seedFrom, enrich, creation, scope, currentGoogle, checkRow }) {
     const files = [], failures = [], effects = [], savedPaths = new Set(), savedSearchRecords = [];
     let created = 0;
     const ownership = tp.user.bookAddOwnership;
@@ -158,7 +158,7 @@ async function writeOwnedBooks(app, tp, targets, destination, { today, helpers, 
                 file = existing;
             } else {
                 checkActive();
-                const request = { metadata: seedFrom({ ...row, ...item }), status: destination, finish: { grade: "", date: today } };
+                const request = { ...creation, metadata: seedFrom({ ...row, ...item }), status: destination, finish: { grade: "", date: today } };
                 if (destination === "Queue") request.queuePosition = queuePosition;
                 const result = await scope.add(request, label, verify);
                 uncertain = true;

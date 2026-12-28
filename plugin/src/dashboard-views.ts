@@ -1,3 +1,7 @@
+import {discoveryWidgets} from './discovery-widget-options';
+import {watchMediaCustomization, titleProfile, type TitleKind} from './media-customization';
+import {widgetValue, type WidgetSpec} from './widget-settings';
+import {homeSections, hubSections, annualSections, recapSections} from './home-widget-options';
 import {watchWishlist} from './wishlist';
 import {hubControls} from './document-hub';
 import {runtimeText} from './page-model';
@@ -90,6 +94,29 @@ const record = (input: unknown): Record<string, unknown> => (input && typeof inp
 /** A Keep watching hold (or its Undo, or one synced from another device) changes no note, so `live` won't see it. */
 const redrawOnKeep = (deps: DashboardDeps, scope: Component, root: HTMLElement, name: string, draw: () => void) => { if (deps.sorted) scope.register(deps.sorted.subscribe(() => { try { draw(); } catch { failed(root, name); } })); };
 
+// Keep local reading position across a settings refresh. Only restore the
+// disclosure buttons owned by these renderers, never replay a note action.
+function redrawDashboard(root: HTMLElement, draw: () => void) {
+    const section = (node: Element) => node.closest('.library-attention') ? 'attention' : node.closest('.lhm-section')?.querySelector('.lhm-title')?.textContent ?? '';
+    const key = (node: Element) => JSON.stringify([section(node), node.localName, node.className,
+        node.getAttribute('data-library-focus-key') ?? node.getAttribute('data-href') ??
+        node.getAttribute('data-hub-section') ?? node.getAttribute('data-hub-status') ?? node.textContent]);
+    const doc = root.ownerDocument, focused = doc.activeElement;
+    const target = focused && root.contains(focused) && doc.hasFocus() ? key(focused) : undefined;
+    const strips = () => [...root.querySelectorAll<HTMLElement>('.fp-flow')];
+    const scroll = new Map(strips().map(strip => [section(strip), strip.scrollLeft]));
+    const expanded = new Set([...root.querySelectorAll('button.library-see-all[aria-expanded=true]')].map(section));
+    draw();
+    if (expanded.size) for (const button of root.querySelectorAll<HTMLButtonElement>('button.library-see-all[aria-expanded=false]')) {
+        if (expanded.has(section(button))) button.click();
+    }
+    for (const strip of strips()) strip.scrollLeft = scroll.get(section(strip)) ?? 0;
+    // A redraw may have moved focus elsewhere. Never guess between repeated actions.
+    if (!target || doc.activeElement !== doc.body) return;
+    const matches = [...root.querySelectorAll<HTMLElement>('button, a')].filter(node => key(node) === target);
+    if (matches.length === 1 && !matches[0].closest('[hidden], .is-hidden, :disabled')) matches[0].focus({preventScroll:true});
+}
+
 export async function mountDashboardView(root: HTMLElement, file: TFile, view: string, input: unknown, scope: Component, deps: DashboardDeps): Promise<void> {
     const name = dashboardViewName(view);
     if (!name) throw new Error('Library: not a dashboard view');
@@ -103,6 +130,26 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
     // belongs to the vault, including in a split pane or popout.
     const unbind = deps.bindAppearance?.(root);
     if (unbind) scope.register(unbind);
+    // Re-read only this block's effective options. An edit to a title profile
+    // or an unrelated widget must leave the current dashboard tree intact.
+    const watchOptions = (specs: WidgetSpec[], draw: () => void, kind: TitleKind | 'library' = 'library', labels?: TitleKind) => {
+        const keys = specs.flatMap(spec => spec.kinds.includes(kind) ? spec.options.map(option => spec.id + '.' + option.id) : []);
+        if (!keys.length && !labels) return;
+        const signature = () => JSON.stringify([labels && titleProfile(app, labels).labels,
+            ...keys.map(key => widgetValue(app, kind, key))]);
+        let previous = signature();
+        scope.register(watchMediaCustomization(app, () => {
+            if (unloaded || file.path !== path || deps.active?.() === false) return;
+            const next = signature();
+            if (next === previous || isTrackingNote(app, file)) return;
+            previous = next;
+            try {
+                // A saved search owns its asynchronous paint and scroll lifetime.
+                if (name === 'media-lens') draw();
+                else redrawDashboard(root, draw);
+            } catch {failed(root, name);}
+        }));
+    };
     const args = record(input);
     const cover = createCovers(app, api);
     const {sorted, stalled} = deps;
@@ -210,6 +257,11 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             canOpen: title => canOpen(def.key, title)}, section, shelf);
         };
         draw();
+        const sections = section === 'now' ? ['shelf','progress'] : [section === 'attention' ? 'waiting' : section];
+        const kind = def.key === 'tv' ? 'tv-show' : def.key;
+        const labels = section === undefined || section === 'counts' || section === 'overview' || section === 'now';
+        watchOptions(section === undefined ? hubSections : hubSections.filter(spec => sections.includes(spec.id.slice(4))),
+            draw, kind, labels ? kind : undefined);
         if ((def.key === 'book' || def.key === 'game') && (section === undefined || section === 'counts')) {
             scope.register(watchWishlist(app, () => {
                 if (unloaded || file.path !== path || deps.active?.() === false) return;
@@ -228,6 +280,7 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
         const def = mediaDef(args.medium);
         const draw = () => renderYearHeader(root, file, args, {app, rows: medium => index.rows(medium), runCommand: (id, options) => api.commands.run(id, options)});
         draw();
+        watchOptions(annualSections, draw);
         watchMedia([def.key], () => { try { draw(); } catch { failed(root, name); } }, path => path === file.path);
         return;
     }
@@ -245,6 +298,7 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
                 && revision !== null && revision === readRevision() && canOpen(medium, target)});
         };
         draw();
+        watchOptions(recapSections, draw);
         watchMedia(HOME_MEDIA, () => {try {clearYearWrapLines(Number(args.year ?? file.basename.replace(/^Your /u, ''))); draw();} catch {failed(root, name);}}, path => path === file.path);
         return;
     }
@@ -294,6 +348,7 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
                 tvAiring: deps.tvAiring, rows, cover, heldUntil, openWaiting, openLog: deps.openLog, openTimeline: deps.openTimeline, runCommand: (id, options) => api.commands.run(id, options), startReading: start, canOpen, active: () => !unloaded && deps.active?.() !== false, receiptActive: () => deps.active?.() !== false});
         };
         draw();
+        watchOptions(homeSections, draw);
         redrawOnKeep(deps, scope, root, name, draw);
         if (deps.tvAiring) scope.register(deps.tvAiring.onChange(() => { try { draw(); } catch { failed(root, name); } }));
         watchMedia(HOME_MEDIA, () => { try { draw(); } catch { failed(root, name); } }, path => followed.has(path));
@@ -312,7 +367,7 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
                 : current.filter(row => onHubShelf(row, key, status.status));
         };
         let paint = 0;
-        const active = () => !unloaded && (!lensArgs.saved || deps.active?.() !== false);
+        const active = () => !unloaded && file.path === path && deps.active?.() !== false;
         const draw = async () => { const mine = ++paint; await renderLensWidget(root, lensArgs,
             {app, rows, canOpen: file => canOpen(key, file),
                 pending: () => index.isMediaPending?.(key) === true,
@@ -323,6 +378,20 @@ export async function mountDashboardView(root: HTMLElement, file: TFile, view: s
             scope.register(savedStore(app).subscribe((id, entry) => { if (id === def.sheet && entry === lensArgs.saved) redraw(); }));
             // Synced legacy changes arrive through the vault, outside this App's save callbacks.
             scope.registerEvent(app.vault.on('modify', changed => { if (changed instanceof TFile && changed.path === LENS_STORE) redraw(); }));
+        }
+        const kind = key === 'tv' ? 'tv-show' : key;
+        if (lensArgs.hubStatus === undefined) {
+            const defaults = discoveryWidgets.filter(spec => spec.id === 'saved-search').map(spec => ({
+                ...spec, options: spec.options.filter(({id}) => id === 'sort' ? lensArgs.sort === undefined && lensArgs.direction === undefined
+                    : id === 'limit' ? lensArgs.limit === undefined : id !== 'layout' || lensArgs.layout === undefined),
+            }));
+            watchOptions(defaults, redraw, 'library', kind);
+        } else {
+            // Generated rows have their own pagination. Only watch shelf details.
+            // A named search can await its store. Generated rows paint synchronously.
+            const details = hubSections.filter(spec => spec.id === 'hub-shelf')
+                .map(spec => ({...spec, options:spec.options.filter(option => option.id === 'details')}));
+            watchOptions(details, lensArgs.saved ? redraw : () => redrawDashboard(root, redraw), kind, kind);
         }
         await draw();
         if (!active()) return;

@@ -1,3 +1,6 @@
+import {startReading} from '../src/book-catchup-sheet';
+import {bindMediaCustomization, defaultCustomizationDraft, storedMediaCustomization} from '../src/media-customization';
+import {DEFAULT_SETTINGS} from '../src/settings';
 import * as feedback from '../src/save-feedback';
 import {bindDocumentDefaults} from '../src/document-defaults';
 import {Setting, TextComponent, type TFile} from 'obsidian';
@@ -618,4 +621,34 @@ describe('starting another read in the selected Books folder', () => {
         expect(f.texts.get(path)).toBe(held);
         expect(recentChanges()).toHaveLength(0);
     });
+});
+
+it('status receipt for a scoped Book finish keeps the grade and exact Undo', async () => {
+    const f = setup(), profile = defaultCustomizationDraft();
+    profile.profiles.book.labels.Completed = 'Last page';
+    const settings = {...DEFAULT_SETTINGS, mediaCustomization: storedMediaCustomization(profile)};
+    const release = bindMediaCustomization(f.app, () => settings);
+    try {
+        await f.actions.noteControls(f.file, 'finish');
+        const receipt = recentChanges()[0];
+        expect.soft(receipt.label).toBe('Fixture → Last page · B+');
+        await undoRecent(receipt.id);
+        expect(f.texts.get(path)).toBe(original);
+    } finally {release();}
+});
+
+it('status receipt for Home Start reading in a configured folder preserves Queue on Undo', async () => {
+    const f = setup(original.replace('Status: Reading', 'Status: Queue')), profile = defaultCustomizationDraft();
+    profile.profiles.book.labels.Reading = 'Open now';
+    const settings = {...DEFAULT_SETTINGS, mediaCustomization: storedMediaCustomization(profile)};
+    const release = bindMediaCustomization(f.app, () => settings);
+    try {
+        await startReading(f.app, {file: f.file, frontmatter: {Type: 'Book', Status: 'Queue'}, title: 'Fixture', year: ''}, {
+            readSelection: () => ({selection: {version: 1, paths: {book: root}}, revision: 1}), active: () => true,
+        });
+        expect(recentChanges()[0].label).toBe('Fixture → Open now');
+        expect(splitMediaFrontmatter(f.texts.get(path)!).fm.Status).toBe('Reading');
+        await undoRecent(recentChanges()[0].id);
+        expect(f.texts.get(path)).toBe(f.before);
+    } finally {release();}
 });

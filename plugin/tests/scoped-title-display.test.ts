@@ -181,3 +181,55 @@ it.each(['owner', 'index', 'folder', 'bytes', 'status'])('refuses a retained Gam
     expect(h.playInFolder).not.toHaveBeenCalled();
     expect(h.writes).toEqual([]);
 });
+
+it('forwards only current, owned Movie customization shortcuts in a selected folder', () => {
+    const h = fixture('Cinema', 'movie');
+    const customize = vi.fn(), update = vi.fn(), button = document.createElement('button');
+    const header = displayHeader(h.file, h.capture()!, {app: h.app, customizeMovieWidgets: customize, editMovieProperties: update} as unknown as HeaderDeps);
+    let active = false;
+    header.bindDisplayOwner!(() => active);
+    const open = () => {header.customizeMovieWidgets?.(button); header.editMovieProperties?.(h.file);};
+    open();
+    expect(customize).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    active = true;
+    header.editMovieProperties?.({...h.file} as TFile);
+    expect(update).not.toHaveBeenCalled();
+    open();
+    expect(customize).toHaveBeenCalledWith(button);
+    expect(update).toHaveBeenCalledWith(h.file);
+    h.state.revision++;
+    open();
+    expect(customize).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(header.actions.supports?.('playlist', 'movie')).toBe(false);
+    expect(header.actions.supports?.('stills', 'movie')).toBe(false);
+    expect(h.writes).toEqual([]);
+});
+
+it.each(['movie','game'] as const)('keeps customization and template writing bound to the current scoped %s', kind=>{
+    const h=fixture('Custom',kind),customize=vi.fn(),updateWriting=vi.fn();
+    const deps=displayHeader(h.file,h.capture()!,{app:h.app,customize,updateWriting} as unknown as HeaderDeps);
+    let active=false;
+    deps.bindDisplayOwner!(()=>active);
+    const btn=document.createElement('button');
+    const click=()=>{
+        deps.customize!(kind,'header',btn);
+        deps.updateWriting!(h.file,kind);
+    };
+    click();
+    active=true;
+    deps.customize!('book','header',btn);
+    deps.updateWriting!(h.file,'book');
+    deps.updateWriting!({...h.file} as TFile,kind);
+    expect(customize).not.toHaveBeenCalled();
+    expect(updateWriting).not.toHaveBeenCalled();
+    click();
+    expect(customize).toHaveBeenCalledWith(kind,'header',btn);
+    expect(updateWriting).toHaveBeenCalledWith(h.file,kind);
+    h.state.revision++;
+    click();
+    expect(customize).toHaveBeenCalledTimes(1);
+    expect(updateWriting).toHaveBeenCalledTimes(1);
+    expect(h.writes).toEqual([]);
+});

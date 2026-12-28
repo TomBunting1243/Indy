@@ -28,10 +28,15 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
     const unavailable = "Library: this action is unavailable in the selected Game folder";
     try {
         const scope = openScopedCreation?.();
+        const labels = "addStatusLabels" in tp.user ? tp.user.addStatusLabels("game") : undefined;
+        const creation = "titleSettingsSnapshot" in tp.user ? {
+            titleSettingsSnapshot: tp.user.titleSettingsSnapshot("game"),
+            pendingPlaylist: options.playlist?.pendingPlaylist,
+        } : {};
         const playlistScope = options.playlist?.gameScope;
         const choices = wishlistChoices(scope ?? options.playlist, "game", () =>
             scope ? (playlistScope ? scope.destinations : [...scope.destinations, "In Progress"])
-            : ["Queue", "Backlog", ...(options.playlist?.wishlistEnabled?.() ? ["Wishlist"] : []), "Index", "In Progress"], message => services.queue.toast(message));
+            : ["Queue", "Backlog", ...(options.playlist?.wishlistEnabled?.() ? ["Wishlist"] : []), "Index", "In Progress"], message => services.queue.toast(message), labels);
         const {destinations} = choices;
         const checkDestination = scope?.checkDestination ?? options.playlist?.checkDestination;
         if (options.targetStatus && (options.playlist || !destinations.includes(options.targetStatus))) {
@@ -232,7 +237,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                     return { files: [], failures: [{ message: "IGDB didn't return this game" }] };
                 }
                 if (playlist && annotate([game])[0]?.existing) throw new Error(existingTitle);
-                const request = { metadata: game, status: play ? "Backlog" : destination, finish: { grade: "", date: window.moment().format("YYYY-MM-DD") } };
+                const request = { ...creation, metadata: game, status: play ? "Backlog" : destination, finish: { grade: "", date: window.moment().format("YYYY-MM-DD") } };
                 const label = `Added ${remote.name}`;
                 await options.playlist?.verifyGamePlaylist?.();
                 checkDestination?.(destination);
@@ -301,13 +306,13 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
         };
 
         const igdbSchema = Schemas.gameIgdbSchema(Lens);
+        const keepTitle = parse => (input, schema) => {
+            const parsed = parse(input, schema);
+            return schema === igdbSchema && parsed.tokens.length && input === sheet?.picker?.input.value
+                ? { ...parsed, text: printedTitle(input, Lens, schema) } : parsed;
+        };
         const pickerLens = manualAvailable ? {
-            ...Lens,
-            parse(input, schema) {
-                const parsed = Lens.parse(input, schema);
-                return schema === igdbSchema && parsed.tokens.length && input === sheet?.picker?.input.value
-                    ? { ...parsed, text: printedTitle(input, Lens, schema) } : parsed;
-            }
+            ...Lens, parse: keepTitle(Lens.parse), parseTyped: Lens.parseTyped && keepTitle(Lens.parseTyped)
         } : Lens;
         // Choosing a destination alone must not pin a suggested search title.
         let manualTitle, manualDestination;
@@ -330,7 +335,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                 const start = destination === "In Progress";
                 startHint.hidden = !start;
                 const reviewed = matches?.update(enabled ? path.textContent : "") !== false;
-                step.setPrimary(start ? "Add and start…" : `Add to ${displayStatus(destination, "game").toLowerCase()}`, enabled && reviewed);
+                step.setPrimary(start ? "Add and start…" : `Add to ${labels?.action(destination) ?? displayStatus(destination, "game").toLowerCase()}`, enabled && reviewed);
             };
             pausedSearch = new Promise(resolve => { resumeSearch = resolve; });
             picker.root.inert = true;
@@ -365,7 +370,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
                         manualTitle = input.value;
                         update();
                     });
-                    if (target) form.section(body, "Add to").createDiv({ text: displayStatus(target, "game") });
+                    if (target) form.section(body, "Add to").createDiv({ text: labels?.label(target) ?? displayStatus(target, "game") });
                     else {
                         choices.chips(form, form.section(body, "Add to"), () => destination, value => {
                             if (!live() || input.disabled) return;
@@ -479,8 +484,8 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
         };
         sheet = Picker.openSheet(app, {
             obsidian: tp.obsidian, Lens: pickerLens,
-            id: "game-add",
-            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${displayStatus(target, "game").toLowerCase()}` : "Add game"),
+            id: "game-add", labels,
+            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${labels?.action(target) ?? displayStatus(target, "game").toLowerCase()}` : "Add game"),
             noun: ["game", "games"],
             titleMenu: options.titleMenu,
             compact: options.compact,
@@ -505,7 +510,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             saved: (source) => services.saved.for(`game-add:${source}`),
             onPaste: playlist ? undefined : onPaste,
             swipe: {
-                right: { label: displayStatus(target, "game") || "Add", icon: "plus", tone: "blue", run: (row, current) => {
+                right: { label: (labels?.label(target) ?? displayStatus(target, "game")) || "Add", icon: "plus", tone: "blue", run: (row, current) => {
                     if (!playlist) {
                         return submitScoped([row], current.destination, current).catch(error => services.queue.toast(addProblem(error, "Check the game and its folder before continuing."), [], 4000));
                     }
@@ -516,7 +521,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             },
             keyOf, tone,
             resultKey: row => !row.manual && providerId(row.id),
-            primaryText: (count, destination) => (count > 1 ? `Add ${count} games to ${displayStatus(destination, "game").toLowerCase()}` : `Add to ${displayStatus(destination, "game").toLowerCase()}`),
+            primaryText: (count, destination) => (count > 1 ? `Add ${count} games to ${labels?.action(destination) ?? displayStatus(destination, "game").toLowerCase()}` : `Add to ${labels?.action(destination) ?? displayStatus(destination, "game").toLowerCase()}`),
             sources: {
                 igdb: {
                     label: "IGDB",

@@ -1,3 +1,4 @@
+import {bindMovieCustomization, defaultMovieCustomization, refreshMovieCustomization} from '../src/movie-customization';
 import * as feedback from '../src/save-feedback';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Component, Modal, type TFile} from 'obsidian';
@@ -63,6 +64,11 @@ vi.mock('obsidian', async original => {
             this.controlEl = this.settingEl.createDiv({cls: 'setting-item-control'});
         }
         setName(text: string) {this.settingEl.createDiv({cls: 'setting-item-name', text}); return this;}
+        setDesc(text: string) {
+            this.settingEl.querySelector('.setting-item-description')?.remove();
+            if (text) this.settingEl.createDiv({cls: 'setting-item-description', text});
+            return this;
+        }
         setClass(cls: string) {this.settingEl.addClass(cls); return this;}
         addTextArea(build: (value: InstanceType<typeof host.TextAreaComponent>) => void) {
             build(new host.TextAreaComponent(this.controlEl)); return this;
@@ -461,4 +467,23 @@ it('keeps all conflicting Google list candidates visible with official attributi
     expect(links.map(a=>a.href)).toEqual(['https://books.google.com/books?id=first','https://books.google.com/books?id=second']);
     expect(child.querySelectorAll('img[alt="Powered by Google"]')).toHaveLength(2);
     expect(button(list.modalEl,'Add 0').disabled).toBe(true);
+});
+
+it('explains skipped Movie questions only for Movie list imports with Add fields enabled', () => {
+    const h = fixture(), config = defaultMovieCustomization();
+    const unbind = bindMovieCustomization(h.app, () => config);
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie'});
+    try {
+        list.open();
+        const hint = 'Lists skip optional Movie questions';
+        expect(list.modalEl.textContent).not.toContain(hint);
+        config.fields.push({id: 'with', key: 'With', type: 'text', ask: true, show: true});
+        refreshMovieCustomization(h.app);
+        expect(list.modalEl.textContent).toContain(hint);
+        const select = list.modalEl.querySelector('select')!;
+        select.value = 'book';
+        select.dispatchEvent(new Event('change'));
+        expect(list.modalEl.textContent).not.toContain(hint);
+    } finally {list.dispose(); unbind();}
 });

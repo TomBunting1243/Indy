@@ -6,7 +6,7 @@ import {reconcileMarkdownGrade} from './markdown-grade';
 import {gradedFields, gradeSnapshot} from './title-grade';
 import {bookPagePercent} from './book-progress-model';
 import {addProductionPlaylist, pickPlaylist, playlistLink, playlistTarget, reviewTitlePlaylist, toggledPlaylists} from './production-playlists';
-import {statusLine} from './display-format';
+import {mediaStatusLine, statusText} from './movie-status-display';
 import {reviewHeadings} from './review-order';
 
 
@@ -212,7 +212,7 @@ export class BookProductionBridge implements ProductionBridge {
         }
         const {body} = splitMediaFrontmatter(archived);
         const after = preserveMediaFrontmatter(before, {...raw, ...patch}, body);
-        const label = statusLine(this.title(file), 'Reading', 'book');
+        const label = mediaStatusLine(this.deps.app, this.title(file), 'Reading', 'book');
         const verify = () => check(before);
         verify();
         if (bookFolder && note) return this.saveScoped(note, after, label, bookFolder, verify);
@@ -251,7 +251,7 @@ export class BookProductionBridge implements ProductionBridge {
             return this.finish(file, status === 'Completed' ? 'edit' : 'finish', before, verify);
         }
         return edits.editMany([{file, patch: statusPatch(raw, 'Completed'), expectedContent: before}],
-            statusLine(this.title(file), 'Completed', 'book'), {validate: (currentFile, current) => {
+            mediaStatusLine(this.deps.app, this.title(file), 'Completed', 'book'), {validate: (currentFile, current) => {
                 verify();
                 if (currentFile !== file || current !== before) throw Error('Library: the Book changed; open it again');
             }});
@@ -264,7 +264,7 @@ export class BookProductionBridge implements ProductionBridge {
             const {setBookHeldStatus} = await import('./book-folder-replacement');
             const saved = await setBookHeldStatus(this.deps.app, file, path, scope, options.alive, value);
             if (!saved) return false;
-            if (saved.changed && options.alive()) undoToast(statusLine(this.title(file), value, 'book'), saved.undo, 'Undo', {active: options.alive});
+            if (saved.changed && options.alive()) undoToast(mediaStatusLine(this.deps.app, this.title(file), value, 'book'), saved.undo, 'Undo', {active: options.alive});
             return saved.undo;
         }
         const typed = this.deps.typed?.() === true;
@@ -289,7 +289,7 @@ export class BookProductionBridge implements ProductionBridge {
         if (core && core.isHeldBookStatus(status)) core.assertHeldBookRestoration(note.before, tvToday());
         const {body} = splitMediaFrontmatter(note.before);
         const after = preserveMediaFrontmatter(note.before, {...raw, ...patch}, body);
-        return this.saveScoped(note, after, statusLine(this.title(file), value, 'book'), options, verifyCompletion);
+        return this.saveScoped(note, after, mediaStatusLine(this.deps.app, this.title(file), value, 'book'), options, verifyCompletion);
     }
 
     actions(preview: HeaderActions, target?: TFile): HeaderActions {
@@ -382,7 +382,7 @@ export class BookProductionBridge implements ProductionBridge {
                     checkWishlistStatus(app, file, fm);
                     if ((fm.Status ?? fm.status) === value) return false;
                     const patch = statusPatch(fm, value);
-                    return edits.editMany([{file, patch, expectedContent: before}], statusLine(this.title(file), value, 'book'),
+                    return edits.editMany([{file, patch, expectedContent: before}], mediaStatusLine(this.deps.app, this.title(file), value, 'book'),
                         {validate: (currentFile, current) => {
                             if (currentFile !== file || current !== before) throw Error('Library: the Book changed; open it again');
                             check(current);
@@ -390,7 +390,7 @@ export class BookProductionBridge implements ProductionBridge {
                 }
                 const fm = this.fm(file);
                 if (value === 'Completed' && !fm['Date Completed']) return this.finish(file);
-                return edits.edit(file, statusPatch(fm, value), statusLine(this.title(file), value, 'book'));
+                return edits.edit(file, statusPatch(fm, value), mediaStatusLine(this.deps.app, this.title(file), value, 'book'));
             },
             rate: async (file, grade, shown, expected = gradeSnapshot(app, file)) => {
                 book(file);
@@ -663,7 +663,7 @@ export class BookProductionBridge implements ProductionBridge {
         const draft = await this.deps.finishSheet(openingFile, true, mode, async value => {
             check(); const today = tvToday(), valid = completionMonthDate(month, value.date, today); if (!valid.valid) throw new Error(valid.message);
             const action = {kind: mode === 'reread' ? 'reread' as const : 'finish' as const, draft: {date: value.date, grade: value.grade, favorite: value.favorite, ...(value.review?.trim() ? {note: value.review.trim()} : {})}};
-            const label = `${scoped?.title ?? this.title(openingFile)} → ${mode === 'reread' ? 'Read again' : 'Finished'}`;
+            const label = `${scoped?.title ?? this.title(openingFile)} → ${mode === 'reread' ? 'Read again' : statusText('Completed', 'book', this.deps.app)}`;
             if (scoped) return receipt = await scoped.save(action, label, today);
             const doc = await writer!.bookChange(openingFile, before, action, today);
             check(); if (doc.path !== openingPath) throw new Error('Book logging is unavailable');
@@ -707,7 +707,7 @@ export class BookProductionBridge implements ProductionBridge {
         const confirm = typed ? (draft: BookFinishDraft) => {
             verify?.();
             const action: Parameters<MediaCreationWriter['bookChange']>[2] = {kind: mode === 'reread' ? 'reread' : mode === 'edit' ? 'edit-finish' : 'finish', draft: {grade: draft.grade, date: draft.date, favorite: draft.favorite, ...(draft.review?.trim() ? {note: draft.review.trim()} : {})}};
-            const label = `${scoped?.title ?? this.title(file)} → ${mode === 'reread' ? 'Read again' : 'Finished'}${draft.grade ? ' · ' + draft.grade.replace('-', '−') : ''}`;
+            const label = `${scoped?.title ?? this.title(file)} → ${mode === 'reread' ? 'Read again' : statusText('Completed', 'book', this.deps.app)}${draft.grade ? ' · ' + draft.grade.replace('-', '−') : ''}`;
             return scoped ? scoped.save(action, label, tvToday()) : this.typedChange(file, action, label, before, verify);
         } : undefined;
         verify?.();
@@ -719,6 +719,6 @@ export class BookProductionBridge implements ProductionBridge {
         if (draft.grade) patch.Rating = draft.grade;
         if (pages) patch['Current Page'] = pages;
         for (const key of ['Queue Position', 'Date Finished', 'Finished']) if (fm[key] != null) patch[key] = undefined;
-        return this.deps.edits.editWithReview(file, patch, draft.review ?? '', `${this.title(file)} → Finished${draft.grade ? ' · ' + draft.grade.replace('-', '−') : ''}`);
+        return this.deps.edits.editWithReview(file, patch, draft.review ?? '', `${mediaStatusLine(this.deps.app, this.title(file), 'Completed', 'book')}${draft.grade ? ' · ' + draft.grade.replace('-', '−') : ''}`);
     }
 }

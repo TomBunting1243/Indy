@@ -230,10 +230,14 @@ export async function writeList(app: App, medium: ListMedium, batch: ListBatchWr
                     const ignored = new Set(book.rows.filter(row => !listTitleRole(row.frontmatter, 'book')).map(row => row.file));
                     const scan = await scanScopedBooks(app.vault, book.scope, checkSave, ignored);
                     if (scan.rows.some(row => !listTitleRole(row.frontmatter, 'book'))) throw new Error('Library: Book type changed · find titles again');
+                    book.checkCreation();
                     requests = requests.map(request => request.status === 'Queue'
                         ? {...request, queuePosition: scan.reserveQueuePosition()} : request);
                 }
-                const result = await review.add(requests, label, checkSave, link);
+                // Ordered membership is written later, after both handles exist.
+                const pendingPlaylist = ordered && playlist
+                    ? playlistLink(playlist instanceof TFile ? playlist : {path, basename: playlist.newName}) : undefined;
+                const result = await review.add(requests, label, checkSave, link, pendingPlaylist);
                 created = result;
                 creationImages = result.images;
                 creationImages.forEach(item => imagesByFile.set(item.file, item));

@@ -788,3 +788,141 @@ describe('settings admission at the Movie write queue', () => {
         }
     });
 });
+
+describe('external settings notification lifetime', () => {
+    it.each(['disposed', 'not started'])('ignores a notification before snapshot admission when %s', async state => {
+        const h = fixture({mediaFolders: movie}), changed = vi.fn();
+        h.plugin.watchMediaFolderRevision(changed);
+        if (state === 'disposed') h.plugin.disposed = true;
+        else h.plugin.readyPromise = undefined;
+        await expect(h.plugin.onExternalSettingsChange()).resolves.toBeUndefined();
+        expect(changed).not.toHaveBeenCalled();
+        expect(h.loadData).not.toHaveBeenCalled();
+        await expect(h.plugin.saveSettings()).rejects.toThrow('runtime is not ready');
+        expect(h.writes).toEqual([]);
+    });
+
+    it.each([true, false])('reserves the full refresh before readiness resolves to %s', async ok => {
+        const h = fixture({mediaFolders: movie}), gate = deferred(), changed = vi.fn();
+        h.plugin.runtimeReady = false;
+        h.plugin.readyPromise = gate.promise.then(() => ok);
+        h.plugin.watchMediaFolderRevision(changed);
+        h.setDisk(JSON.stringify({mediaFolders: books}));
+        const pending = h.plugin.onExternalSettingsChange();
+        expect(changed).toHaveBeenCalledOnce();
+        expect(h.loadData).not.toHaveBeenCalled();
+        h.plugin.runtimeReady = ok;
+        gate.resolve();
+        await expect(pending).resolves.toBeUndefined();
+        expect(h.loadData).toHaveBeenCalledTimes(ok ? 1 : 0);
+        expect(h.plugin.settings.mediaFolders).toEqual(ok ? books : movie);
+        if (ok) expect(h.selection().selection).toEqual(books);
+        else {
+            await expect(h.plugin.saveSettings()).rejects.toThrow('runtime is not ready');
+            h.plugin.runtimeReady = true;
+            expect(h.selection).toThrow('not confirmed');
+        }
+    });
+
+    it('does not follow another startup while awaiting readiness on the same instance', async () => {
+        const h = fixture(), gate = deferred();
+        h.plugin.readyPromise = gate.promise.then(() => true);
+        const pending = h.plugin.onExternalSettingsChange();
+        Object.assign(h.plugin, {startupGeneration: 1, readyPromise: Promise.resolve(true)});
+        const current = h.plugin.beginStartupMediaFolderSnapshot();
+        gate.resolve();
+        await pending;
+        expect(h.loadData).not.toHaveBeenCalled();
+        expect(h.selection).toThrow('not confirmed');
+        await current({mediaFolders: books});
+        expect(h.selection().selection).toEqual(books);
+    });
+
+    it.each(['disposed', 'generation', 'promise', 'late failure', 'sorted'])('drops a stale load on %s', async cause => {
+        const h = fixture({mediaFolders: movie, hoverCards: false}), gate = pause();
+        const settings = h.plugin.settings, repaint = vi.spyOn(h.plugin.sorted, 'changed');
+        const folders = vi.fn();
+        h.plugin.watchMediaFolderRevision(folders);
+        h.loadData.mockImplementationOnce(async () => {
+            gate.entered.resolve();
+            await gate.resume.promise;
+            if (cause === 'late failure') throw Error('Late read failure');
+            return {mediaFolders: books, hoverCards: true, sorted: {'a.md': ['stale']}};
+        });
+        const pending = h.plugin.onExternalSettingsChange(cause === 'sorted');
+        await gate.entered.promise;
+        if (cause === 'generation') Object.assign(h.plugin, {startupGeneration: 1});
+        else if (cause === 'promise') h.plugin.readyPromise = Promise.resolve(true);
+        else h.plugin.disposed = true;
+        gate.resume.resolve();
+        await expect(pending).resolves.toBeUndefined();
+        expect(h.plugin.settings).toBe(settings);
+        expect(settings.mediaFolders).toEqual(movie);
+        expect(settings.sorted['a.md']).toBeUndefined();
+        expect(repaint).not.toHaveBeenCalled();
+        expect(folders).toHaveBeenCalledTimes(cause === 'sorted' ? 0 : 2);
+    });
+
+    it.each(['disposed', 'replacement', 'active failure'])('checks lifetime after null-store probing on %s', async cause => {
+        const h = fixture({mediaFolders: movie}), gate = pause(), settings = h.plugin.settings;
+        const repaint = vi.spyOn(h.plugin.sorted, 'changed');
+        h.loadData.mockResolvedValueOnce(null);
+        h.exists.mockImplementationOnce(async () => {
+            gate.entered.resolve();
+            await gate.resume.promise;
+            if (cause === 'active failure') throw Error('Read failed');
+            return false;
+        });
+        const pending = h.plugin.onExternalSettingsChange();
+        await gate.entered.promise;
+        if (cause === 'disposed') h.plugin.disposed = true;
+        if (cause === 'replacement') {
+            Object.assign(h.plugin, {startupGeneration: 1, readyPromise: Promise.resolve(true)});
+            await h.plugin.beginStartupMediaFolderSnapshot()({mediaFolders: movie});
+        }
+        gate.resume.resolve();
+        if (cause === 'active failure') await expect(pending).rejects.toThrow('Read failed');
+        else await expect(pending).resolves.toBeUndefined();
+        expect(h.plugin.settings).toBe(settings);
+        expect(settings.mediaFolders).toEqual(movie);
+        expect(repaint).not.toHaveBeenCalled();
+        if (cause === 'active failure') {
+            expect(h.selection).toThrow('not confirmed');
+            await h.plugin.onExternalSettingsChange();
+            expect(h.selection().selection).toEqual(movie);
+        }
+    });
+
+    it.each([true, false])('never publishes an older full load while a newer one is pending (newer success %s)', async ok => {
+        const h = fixture({mediaFolders: movie, hoverCards: false}), a = pause(), b = pause();
+        const settings = h.plugin.settings, repaint = vi.spyOn(h.plugin.sorted, 'changed');
+        h.loadData.mockImplementationOnce(async () => {
+            a.entered.resolve();
+            await a.resume.promise;
+            return {mediaFolders: books, hoverCards: true, sorted: {'a.md': ['stale']}};
+        }).mockImplementationOnce(async () => {
+            b.entered.resolve();
+            await b.resume.promise;
+            if (!ok) throw Error('Read failed');
+            return {mediaFolders: empty, hoverCards: true};
+        });
+        const older = h.plugin.onExternalSettingsChange();
+        await a.entered.promise;
+        const newer = h.plugin.onExternalSettingsChange();
+        await b.entered.promise;
+        a.resume.resolve();
+        await older;
+        try {
+            expect(h.plugin.settings).toBe(settings);
+            expect(repaint).not.toHaveBeenCalled();
+            expect(h.selection).toThrow('not confirmed');
+        } finally {
+            b.resume.resolve();
+            if (ok) await newer;
+            else await expect(newer).rejects.toThrow('Read failed');
+        }
+        if (ok) expect(h.selection().selection).toEqual(empty);
+        else expect(h.selection).toThrow('not confirmed');
+        expect(h.plugin.settings.hoverCards).toBe(ok);
+    });
+});

@@ -2,7 +2,7 @@ import type {App, TFile} from 'obsidian';
 import {playlistTarget, requireMembershipText} from './playlist-target';
 
 /** The existing membership spelling uses the full path and the basename alias. */
-export const playlistLink = (file: TFile): string => `[[${file.path.replace(/\.md$/u, '')}|${file.basename}]]`;
+export const playlistLink = (file: Pick<TFile,'path' | 'basename'>): string => `[[${file.path.replace(/\.md$/u, '')}|${file.basename}]]`;
 
 /** Plan an edit from the actual note. Trim only the lookup key. Blank,
  * unresolved and duplicate authored strings keep their exact values and order. */

@@ -16,7 +16,7 @@ const { searchProblem, addProblem } = require("./JackMediaServices");
  */
 
 const { catalogImageUrl } = require("../../src/catalog-image.ts");
-const { displayStatus, statusLine } = require("../../src/display-format.ts");
+const { displayStatus } = require("../../src/display-format.ts");
 
 const DESTINATIONS = ["Queue", "Backlog", "Index", "Completed"];
 
@@ -41,6 +41,16 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         }
         const scoped = !playlist && options.target !== "preview" ? openMovieCreation?.() : undefined;
         const watchHost = scoped || (playlistWriter ? openMovieCreation?.() : undefined);
+        let personal;
+        try {
+            if (options.target !== "preview" && "movieAddFields" in tp.user) personal = tp.user.movieAddFields();
+        } catch {
+            new tp.obsidian.Notice("Check Movie settings and the saved note template before opening Add movie.");
+            return null;
+        }
+        const statusLabel = personal?.label ?? (value => displayStatus(value, "movie"));
+        const actionStatus = value => statusLabel(value) === displayStatus(value, "movie")
+            ? statusLabel(value).toLowerCase() : statusLabel(value);
         const modes = watchHost?.watchModes || ["Service or format", "Theater"];
         const serviceName = watchHost?.serviceName || (value => /[|[\]\p{Cc}]/u.test(value) || value.trim() === "-" ? "" : value.trim());
         const obsidian = tp.obsidian;
@@ -203,12 +213,32 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         const withGenreIds = (movie) => (movie?.genre_ids ? movie : { ...movie, genre_ids: (movie?.genres || []).map((genre) => genre.id) });
 
         const ratingOf = scoped ? Schemas.movieAddRating : fm => fm.Rating;
-        const librarySchema = Schemas.movieLibrarySchema(Lens, ratingOf);
-        const tmdbSchema = Schemas.movieTmdbSchema(Lens, genreMap);
+        // Update the field in place so typed aliases and the facet menu share the same definition.
+        const withStatus = (schema, key) => {
+            if (personal) {
+                // A user may already have an unrelated custom status equal to a label.
+                // Remember the raw statuses encountered in this source without rescanning the vault.
+                const field = schema.fields[key], get = field.get;
+                const seen = new Set();
+                field.get = row => {
+                    const value = get(row);
+                    if (value) seen.add(Lens.fold(value));
+                    return value;
+                };
+                field.format = value => {
+                    const label = statusLabel(value);
+                    return label !== value && seen.has(Lens.fold(label)) ? `${label} (${value})` : label;
+                };
+                field.canonicalize = value => seen.has(Lens.fold(value)) ? value : personal.canonicalize(value);
+            }
+            return schema;
+        };
+        const librarySchema = withStatus(Schemas.movieLibrarySchema(Lens, ratingOf), "status");
+        const tmdbSchema = withStatus(Schemas.movieTmdbSchema(Lens, genreMap), "library");
         const pickerLens = scoped ? {
             ...Lens,
-            parse(input, schema) {
-                const parsed = Lens.parse(input, schema);
+            parseTyped(input, schema) {
+                const parsed = Lens.parseTyped(input, schema);
                 return schema === tmdbSchema && parsed.tokens.length && input === sheet?.picker?.input.value
                     ? { ...parsed, text: printedTitle(input, Lens, schema) } : parsed;
             }
@@ -372,7 +402,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             watchHost.check();
             return checkVenue;
         };
-        const writeScopedMovie = async (movie, status, completion, snapshotDetails, selected, target) => {
+        const writeScopedMovie = async (movie, status, completion, snapshotDetails, selected, target, custom) => {
             scoped.check();
             const beforeCreate = completion?.viewingMode === "Theater" ? await verifyTheater(completion) : undefined;
             if (beforeCreate) completion = {...completion, selectedTheater: {...completion.selectedTheater, check: beforeCreate}};
@@ -382,6 +412,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 return result.kind === "match" ? result.row : null;
             };
             const update = async (existing, {path, ids}, ...remote) => {
+                if (custom.movieValues) throw new Error("Movie already exists. Check its properties before adding details.");
                 const owned = await scoped.existing(existing.file, path, ids, snapshotDetails.playlistLinks, ...remote);
                 return writeExisting(existing, status, completion, snapshotDetails, owned, preserveExistingStatus);
             };
@@ -404,11 +435,11 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 metadata = {...metadata, release_date: release.date || undefined, catalogYear: release.year};
                 scoped.check();
             }
-            const request = {metadata, status, finish: finishDraft(completion), details: snapshotDetails,
+            const request = {...custom, metadata, status, finish: finishDraft(completion), details: snapshotDetails,
                 ...(!movie.manual && completion?.reviewLater === true && {reviewLater: true})};
             return {...await scoped.add(request, `Added ${movie.manual ? movie.title : cleanTitle(movie.title)}`, beforeCreate), savedKind: "add"};
         };
-        const writeMovie = async (movie, status, completion, snapshotDetails, expectedPath, writer, check) => {
+        const writeMovie = async (movie, status, completion, snapshotDetails, expectedPath, custom, writer, check) => {
             const plugin = app.plugins?.getPlugin?.("jack-library");
             const active = () => plugin && !plugin.disposed && app.plugins?.getPlugin?.("jack-library") === plugin;
             const match = details => playlistWriter ? playlistMatcher()(movie, details)
@@ -427,7 +458,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 existing = movie.manual ? null : match(metadata);
                 if (!existing) {
                     if (!active()) throw new Error("Library movie writer is unavailable.");
-                    const request = {metadata, status, finish: finishDraft(completion), details: snapshotDetails}, label = `Added ${cleanTitle(movie.title)}`;
+                    const request = {...custom, metadata, status, finish: finishDraft(completion), details: snapshotDetails}, label = `Added ${cleanTitle(movie.title)}`;
                     if (writer) {
                         const verify = await options.playlist.verifyMoviePlaylist?.();
                         const venue = watchHost && completion?.viewingMode === "Theater" ? await verifyTheater(completion) : undefined;
@@ -439,7 +470,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 }
             }
 
-            if (writer) throw new Error(existingTitle);
+            if (writer || custom.movieValues) throw new Error(existingTitle);
             return writeExisting(existing, status, completion, snapshotDetails, {
                 active, expectedPath: expectedPath ?? existing.file.path
             }, preserveExistingStatus);
@@ -462,6 +493,8 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             const source = manual?.draft ?? (perTitleDetails ? drafts.get(keyOf(movie)) ?? details : details);
             const snapshotDetails = { playlistLinks: [...source.playlistLinks], quickNote: source.quickNote };
             const existing = existingOf(movie);
+            const draft = manual?.draft ?? drafts.get(keyOf(movie));
+            const custom = !existing && personal ? personal.request(draft?.personal ?? {}) : {};
             const scopedTarget = scoped && existing ? scopedTargets.get(existing) : undefined;
             const expectedPath = scoped ? scopedTarget?.path : existing?.file?.path;
             if (scoped) {
@@ -477,7 +510,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 if (status === "Completed" && completion?.viewingMode === "Service or format") watchHost?.rememberService?.(completion.theater[0]);
             };
             if (playlist) {
-                const job = playlist.job((writer, check) => writeMovie(movie, status, completion, snapshotDetails, expectedPath, writer, check), async file => {
+                const job = playlist.job((writer, check) => writeMovie(movie, status, completion, snapshotDetails, expectedPath, custom, writer, check), async file => {
                     sheet.close();
                     // A scoped creation has already joined or rolled back before the job can report success.
                     if (!playlistWriter) await playlist.add(file);
@@ -504,12 +537,11 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 destination: status,
                 changeKind: existing && (rewatch ? "rewatch" : "edit"),
                 success: rewatch ? files => files[0].basename + " · Rewatch logged"
-                    : status === "Completed" ? files => statusLine(files.length === 1 ? files[0].basename : `${files.length} items`, status, "movie")
-                    : undefined,
+                    : files => `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${statusLabel(status)}`,
                 ownedWrites: true,
-                run: () => scoped ? writeScopedMovie(chosen, status, completion, snapshotDetails, existing, scopedTarget)
+                run: () => scoped ? writeScopedMovie(chosen, status, completion, snapshotDetails, existing, scopedTarget, custom)
                     : previewWriter ? writePreview(movie, status, completion, snapshotDetails)
-                    : writeMovie(movie, status, completion, snapshotDetails, expectedPath),
+                    : writeMovie(movie, status, completion, snapshotDetails, expectedPath, custom),
                 done: ({ files, failures }) => {
                     if (files.length === 1 && !failures?.length) remember();
                     if (online) onlineAdds -= 1;
@@ -519,6 +551,9 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                             sheet.selected.delete(key);
                             if (drafts.get(key) === source) drafts.delete(key);
                         }
+                    }
+                    if (!key && !manual && files.length === 1 && !failures?.length && drafts.get(keyOf(movie)) === draft) {
+                        drafts.delete(keyOf(movie));
                     }
                     manual?.done(files);
                     if (!sheet) return;
@@ -602,7 +637,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         };
         const drafts = new Map();
         const newDraft = (movie) => ({
-            rating: "", date: movie ? undefined : todayIso(), viewingMode: "", theater: "", service: "", reviewText: "", viewingNotes: "",
+            personal: {}, rating: "", date: movie ? undefined : todayIso(), viewingMode: "", theater: "", service: "", reviewText: "", viewingNotes: "",
             reviewLater: false, favorite: existingOf(movie)?.frontmatter?.Favorite === true,
             playlistLinks: [...details.playlistLinks], quickNote: ""
         });
@@ -611,6 +646,8 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             if (!drafts.has(key)) drafts.set(key, newDraft(movie));
             return drafts.get(key);
         };
+        const askForFields = movie => personal?.ask && !existingOf(movie);
+        const validFields = (movie, draft) => !askForFields(movie) || personal.valid(draft.personal);
         const validDate = (value) => {
             if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith("0000-") || value > todayIso()) return false;
             const day = new Date(value + "T12:00:00Z");
@@ -883,6 +920,9 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     t.inputEl.rows = 2;
                 }));
             }
+            if (askForFields(movie) && !(completed && !movie)) {
+                personal.mount(group(container), d.personal, changed);
+            }
             if (lists.length) {
                 const box = container.createDiv({ cls: "library-ep-host" });
                 const head = box.createDiv({ cls: "library-ep-head" });
@@ -915,20 +955,23 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             if (existing) {
                 if (preserveExistingStatus && playlistNames.length) return "Add to playlist";
                 if (destination === "Completed") return watched(existing) ? "Log rewatch…" : "Log watch…";
-                return statusOf(existing) === destination ? "Update" : `Move to ${displayStatus(destination, "movie").toLowerCase()}`;
+                return statusOf(existing) === destination ? "Update" : `Move to ${actionStatus(destination)}`;
             }
-            return destination === "Completed" ? "Log watch…" : `Add to ${destination.toLowerCase()}`;
+            return destination === "Completed" ? "Log watch…" : `Add to ${actionStatus(destination)}`;
         };
 
         const openDetails = (current, movie) => {
             const draft = draftFor(movie);
             const completed = current.destination === "Completed";
-            const step = current.showStep({
+            const label = completed ? "Continue" : primaryForMovie(movie, current.destination);
+            let step;
+            const sync = () => step?.setPrimary(label, !needsReopen && validFields(movie, draft));
+            step = current.showStep({
                 title: "Details",
-                primaryText: completed ? "Continue" : primaryForMovie(movie, current.destination),
-                render: (body, step) => { renderFields(body, movie, draft, "details", () => {}, step); },
+                primaryText: label,
+                render: (body, step) => { renderFields(body, movie, draft, "details", sync, step); },
                 onPrimary: () => {
-                    if (needsReopen || ((playlist || compactSingle()) && (current.step !== step || !step.root.isConnected))) return;
+                    if (needsReopen || !validFields(movie, draft) || current.step !== step || !step.root.isConnected) return;
                     if (!perTitleDetails) Object.assign(details, { playlistLinks: [...draft.playlistLinks], quickNote: draft.quickNote });
                     if (completed) { current.closeStep(); openRating(current, movie); return; }
                     if (!enqueue(movie, current.destination) && compactSingle()) return;
@@ -936,19 +979,20 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     current.closeStep();
                 }
             });
+            sync();
         };
 
         const openRating = (current, movie) => {
             const rewatch = watched(existingOf(movie));
             const draft = draftFor(movie);
             let step = null;
-            const sync = () => step?.setPrimary(rewatch ? "Log rewatch" : "Log watch", !needsReopen && validCompletion(draft));
+            const sync = () => step?.setPrimary(rewatch ? "Log rewatch" : "Log watch", !needsReopen && validFields(movie, draft) && validCompletion(draft));
             step = current.showStep({
                 title: rewatch ? "Log rewatch" : "Log watch",
                 primaryText: "Log watch",
                 render: (body, api) => { renderFields(body, movie, draft, "completed", sync, api); },
                 onPrimary: () => {
-                    if (needsReopen || !validCompletion(draft) || ((playlist || compactSingle()) && (current.step !== step || !step.root.isConnected))) return;
+                    if (needsReopen || !validFields(movie, draft) || !validCompletion(draft) || current.step !== step || !step.root.isConnected) return;
                     if (!perTitleDetails) Object.assign(details, { playlistLinks: [...draft.playlistLinks] });
                     if (!enqueue(movie, "Completed", completionFrom(draft)) && compactSingle()) return;
                     if (!compactSingle()) current.selected.clear();
@@ -992,14 +1036,14 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
 
             const show = (rating = false) => {
                 // Retired controls cannot change the title or status under review.
-                const draft = { ...next, playlistLinks: [...next.playlistLinks] };
+                const draft = { ...next, personal: {...next.personal}, playlistLinks: [...next.playlistLinks] };
                 let step, input, path, matches, validTitle = false, busy = false;
                 const live = () => Boolean(step && current.step === step && step.root.isConnected && !current.modalEl.inert);
                 const sync = () => {
                     if (!live()) return;
                     const allowed = matches?.update(validTitle ? path.textContent : "") !== false;
-                    const action = draft.destination === "Completed" ? "Continue" : `Add to ${draft.destination.toLowerCase()}`;
-                    step.setPrimary(rating ? "Log watch" : action, !busy && !needsReopen && validTitle && allowed && (!rating || validCompletion(draft)));
+                    const action = draft.destination === "Completed" ? "Continue" : `Add to ${actionStatus(draft.destination)}`;
+                    step.setPrimary(rating ? "Log watch" : action, !busy && !needsReopen && validTitle && allowed && validFields(null, draft) && (!rating || validCompletion(draft)));
                 };
                 const previewPath = () => {
                     const title = draft.title.trim();
@@ -1012,7 +1056,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 };
                 const changed = () => {
                     if (busy || !live()) return;
-                    manualDraft = next = { ...draft, playlistLinks: [...draft.playlistLinks] };
+                    manualDraft = next = { ...draft, personal: {...draft.personal}, playlistLinks: [...draft.playlistLinks] };
                     sync();
                 };
                 step = current.showStep({
@@ -1046,9 +1090,9 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                                 matches = tp.user.manualTitleMatches?.({ medium: "movie", folderPath: scoped.folderPath, check: scoped.check })
                                     ?.mount(body, { input, active, close: () => { if (active()) current.close(); }, refresh: sync });
                             }
-                            if (target) form.section(body, "Add to").createDiv({ text: displayStatus(target, "movie") });
+                            if (target) form.section(body, "Add to").createDiv({ text: statusLabel(target) });
                             else {
-                                const choices = DESTINATIONS.map(value => ({ value, label: displayStatus(value, "movie") }));
+                                const choices = DESTINATIONS.map(value => ({ value, label: statusLabel(value) }));
                                 form.chips(form.section(body, "Add to"), choices, draft.destination, value => {
                                     draft.destinationEdited = true;
                                     draft.destination = value;
@@ -1161,7 +1205,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 if (count > 1) return `Log ${count} movies`;
                 return watched(existingOf(sheet?.selectedRows()[0])) ? "Log rewatch" : "Log watch";
             }
-            if (count > 1) return `Add ${count} movies to ${displayStatus(destination, "movie")}`;
+            if (count > 1) return `Add ${count} movies to ${statusLabel(destination)}`;
             return primaryForMovie(sheet?.selectedRows()[0], destination);
         };
 
@@ -1188,13 +1232,13 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         sheet = Picker.openSheet(app, {
             obsidian, Lens: pickerLens,
             id: "movie-add",
-            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${displayStatus(target, "movie").toLowerCase()}` : "Add movie"),
+            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${actionStatus(target)}` : "Add movie"),
             noun: ["movie", "movies"],
             titleMenu: options.titleMenu,
             compact: options.compact,
             source: String(options.initialMode || "tmdb").toLowerCase() === "local" ? "local" : "tmdb",
             initialSearch: options.initialSearch || "",
-            destinations: DESTINATIONS,
+            destinations: DESTINATIONS, statusLabel,
             idleSummary: (current) => current.source === "coming" ? comingSummary : "",
             onSource: (key, current) => {
                 if (playlist || target) return;
@@ -1208,7 +1252,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             canPick: movie => playlist && existingTitleRow(movie) ? existingTitle : true,
             keyOf, tone,
             resultKey: row => !row.manual && !row.file && row.id ? String(row.id) : null,
-            canCommit: (current) => !needsReopen && !current.selectedRows().some(pendingMovie) && (current.destination !== "Completed" || !paneMode() || !compactLogAction && !switchingLogAction && current.selectedRows().every((movie) => validCompletion(draftFor(movie)))),
+            canCommit: (current) => !needsReopen && !current.selectedRows().some(pendingMovie) && (!paneMode() || current.selectedRows().every(movie => validFields(movie, draftFor(movie)))) && (current.destination !== "Completed" || !paneMode() || !compactLogAction && !switchingLogAction && current.selectedRows().every((movie) => validCompletion(draftFor(movie)))),
             summary: (current) => {
                 const rows = current.selectedRows();
                 if (current.destination !== "Completed" || !paneMode() || rows.length < 2) return "";
@@ -1228,13 +1272,14 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     ? { text: "Add without lookup", enabled: !current.busy && !onlineAdds, run: () => openManual(current) } : null;
             },
             swipe: {
-                right: { label: displayStatus(target, "movie") || "Add", icon: "plus", tone: "blue", run: (movie, current) => {
+                right: { label: statusLabel(target) || "Add", icon: "plus", tone: "blue", run: (movie, current) => {
                     if (pausedSearch || pendingMovie(movie)) return;
                     if (playlist && existingTitleRow(movie)) return current.pick(movie);
                     // Keep the original reviewed row through the rating sheet and
                     // queued recheck. Never copy its evidence to the fresh row.
                     const targetRow = current.source === "tmdb" ? retainedSelection(movie) ?? movie : movie;
-                    return current.destination === "Completed" ? openRating(current, targetRow) : enqueue(targetRow, current.destination);
+                    if (current.destination === "Completed") return openRating(current, targetRow);
+                    return askForFields(targetRow) ? openDetails(current, targetRow) : enqueue(targetRow, current.destination);
                 } },
                 left: { label: "Preview", icon: "eye", tone: "purple", run: (movie, current) => { if (!pausedSearch) current.picker.peek(movie); } }
             },
@@ -1309,7 +1354,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     }
                 },
                 coming: {
-                    schema: Schemas.movieTmdbSchema(Lens, genreMap, comingExtras),
+                    schema: withStatus(Schemas.movieTmdbSchema(Lens, genreMap, comingExtras), "library"),
                     label: "Coming soon",
                     view: "list",
                     lens: { text: options.initialSearch || "", tokens: [], group: "month", sort: "soonest" },
@@ -1379,12 +1424,20 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                         const d = draftFor(movie);
                         if (!perTitleDetails) Object.assign(details, { playlistLinks: [...d.playlistLinks], quickNote: d.quickNote });
                         enqueue(movie, destination, destination === "Completed" ? completionFrom(d) : null, undefined, retainSelection, feedbackGroup);
-                        if (!retainSelection) drafts.delete(keyOf(movie));
+                        if (!retainSelection && !askForFields(movie)) drafts.delete(keyOf(movie));
                     });
                 } else if (destination === "Completed") {
                     openRating(current, rows[0]);
                     return { handedOff: true };
+                } else if (rows.length === 1 && askForFields(rows[0])) {
+                    openDetails(current, rows[0]);
+                    return { handedOff: true };
                 } else {
+                    const invalid = rows.find(movie => !validFields(movie, draftFor(movie)));
+                    if (invalid) {
+                        openDetails(current, invalid);
+                        return { handedOff: true };
+                    }
                     rows.forEach((movie) => enqueue(movie, destination, null, undefined, retainSelection, feedbackGroup));
                 }
                 return retainSelection ? { queued: true, retainSelection: true } : { queued: true };

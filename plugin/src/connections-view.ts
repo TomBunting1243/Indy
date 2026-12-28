@@ -1,3 +1,5 @@
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {statusText, watchMediaLabels} from './movie-status-display';
 import {libraryMotionReduced, onLibraryMotionChange} from './motion-preference';
 import {animateDecoration} from './motion-runtime';
 import {stringValue} from './lens';
@@ -7,15 +9,15 @@ import {declaredTitle} from './connection-scope';
 import {captureCuration, type ConnectionAction, type ConnectionWriter, type CurationEditor} from './connection-curation';
 export {writeConnection} from './connection-curation';
 import {buildStrips, sortStrip, countOf, yearOf, type ConnectionSort, type ConnectionStrip, type Curation} from './connections-model';
-import {coverShelf, coversCutOff, seeAll, syncCompanyHides} from './credits-widget';
+import {coverShelf, coversCutOff, paintShelfPoster, seeAll, syncCompanyHides} from './credits-widget';
 import {historyLine} from './people-history';
-import {isDownloaded, paintPosterSignals, posterSignals} from './poster-signals';
+import {isDownloaded} from './poster-signals';
 import {LEGACY_MEDIA_FOLDERS} from './media-folders';
 import {connectionsLayout, setConnectionsLayout, layoutSwitch} from './section-layout';
 import {attachFileMenu, showFileMenu} from './file-menu';
 import {wirePeople, PEOPLE, personFileName} from './person-links';
 import {ProductionEdits, undoNotice} from './production-edits';
-import {displayStatus, displayGrade} from './display-format';
+import {displayGrade} from './display-format';
 import {LibrarySearchModal} from './library-search';
 import {MobileSuggestModal} from './mobile-sheet';
 import type {LibraryEditorSuggest} from './editor-suggest';
@@ -91,8 +93,15 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
     const titleOf = (f: TFile) => stringValue(fm(f).Title ?? f.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
     const mediumOf = (f: TFile): ConnectionKind => f.path.startsWith('Library/Books/') ? 'book' : f.path.startsWith('Library/Video Games/') ? 'game' : f.path.startsWith('Library/TV/') ? 'tv-show' : 'movie';
     const viewRoot = root.closest<HTMLElement>('.markdown-preview-view,.markdown-source-view') ?? root.parentElement!;
-    let layout = connectionsLayout(app), sort: ConnectionSort = 'grades', hiddenOpen = false, signature = '', busy = false, dead = false;
+    const cards = Number(widgetChoice(app, kind, 'connections.cards'));
+    const rowLimit = Number(widgetChoice(app, kind, 'connections.rows')) || Infinity;
+    const groups = widgetChoice(app, kind, 'connections.groups');
+    const columns = new Set(['year', 'status', 'grade', 'count'].filter(id => widgetEnabled(app, kind, 'connections.' + id)));
+    let showAll = false;
+    let layout = connectionsLayout(app), sort = widgetChoice(app, kind, 'connections.sort') as ConnectionSort, hiddenOpen = false, signature = '', busy = false, dead = false;
     let strips: ConnectionStrip[] = [], cleanups: Array<() => void> = [];
+    // A label-only edit must not invalidate the loaded strips, curation guards or artwork.
+    let labelUpdates: Array<() => void> = [];
     const expanded = new Set<string>();
     let generation = 0;
     const perform = async (editor: CurationEditor | null, target: TFile, action: ConnectionAction, position: number | undefined, path: string) => {
@@ -130,22 +139,22 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
         const strip = item.createDiv({cls: 'library-company-strip'});
         const all = seeAll(head, titles.length, open => {
             strip.toggleClass('is-expanded', open);
-            strip.querySelectorAll<HTMLElement>('.library-company-cover').forEach((tile, i) => tile.hidden = !open && i >= 24);
+            strip.querySelectorAll<HTMLElement>('.library-company-cover').forEach((tile, i) => tile.hidden = !open && i >= cards);
         });
         all.removeClass('library-credits-more'); all.addClass('library-company-all');
         for (const [i, target] of titles.entries()) {
             const tile = openLink(strip, target, guard, true);
-            tile.addClass('library-company-cover'); tile.dataset.path = target.path; tile.hidden = i >= 24;
+            tile.addClass('library-company-cover'); tile.dataset.path = target.path; tile.hidden = i >= cards;
             if (guard.curate) tile.addEventListener('contextmenu', event => {
                 event.preventDefault(); event.stopPropagation();
                 if (tile.isConnected) guard.curate?.(target, pinned, {x: event.clientX, y: event.clientY});
             });
             const art = tile.createDiv({cls: 'library-company-art'});
             setIcon(art, {movie: 'film', tv: 'tv', game: 'gamepad-2', book: 'book-open'}[medium]);
-            paintPosterSignals(art, posterSignals(fm(target), medium));
+            paintShelfPoster(art, app, fm(target), medium, labelUpdates);
             tile.createDiv({cls: 'library-company-cover-title', text: titleOf(target)});
         }
-        const fits = () => item.toggleClass('has-more', strip.hasClass('is-expanded') || titles.length > 24 || coversCutOff(strip));
+        const fits = () => item.toggleClass('has-more', strip.hasClass('is-expanded') || titles.length > cards || coversCutOff(strip));
         fits();
         if (typeof win.ResizeObserver === 'function') {
             const observer = new win.ResizeObserver(fits);
@@ -156,18 +165,26 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
         const grid = item.createDiv({cls: 'library-connections-table-wrap'}).createEl('table', {cls: 'library-connections-table'}), tr = grid.createEl('thead').createEl('tr');
         const cols = [['Title', 'title'], ['Year', 'year'], ['Status', 'status'], ['Grade', 'grade'], [kind === 'game' ? 'Attempts' : kind === 'book' ? 'Reads' : 'Views', 'count']];
         if (!guard.local || guard.curate) cols.push(['More', 'more']);
-        for (const [label, cls] of cols) {const th = tr.createEl('th', {cls: 'is-' + cls}); th.createSpan({text: label, cls: cls === 'more' ? 'library-visually-hidden' : ''});}
+        for (const [label, cls] of cols) if (cls === 'title' || cls === 'more' || columns.has(cls)) {const th = tr.createEl('th', {cls: 'is-' + cls}); th.createSpan({text: label, cls: cls === 'more' ? 'library-visually-hidden' : ''});}
         const body = grid.createEl('tbody');
         for (const [i, target] of titles.entries()) {
-            const row = body.createEl('tr'); row.hidden = i >= 5 && !expanded.has(strip.head);
+            const row = body.createEl('tr'); row.hidden = i >= rowLimit && !expanded.has(strip.head);
             openLink(row.createEl('td'), target, guard);
             const data = fm(target), own = strip.key !== 'pinned' || guard.local ? kind : mediumOf(target);
-            row.createEl('td', {cls: 'is-year', text: yearOf(data, own)});
-            const status = displayStatus(stringValue(data.Status ?? ''), own);
-            const downloaded = kind === 'movie' && own === 'movie' && isDownloaded(data, own);
-            row.createEl('td', {cls: 'is-status', text: downloaded ? [status, 'Downloaded'].filter(Boolean).join(' · ') : status});
-            row.createEl('td', {cls: 'is-grade', text: data.Rating ? displayGrade(stringValue(data.Rating)) : '—'});
-            row.createEl('td', {cls: 'is-count', text: String(countOf(data, own) ?? 'Unknown')});
+            if (columns.has('year')) row.createEl('td', {cls: 'is-year', text: yearOf(data, own)});
+            if (columns.has('status')) {
+                const raw = stringValue(data.Status ?? '');
+                const downloaded = kind === 'movie' && own === 'movie' && isDownloaded(data, own);
+                const cell = row.createEl('td', {cls: 'is-status'});
+                const update = () => {
+                    const status = statusText(raw, own, app);
+                    cell.setText(downloaded ? [status, 'Downloaded'].filter(Boolean).join(' · ') : status);
+                };
+                update();
+                if (raw) labelUpdates.push(update);
+            }
+            if (columns.has('grade')) row.createEl('td', {cls: 'is-grade', text: data.Rating ? displayGrade(stringValue(data.Rating)) : '—'});
+            if (columns.has('count')) row.createEl('td', {cls: 'is-count', text: String(countOf(data, own) ?? 'Unknown')});
             if (guard.local && !guard.curate) continue;
             const more = row.createEl('td', {cls: 'is-more'}).createEl('button', {text: '•••', attr: {type: 'button'}});
             more.addEventListener('click', () => {
@@ -178,9 +195,9 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
             });
             if (!guard.local) attachFileMenu(app, row, () => row.isConnected && guard.allows(target) ? target : null, undefined, undefined, menu => lead(menu, target, strip.key === 'pinned'));
         }
-        if (titles.length > 5) {
+        if (titles.length > rowLimit) {
             item.addClass('has-more');
-            const all = seeAll(head, titles.length, open => {if (open) expanded.add(strip.head); else expanded.delete(strip.head); body.querySelectorAll<HTMLElement>('tr').forEach((row, i) => row.hidden = !open && i >= 5);});
+            const all = seeAll(head, titles.length, open => {if (open) expanded.add(strip.head); else expanded.delete(strip.head); body.querySelectorAll<HTMLElement>('tr').forEach((row, i) => row.hidden = !open && i >= rowLimit);});
             all.addClass('library-company-all'); all.removeClass('library-credits-more');
             if (expanded.has(strip.head)) {all.setText('Show less'); all.setAttribute('aria-expanded', 'true');}
         }
@@ -220,7 +237,10 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
         state.hidden = state.hidden.filter(visible);
         state.pinned = state.pinned.filter(target => visible(target) && !state.hidden.includes(target));
         const own = selected?.get(file) ?? {file, frontmatter: admitted ? fm(file) : {}, title: file.basename, year: ''};
-        strips = buildStrips(own, kind, rows, state, selected);
+        const matches = buildStrips(own, kind, rows, state, selected);
+        strips = matches.filter(strip => showAll || groups === 'all' || strip.key === 'pinned'
+            || (groups === 'year' ? strip.key === 'year' : groups === 'other' && strip.key !== 'year'));
+        const filtered = strips.length !== matches.length;
         // Do not retain the medium's entire defensive metadata snapshot on every open page.
         if (selected) {
             const keep = new Set([...strips.flatMap(strip => strip.titles), ...state.hidden]);
@@ -234,7 +254,7 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
         // A filtered shelf's drag positions no longer name the same authored slots.
         const complete = resolved === state.pinned.length + state.hidden.length;
         const editor = admitted && (!local || deps.readMediaFolders) && complete ? captureCuration(file, deps, active) : null;
-        const next = JSON.stringify([folder, revision, editor?.signature, strips.map(s => [s.head, s.titles.map(f => [identity(f), f.path, fm(f)]), s.history.map(r => [r.file.path, r.frontmatter.Status, r.frontmatter.Rating])]), state.hidden.map(f => [identity(f), f.path]), layout, sort, hiddenOpen]);
+        const next = JSON.stringify([folder, revision, filtered, showAll, editor?.signature, strips.map(s => [s.head, s.titles.map(f => [identity(f), f.path, fm(f)]), s.history.map(r => [r.file.path, r.frontmatter.Status, r.frontmatter.Rating])]), state.hidden.map(f => [identity(f), f.path]), layout, sort, hiddenOpen]);
         if (next === signature) return;
         generation = drawing;
         const paths = new Map([...strips.flatMap(strip => strip.titles), ...state.hidden].map(target => [target, target.path]));
@@ -257,13 +277,13 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
             lead(menu, target, pinned);
             menu.showAtPosition(position, root.ownerDocument);
         };
-        signature = next; cleanups.forEach(fn => fn()); cleanups = [];
+        signature = next; cleanups.forEach(fn => fn()); cleanups = []; labelUpdates = [];
         const previous = new Map([...root.querySelectorAll<HTMLElement>('.library-company-cover')].map(tile => [tile.dataset.path, tile.getBoundingClientRect()]));
         root.empty();
         if (admitted) syncCompanyHides(viewRoot, hiddenPaths);
         const empty = !strips.length;
         const firstPin = empty && (deps.explicitPlacement || state.hidden.length > 0) && editor && index.isReady;
-        if (empty && !state.hidden.length && !firstPin) {
+        if (empty && !filtered && !state.hidden.length && !firstPin) {
             root.style.removeProperty('min-height');
             if (!selected && root.getBoundingClientRect().top > win.innerHeight) root.remove();
             return;
@@ -284,12 +304,21 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
                 new TitlePicker(deps, choices, choose, 'Pin a title').open();
             }
         };
+        if (filtered || showAll) {
+            root.createEl('button', {cls: 'library-connections-groups', text: showAll ? 'Use saved groups' : 'Show all groups', attr: {type: 'button'}})
+                .addEventListener('click', () => {if (active()) {
+                    showAll = !showAll; draw();
+                    root.querySelector<HTMLButtonElement>('.library-connections-groups')?.focus({preventScroll: true});
+                }});
+        }
         if (empty) {
+            if (filtered) root.createDiv({cls: 'library-connections-empty setting-item-description',
+                text: groups === 'none' ? 'No pinned titles.' : 'No matches in these groups.'});
             root.style.removeProperty('min-height');
             if (firstPin) {
                 heading.createEl('button', {cls: 'library-connections-pin', text: 'Pin a title…', attr: {type: 'button'}})
                     .addEventListener('click', pin);
-                if (!state.hidden.length) root.createDiv({cls: 'library-connections-empty setting-item-description',
+                if (!filtered && !state.hidden.length) root.createDiv({cls: 'library-connections-empty setting-item-description',
                     text: 'Related titles appear here automatically.'});
             }
         } else {
@@ -346,7 +375,7 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
             }
             else {
                 coverShelf(item, head, titles, deps, medium, fn => cleanups.push(fn), {
-                    limit: 24, downloaded: kind === 'movie' && strip.key !== 'pinned' ? undefined : false,
+                    limit: cards, downloaded: kind === 'movie' && strip.key !== 'pinned' ? undefined : false,
                     canOpenMenu: target => guard.allows(target), lead: (menu, target) => lead(menu, target, strip.key === 'pinned')
                 });
                 // The shared cover shelf owns its bubbling click. Reject stale cards
@@ -370,6 +399,7 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
             toggle.addEventListener('click', () => {hiddenOpen = !hiddenOpen; root.style.removeProperty('min-height'); draw();});
             if (hiddenOpen) for (const target of state.hidden) {const row = root.createDiv({cls: 'library-connections-hidden-row'}); openLink(row, target, guard); row.createSpan({cls: 'year', text: yearOf(fm(target), guard.local ? kind : mediumOf(target))}); if (editor) row.createEl('button', {text: 'Unhide'}).addEventListener('click', () => {void write(target, 'unhide');});}
         }
+        if (labelUpdates.length) cleanups.push(watchMediaLabels(app, () => labelUpdates.forEach(update => update())));
         if (root.getBoundingClientRect().top > win.innerHeight) root.style.removeProperty('min-height');
     };
     draw(); return draw;
@@ -382,8 +412,14 @@ function pinDrag(item: HTMLElement, titles: TFile[], move: (f: TFile, position: 
     const down = (e: PointerEvent) => {
         if (e.button !== 0 || e.pointerType !== 'mouse') return;
         const tile = (e.target as Element).closest<HTMLElement>('.library-company-cover'); if (!tile) return;
+        // Collapsed cards have zero-size rectangles. Hit-test the visible sequence,
+        // then translate both endpoints back to the original curation slots.
+        const slots = [...strip.querySelectorAll<HTMLElement>('.library-company-cover')];
+        const tiles = slots.filter(t => !t.hidden), from = tiles.indexOf(tile);
+        if (from < 0 || slots.length !== titles.length) return;
         e.preventDefault();
-        cleanup(); const tiles = [...strip.querySelectorAll<HTMLElement>('.library-company-cover')], from = tiles.indexOf(tile), boxes = tiles.map(t => t.getBoundingClientRect());
+        cleanup();
+        const boxes = tiles.map(t => t.getBoundingClientRect());
         let picked = false, position = from, ghost: HTMLElement | null = null;
         let reduced = libraryMotionReduced(item);
         const shiftNeighbours = () => {
@@ -406,7 +442,7 @@ function pinDrag(item: HTMLElement, titles: TFile[], move: (f: TFile, position: 
             shiftNeighbours();
         };
         const suppress = (event: Event) => {event.preventDefault(); event.stopImmediatePropagation();};
-        const up = () => {reset(); if (picked) {tile.addEventListener('click', suppress, {once: true, capture: true}); if (position !== from) move(titles[from], position);}};
+        const up = () => {reset(); if (picked) {tile.addEventListener('click', suppress, {once: true, capture: true}); if (position !== from) move(titles[slots.indexOf(tile)], slots.indexOf(tiles[position]));}};
         const cancel = () => reset(); const key = (event: KeyboardEvent) => {if (event.key === 'Escape') reset();};
         win.addEventListener('pointermove', drag); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', cancel); win.addEventListener('keydown', key); cleanup = reset;
     };

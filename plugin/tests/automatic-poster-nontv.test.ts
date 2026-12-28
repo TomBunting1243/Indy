@@ -214,3 +214,75 @@ it.each(['already dirty','dirty during acquisition'])('ordinary Movie Add never 
     expect(f.createBinary).not.toHaveBeenCalled();expect(f.create).not.toHaveBeenCalled();
     expect(f.texts.get(playlist.path)).toBe(before);expect(f.binaries.size).toBe(0);
 });
+
+describe('selected playlist snapshot',()=>{
+    const before='---\nType: Playlist\nTitle: Archive\nMedia Type: Movie\n---\n## Items\n\n## Notes\nMine\n';
+    async function setup(){
+        const f=fixture('movie',false);
+        const {bindMovieCustomization,defaultMovieCustomization}=await import('../src/movie-customization');
+        const {readMovieWriting,updateMovieWriting}=await import('../src/movie-custom-document');
+        const config={...defaultMovieCustomization(),template:'Selected {{movie_playlist | join:", " | default:"none"}}'};
+        bindMovieCustomization(f.app,()=>config);
+        await f.createFolder(f.root+'/Playlists');
+        const addList=(name:string)=>{
+            const list=f.addFile(f.root+'/Playlists/'+name+'.md',before.replace('Title: Archive','Title: '+name));
+            list.parent!.children.push(list);
+            return list as unknown as File;
+        };
+        const checkSnapshot=(text:string,names:string[])=>{
+            expect(splitMediaFrontmatter(text).fm.Playlists).toEqual(names.map(name=>'[['+f.root+'/Playlists/'+name+'|'+name+']]'));
+            expect(readMovieWriting(text)).toBe('Selected '+names.join(', '));
+            expect(updateMovieWriting(config,text)).toBe(text);
+        };
+        return {...f,addList,checkSnapshot};
+    }
+    it('uses the same secondary then primary order as the real header join, with exact membership Undo',async()=>{
+        const f=await setup(), playlist=f.addList('Archive');
+        f.addList('Secondary');
+        Object.assign(f.raw.vault.adapter,{stat:async(path:string)=>{
+            const file=f.files.get(path);
+            return file instanceof TFile ? {...file.stat,type:'file'} : null;
+        }});
+        const {reviewMoviePlaylist,moviePlaylistWriter}=await import('../src/playlist-add-movie');
+        const {joinPlaylist}=await import('../src/playlist-add');
+        const review=await reviewMoviePlaylist(f.app,f.selected,playlist,playlist.path);
+        const joined:{undo?:()=>Promise<void>}={};
+        const writer=moviePlaylistWriter({app:f.app,active:()=>true,register:()=>{}},review,async(file,text)=>{
+            const offer=review.offer(file)!;
+            const result=await joinPlaylist(file,playlist,{app:f.app,active:()=>true,readMovieFolders:f.selected,movie:{review,offer}},playlist.path,file.path,undefined,text);
+            joined.undo=result!.undo;
+        });
+        const secondary=writer.playlistChoices().find(choice=>choice.label==='Secondary')!.value;
+        const request={...input('movie') as Extract<CreationRequest,{medium:'movie'}>,details:{playlistLinks:[secondary]}};
+        const result=await writer.add(request,'Added',{beforeCreate:()=>{}});
+        const path=result.files[0].path;
+        expect(splitMediaFrontmatter(result.createdText).fm.Playlists).toEqual([secondary]);
+        f.checkSnapshot(f.texts.get(path)!,['Secondary','Archive']);
+        await joined.undo!();
+        expect(f.texts.get(path)).toBe(result.createdText);
+        expect(f.texts.get(playlist.path)).toBe(before);
+    });
+    it.each(['existing','new'])('includes the %s ordered destination before publishing the Movie and undoes the group',async mode=>{
+        const f=await setup();
+        const {reviewMoviesForList}=await import('../src/list-add-movies');
+        const {writeList}=await import('../src/list-add-writer');
+        const playlist=mode==='new'?{newName:'Archive'}:f.addList('Archive');
+        const review=await reviewMoviesForList(f.app,f.selected,()=>true,()=>true);
+        const result=await writeList(f.app,'movie',null,[input('movie')],[],[{created:0}],playlist,'Added',
+            {review,viewActive:()=>true,playlistPath:'newName' in playlist?'new':playlist.path});
+        const title=result.files[0],path=f.root+'/Playlists/Archive.md';
+        f.checkSnapshot(f.texts.get(title.path)!,['Archive']);
+        expect(f.texts.get(path)).toContain(title.basename);
+        const original=f.texts.get(title.path)!, joined=f.texts.get(path);
+        f.texts.set(title.path,original+'My writing');
+        await expect(result.undo()).rejects.toThrow();
+        expect(f.texts.get(title.path)).toBe(original+'My writing');
+        expect(f.texts.get(path)).toBe(joined);
+        f.texts.set(title.path,original);
+        await result.undo();
+        expect(f.texts.has(title.path)).toBe(false);
+        expect(f.texts.get(path)).toBe(mode==='new'?undefined:before);
+        // A pre-existing playlist remains a possible poster owner after Undo.
+        expect(f.binaries.size).toBe(mode==='new'?0:1);
+    });
+});

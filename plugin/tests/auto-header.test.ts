@@ -255,3 +255,50 @@ describe('row 148: a note opening in Live Preview',()=>{
   expect(cm.classList.contains('library-awaiting-header')).toBe(false);
  });
 });
+
+describe('retained page member focus',()=>{
+ const path='Movies/Same "title" [second].md', other='Books/Same title.md';
+ const roles=['.library-playlist-link','.library-playlist-handle','.library-reference-shelf .library-poster','.library-theater-posters .library-poster'];
+ async function members(){
+  const {header,mount,sizer,cm,file,view}=setup();
+  let paths=[other,path], wait:Promise<void>|undefined, changed=false;
+  mount.mockImplementation(async root=>{
+   const person=root.createDiv({cls:'library-reference-shelf'}),theater=root.createDiv({cls:'library-theater-posters'});
+   for(const href of paths){
+    const row=root.createDiv({cls:'library-playlist-row',attr:{'data-path':href}});
+    row.createEl('a',{cls:'library-playlist-link',text:changed?'Same · Tonight':'Same · Queue',attr:{href}});
+    row.createEl('button',{cls:'library-playlist-handle',text:'Actions for Same'});
+    for(const shelf of [person,theater])shelf.createEl('a',{cls:'library-poster',text:changed?'Same':'Same · 1999',attr:{href}});
+   }
+   await wait;
+  });
+  await header.refresh();await pause();
+  const redraw=(next=[path,other])=>{paths=next;changed=true;header.invalidate(p=>p===file.path);};
+  const delay=()=>{let finish!:()=>void;wait=new Promise(resolve=>{finish=resolve;});redraw();return finish;};
+  return {sizer,cm,view,redraw,delay};
+ }
+ it.each(roles)('follows %s by path and role through reorder, label and detail changes',async role=>{
+  const {sizer,cm,redraw}=await members();
+  const before=sizer.querySelectorAll<HTMLElement>(role)[1];before.focus();
+  redraw();await pause();
+  expect(before.isConnected).toBe(false);
+  expect(document.activeElement).toBe(sizer.querySelector(role));
+  expect(cm.contains(document.activeElement)).toBe(false);
+ });
+ it('leaves focus alone when the member disappears or the user moves away',async()=>{
+  const {sizer,redraw,delay}=await members();
+  sizer.querySelectorAll<HTMLElement>(roles[1])[1].focus();
+  redraw([other]);await pause();
+  expect(sizer.contains(document.activeElement)).toBe(false);
+  sizer.querySelector<HTMLElement>(roles[2])!.focus();
+  const finish=delay(),editor=document.body.createEl('textarea');editor.focus();
+  finish();await pause();
+  expect(document.activeElement).toBe(editor);
+ });
+ it('drops a slow draw after the pane changes notes',async()=>{
+  const {sizer,view,delay}=await members();
+  const before=sizer.querySelectorAll<HTMLElement>(roles[3])[1];before.focus();
+  const finish=delay();Object.assign(view,{file:null});finish();await pause();
+  expect(document.activeElement).toBe(before);
+ });
+});

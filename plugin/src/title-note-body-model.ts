@@ -1,3 +1,6 @@
+import {addTitleFacts} from './title-widget-facts';
+import type {MovieCustomization} from './movie-customization';
+import {generatedMovieFacts} from './movie-widget-details';
 import {bookTitleHistory} from './book-title-history';
 import {displayDate, monthDate, plainQuickNote} from './display-format';
 import {inspectMarkdown} from './markdown-regions';
@@ -10,7 +13,7 @@ import {calendarDate, canGradeRead} from './watch-dates';
 type Fields = Record<string, unknown>;
 type Kind = 'movie' | 'book';
 export interface TitleEvent {date: string; label: string; grade?: string; place?: string; note?: string}
-export interface TitleFact {label: string; value: string | string[]; paired?: boolean; url?: string}
+export interface TitleFact {fieldId?:string; label: string; value: string | string[]; paired?: boolean; url?: string}
 const emptyValue = /^(?:n\/?a|none|unknown|tba|[-–—])$/iu;
 const clean = (value: unknown) => typeof value === 'string' && !emptyValue.test(value.trim()) ? value.trim() : '';
 const positiveInt = (value: unknown) => {
@@ -82,13 +85,13 @@ function movieEvents(fm: Fields, body: string, seen: Map<string, boolean>): Titl
     });
 }
 
-function bookEvents(fm: Fields, body: string, seen: Map<string, boolean>): TitleEvent[] {
+function bookEvents(fm: Fields, body: string, seen: Map<string, boolean>, pages: boolean): TitleEvent[] {
     if (seen.get('history') || seen.get('reading history') || seen.get('completion history')) return [];
     const history = bookTitleHistory(fm, seen.get('reading log') ? body : '');
     // Every progress event already has its own authored Date/Page/Note row.
     // Leave a hand-written log (including a grouped export) alone.
     if (seen.get('reading log') && !history.some(row => row.label === 'Read')) return [];
-    const rows: TitleEvent[] = [];
+    const rows: TitleEvent[] = pages ? history.flatMap(row => row.label === 'Read' && row.detail ? [{date: row.date, label: row.detail}] : []) : [];
     if (!seen.get('rereads')) {
         for (const {date, label} of history) {
             if (label === 'Read') continue;
@@ -116,11 +119,11 @@ function values(value: unknown) {
 
 function facts(kind: Kind, fm: Fields) {
     const rows: TitleFact[] = [];
-    const add = (label: string, value: string, paired = false, url?: string) => {
-        if (value) rows.push({label, value, paired, url});
+    const add = (label: string, value: string, paired = false, url?: string, fieldId?:string) => {
+        if (value) rows.push({label, value, paired, url, fieldId});
     };
     if (kind === 'movie') {
-        add('Release date', release(fm, kind), true);
+        add('Release date', release(fm, kind), true, undefined, fm['Release Date'] ? 'release_date' : 'year');
         const score = fm.tmdb_rating;
         if (typeof score === 'number' && score > 0 && score <= 10) {
             const id = positiveInt(fm.tmdb_id === undefined ? fm['TMDB ID'] : agreed(fm, 'tmdb_id'));
@@ -137,7 +140,7 @@ function facts(kind: Kind, fm: Fields) {
         if (pages) add('Length', pages + (pages === 1 ? ' page' : ' pages'), true);
         add('Author', values(fm.Author).join(', '));
         add('Publisher', values(fm.Publisher).join(', '));
-        add('Publication', release(fm, kind));
+        add('Publication', release(fm, kind), false, undefined, fm['Release Date'] ? 'release_date' : 'year');
         for (const size of [13, 10]) {
             const value = fm['ISBN ' + size];
             const isbn = typeof value === 'number' ? String(value) : clean(value);
@@ -148,23 +151,26 @@ function facts(kind: Kind, fm: Fields) {
 }
 
 /** Read only the same snapshot that the host admitted, including unsaved edits. */
-export function titleNoteBody(kind: Kind, text: string, source: Fields, path: string, explicitPlacement = false) {
+export function titleNoteBody(kind: Kind, text: string, source: Fields, path: string, explicitPlacement = false, config?: MovieCustomization, pages = false, additions?: {label:string; value:string}[], first = false, reviewGrade = true) {
     const body = text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '');
     const fm = resolveFrontmatter(source);
     const {seen, review, mixedLog} = sections(body);
-    const events = kind === 'movie' ? movieEvents(fm, body, seen) : mixedLog ? [] : bookEvents(fm, body, seen);
+    const events = kind === 'movie' ? movieEvents(fm, body, seen) : mixedLog ? [] : bookEvents(fm, body, seen, pages);
     // The Review line is mounted for Library titles and selected Books, but
     // selected Movies outside Library have no such widget.
     // An explicitly positioned history must still appear at its selected location.
     if (!explicitPlacement && review && (kind === 'book' || path.startsWith('Library/')) && events.length === 1) {
         const row = events[0], line = reviewFacts(source, kind);
-        if (line && (row.label === 'Watched' || row.label === 'Finished reading')
+        if (line && (reviewGrade || !row.grade) && (row.label === 'Watched' || row.label === 'Finished reading')
             && displayDate(row.date) === line.date && (!row.grade || row.grade === line.grade)
             && (!row.place || row.place === line.where) && (!row.note || row.note === plainQuickNote(line.notes))) events.pop();
     }
+    let rows = seen.get('details') ? [] : facts(kind, fm);
+    if (kind === 'movie' && config && !seen.get('details')) rows = generatedMovieFacts(config, source, rows);
+    if (additions?.length && !seen.get('details')) rows = addTitleFacts(rows, additions, first);
     const label = kind === 'movie' ? 'History' : 'Reading log';
     return {
         events, historyLabel: seen.has(label.toLowerCase()) ? '' : label,
-        facts: seen.get('details') ? [] : facts(kind, fm), factsLabel: seen.has('details') ? '' : 'Details'
+        facts: rows, factsLabel: seen.has('details') ? '' : 'Details'
     };
 }

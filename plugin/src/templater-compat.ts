@@ -1,3 +1,4 @@
+import {creationSnapshot} from './title-creation-review';
 import {assertWishlistDestination, watchWishlist, wishlistEnabled} from './wishlist';
 import {withMovieHistoryPicker} from './people-history';
 import type {AddSheetAppearance} from './add-sheet-class';
@@ -166,6 +167,9 @@ export class TemplaterCompat {
                     Object.assign(user, {manualTitleMatches: (scope: ManualTitleScope) => manualTitleMatches(this.app, index, scope)});
                 }
                 Object.assign(user, bundledAddScripts, bundledAddWriters, {
+                    movieAddFields: () => bundledAddWriters.movieAddFields(this.app),
+                    addStatusLabels: (medium: Medium) => bundledAddWriters.addStatusLabels(this.app, medium),
+                    titleSettingsSnapshot: (kind: 'book' | 'game') => creationSnapshot(this.app, kind),
                     addFrontmatter: createProps(this.app).frontmatter,
                     addProviders: () => {
                         if (this.addDisposed) throw new Error('Library: Add Media closed');

@@ -1,10 +1,11 @@
+import {mediaStatusLabel} from './media-customization';
 import {logPulseFor} from './log-saved-pulse';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {titlePlaylistEntry, type TitlePlaylistFolder} from './title-playlist-entry';
 import {writeTitleGrade} from './title-grade-write';
 import {platformName} from './game-links';
 export {platformName} from './game-links';
-import {statusLine} from './display-format';
+import {mediaStatusLine} from './movie-status-display';
 import {addProductionPlaylist} from './production-playlists';
 import {MobileSuggestModal} from './mobile-sheet';
 import {loadChunk} from './module-loader';
@@ -154,7 +155,7 @@ export class GameProductionBridge implements ProductionBridge {
                 assertWishlistDestination(app, 'game', value);
                 // The menu and cache can both predate a start. Check the actual
                 // status inside the write so shelving cannot strand a live run.
-                return edits.editMany([{file, patch: statusPatch(fm, value)}], statusLine(this.title(file), value, 'game'), {
+                return edits.editMany([{file, patch: statusPatch(fm, value)}], mediaStatusLine(this.deps.app, this.title(file), value, 'game'), {
                     validate: (_, text) => {
                         check(text);
                         assertWishlistDestination(app, 'game', value);
@@ -193,7 +194,7 @@ export class GameProductionBridge implements ProductionBridge {
                 // The no-dialog stalled sheet cannot confirm ending a run for Wishlist.
                 if (status === 'Wishlist') throw new Error('Use the game’s status menu to move it to Wishlist.');
                 return fm.Status === 'In Progress' ? this.play(file, 'abandon', check, {nextStatus: status}, writer)
-                    : (writer ?? edits).edit(file, statusPatch(fm, status), statusLine(this.title(file), status, 'game'));
+                    : (writer ?? edits).edit(file, statusPatch(fm, status), mediaStatusLine(this.deps.app, this.title(file), status, 'game'));
             },
             noteControls: async (file, mode) => {
                 const check = game(file);
@@ -308,7 +309,7 @@ export class GameProductionBridge implements ProductionBridge {
         const undo = await start.save(draft, this.deps.today());
         const name = start.frontmatter.Title;
         if (alive()) {
-            const receipt = undoToast(`${typeof name === 'string' && name.trim() ? name.trim() : file.basename} · Playing`, undo, 'Undo', {active: alive});
+            const receipt = undoToast(`${typeof name === 'string' && name.trim() ? name.trim() : file.basename} · ${mediaStatusLabel(app, 'game', 'In Progress', 'Playing')}`, undo, 'Undo', {active: alive});
             if (!fromStatus) logged(receipt);
         }
         return undo;
@@ -342,7 +343,7 @@ export class GameProductionBridge implements ProductionBridge {
         await note.verify();
         const confirmed: LibraryGameDraft = {mode: 'abandon', date: draft.date, notes: draft.notes, nextStatus: destination};
         const after = move.confirm(confirmed, statusChange(app, file, fm, destination));
-        return note.replace(edits, after, statusLine(this.title(file), destination, 'game'));
+        return note.replace(edits, after, mediaStatusLine(this.deps.app, this.title(file), destination, 'game'));
     }
 
     /** One playthrough action. Discard of a generated legacy block uses the same guarded writer as modern notes. */
@@ -415,7 +416,7 @@ export class GameProductionBridge implements ProductionBridge {
         const reviewed = review?.trim() ? appendReview(played, review) : played;
         const after = mode === 'finish' || mode === 'complete' ? reconcileMarkdownGrade(app, before, reviewed, !!draft.grade && !context.previousRun) : reviewed;
         assertGameActionFields(before, after);
-        const label = {start: 'Playing', session: 'Session logged', finish: 'Playthrough finished', complete: 'Finished', abandon: 'Playthrough abandoned', dates: 'Dates updated', discard: 'Playthrough discarded'}[mode];
+        const label = {start: mediaStatusLabel(app, 'game', 'In Progress', 'Playing'), session: 'Session logged', finish: 'Playthrough finished', complete: mediaStatusLabel(app, 'game', 'Completed', 'Finished'), abandon: 'Playthrough abandoned', dates: 'Dates updated', discard: 'Playthrough discarded'}[mode];
         const message = `${this.title(file)} · ${label}`;
         const onVerifiedChange = ['start', 'session', 'finish', 'complete'].includes(mode) ? logged : undefined;
         if (retained) return retained.replace(writer ?? edits, after, message, undefined, onVerifiedChange);

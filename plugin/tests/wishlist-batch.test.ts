@@ -1,5 +1,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import {Menu, type TFile} from 'obsidian';
+import {adaptBaseEntry} from '../src/bases-adapter';
+import {bindMediaCustomization, defaultCustomizationDraft, storedMediaCustomization} from '../src/media-customization';
+import {DEFAULT_SETTINGS} from '../src/settings';
 import {LibraryBasesRenderer} from '../src/bases-renderer';
 import {HubSelection} from '../src/hub-selection';
 import * as ui from '../src/dashboard-ui';
@@ -166,11 +169,25 @@ describe('Wishlist selection and poster actions', () => {
         expect(f.writes).toHaveLength(0);
     });
 
-    it.each([['Book', 'Books'], ['Game', 'Video Games'], ['Movie', 'Movies']])(
-        'limits poster moves out of Wishlist to current book and game notes (%s)', (type, folder) => {
+    it.each([
+        {type: 'Book', folder: 'Books', custom: false},
+        {type: 'Game', folder: 'Video Games', custom: false},
+        {type: 'Movie', folder: 'Movies', custom: false},
+        {type: 'Book', folder: 'Books', custom: true},
+        {type: 'Game', folder: 'Video Games', custom: true},
+    ])('limits poster moves out of Wishlist to current book and game notes ($type, custom names $custom)',
+        ({type, folder, custom}) => {
             installObsidianDom();
             const f = fixture(), file = f.add(type, 'Wishlist', 'Library/' + folder), root = document.body.createDiv();
-            const entry = f.media(file), setStatus = vi.fn(async () => {});
+            const entry = adaptBaseEntry(f.app, {file, getValue: () => null}, []), setStatus = vi.fn(async () => {});
+            const draft = defaultCustomizationDraft();
+            if (custom) {
+                const labels = draft.profiles[type === 'Book' ? 'book' : 'game'].labels;
+                labels.Queue = 'Up next';
+                labels.Wishlist = 'To find';
+            }
+            const settings = {...DEFAULT_SETTINGS, mediaCustomization: storedMediaCustomization(draft)};
+            const release = bindMediaCustomization(f.app, () => settings);
             const renderer = Object.assign(Object.create(LibraryBasesRenderer.prototype) as object, {
                 root, view: {app: f.app}, services: {setStatus}, kind: 'posters', cards: new WeakMap(), peers: new Map(), entries: [],
             }) as unknown as {
@@ -187,11 +204,15 @@ describe('Wishlist selection and poster actions', () => {
             try {
                 renderer.queueChip(root, entry, false);
                 renderer.menu(0, 0, entry);
-                const button = root.querySelector<HTMLButtonElement>('.library-card-queue'), remove = actions.get('Remove from Wishlist');
+                const button = root.querySelector<HTMLButtonElement>('.library-card-queue');
+                const remove = actions.get(custom ? 'Remove from To find' : 'Remove from Wishlist');
                 if (type === 'Movie') {
                     expect(button).toBeNull(); expect(remove).toBeUndefined();
                     return;
                 }
+                expect(button!.querySelector('.library-card-queue-word')?.textContent).toBe(custom ? 'Up next' : 'Queue');
+                expect(remove).toBeDefined();
+                if (custom) expect(actions.has('Remove from Wishlist')).toBe(false);
                 button!.click(); remove!();
                 expect(setStatus.mock.calls).toEqual([[file, 'Queue'], [file, 'Index']]);
                 const next = root.createDiv();
@@ -199,6 +220,6 @@ describe('Wishlist selection and poster actions', () => {
                 f.texts.set(file.path, f.texts.get(file.path)!.replaceAll('Wishlist', 'Index'));
                 next.querySelector<HTMLButtonElement>('.library-card-queue')!.click(); remove!();
                 expect(setStatus).toHaveBeenCalledTimes(2);
-            } finally {menu.mockRestore(); root.remove();}
+            } finally {release(); menu.mockRestore(); root.remove();}
         });
 });

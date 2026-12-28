@@ -5,8 +5,10 @@ import {movieGenreOpener} from '../src/movie-genre';
 import type LibraryPlugin from '../src/main';
 import {mountPageHeader, type HeaderDeps} from '../src/page-header';
 import {applyRhythm, pageRhythm} from '../src/page-rhythm';
-import {EditorState} from '@codemirror/state';
-import {EditorView} from '@codemirror/view';
+import {EditorState, StateField} from '@codemirror/state';
+import {Decoration, EditorView, WidgetType} from '@codemirror/view';
+import {bindWidgetSettings} from '../src/widget-settings';
+import {movieWritingSlot} from '../src/movie-writing-marker';
 import * as obsidian from 'obsidian';
 import {liveWidgets, type LiveWidgetDeps} from '../src/live-widgets';
 import {mountTitleNoteBody} from '../src/title-note-body';
@@ -38,7 +40,7 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-async function movie(live: boolean, interactive = false, container?: HTMLElement) {
+async function movie(live: boolean, interactive = false, container?: HTMLElement, short = false) {
     const h = createMockApp(), view = (container ?? document.body).createDiv(live ? 'markdown-source-view is-live-preview library-has-header' : 'markdown-reading-view library-has-header');
     const sizer = container ? view.createDiv(live ? 'cm-sizer' : 'markdown-preview-sizer') : view;
     const root = sizer.createDiv('library-auto-header').createDiv();
@@ -50,6 +52,7 @@ async function movie(live: boolean, interactive = false, container?: HTMLElement
     const deps = {app: h.app, pages: async () => model, images: {display: (v: string) => v},
         movieGenre: interactive ? () => vi.fn() : undefined, actions: {supports: () => true},
         bindAppearance: () => () => {}} as unknown as HeaderDeps;
+    if (short) owner.register(bindWidgetSettings(h.app, {read: () => ({all: {'summary.length': 'short'}}), revision: () => 'short'}));
     await mountPageHeader(root, file, owner, deps);
     const facts = () => [...root.querySelectorAll<HTMLElement>('.library-header-facts .lh-fact')].filter(el => !el.hidden).map(el => el.textContent);
     return {h, view, sizer, root, facts, file, deps};
@@ -59,15 +62,18 @@ function summary(view: HTMLElement, text: string) {
     const wrap = view.createDiv('cm-callout').createDiv('markdown-rendered');
     const callout = wrap.createDiv({cls: 'callout', attr: {'data-callout': 'summary'}});
     const paragraph = callout.createDiv('callout-content').createEl('p', {text});
-    const link = paragraph.createEl('a', {href: '#end', text: 'The last sentence.'});
-    return {wrap, callout, paragraph, link};
+    const ending = paragraph.createEl('em', {text:'The last sentence.'});
+    Object.defineProperties(paragraph, {clientHeight:{value:40,configurable:true},scrollHeight:{value:100,configurable:true}});
+    return {wrap, callout, paragraph, ending};
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 describe('Movie display integrity', () => {
     it('offers a native More on a late Live Preview callout, preserves Markdown nodes and releases the fold on unload', async () => {
         const {view, h} = await movie(true);
         const long = 'The original chart waits at the bottom of the tide pool. '.repeat(13);
-        const {wrap, callout, paragraph, link} = summary(view, long);
+        const {wrap, callout, paragraph, ending} = summary(view, long);
+        const linked = summary(view, long);
+        const link = linked.paragraph.createEl('a', {href:'#end',text:'Keep me.'});
         const short = summary(view, 'A note.');
         await tick();
         const more = callout.querySelector<HTMLButtonElement>('button.library-lede-more');
@@ -81,7 +87,10 @@ describe('Movie display integrity', () => {
         await tick();
         expect(callout.querySelector('button')).toBeNull();
         expect(wrap.classList.contains('is-folded')).toBe(false);
-        expect(paragraph.querySelector('a')).toBe(link);
+        expect(paragraph.querySelector('em')).toBe(ending);
+        expect(linked.paragraph.querySelector('a')).toBe(link);
+        expect(linked.callout.querySelector('button')).toBeNull();
+        expect(linked.wrap.classList.contains('is-folded')).toBe(false);
         expect(paragraph.textContent).toBe(long + 'The last sentence.');
         const redrawn = summary(view, long);
         await tick();
@@ -90,6 +99,104 @@ describe('Movie display integrity', () => {
         expect(redrawn.callout.querySelector('button')).toBeNull();
         expect(redrawn.wrap.classList.contains('is-folded')).toBe(false);
         expect(h.writes).toEqual([]);
+    });
+
+    it('keeps a fitting Short plot open, remeasures on resize and retires a dormant More', async () => {
+        const {view} = await movie(true, false, undefined, true);
+        let measure!:()=>void;
+        const disconnect=vi.fn();
+        vi.stubGlobal('ResizeObserver',class {
+            constructor(draw:()=>void){measure=draw;}
+            observe() {}
+            disconnect=disconnect;
+        });
+        const {paragraph,callout,wrap}=summary(view,'x'.repeat(303));
+        let height=40;
+        Object.defineProperty(paragraph,'scrollHeight',{get:()=>height});
+        await tick();
+        const more=callout.querySelector('button')!;
+        expect(more.hidden).toBe(true);
+        expect(wrap.classList.contains('is-short-summary')).toBe(true);
+        height=80;measure();expect(more.hidden).toBe(false);
+        height=40;measure();expect(more.hidden).toBe(true);
+        await tick();
+        expect(callout.querySelectorAll('button')).toHaveLength(1);
+        owner.unload();
+        expect(disconnect).toHaveBeenCalledTimes(1);
+        expect(callout.querySelector('button')).toBeNull();
+        expect(wrap.classList.contains('is-short-summary')).toBe(false);
+    });
+
+    it('skips retained plot layout reads while typing elsewhere and remeasures changed prose',async()=>{
+        const {view,file}=await movie(true,false,undefined,true);
+        const long='Why did the ferry leave so early? '.repeat(9);
+        const quote='> [!summary]\n> '+long;
+        const text=quote+'\n\n## Review\nNotes';
+        class Summary extends WidgetType {
+            toDOM(){return summary(document.createElement('div'),long).wrap.parentElement!;}
+        }
+        const blocks=Decoration.set([Decoration.replace({widget:new Summary(),block:true}).range(0,quote.length)]);
+        const editor=new EditorView({parent:view,state:EditorState.create({doc:text,extensions:[
+            obsidian.editorLivePreviewField.init(()=>true),
+            obsidian.editorInfoField.init(()=>({file}) as obsidian.MarkdownFileInfo),
+            EditorView.decorations.of(blocks),
+        ]})});
+        try {
+            await tick();
+            const p=editor.contentDOM.querySelector<HTMLElement>('.callout-content p')!;
+            const more=editor.contentDOM.querySelector<HTMLButtonElement>('button.library-lede-more')!;
+            expect(more.hidden).toBe(false);
+            const read=vi.fn(()=>40);
+            Object.defineProperties(p,{clientHeight:{get:read},scrollHeight:{get:read}});
+            editor.dispatch({changes:{from:text.length,insert:' about my evening.'}});
+            await tick();
+            expect(editor.contentDOM.contains(p)).toBe(true);
+            expect(read).not.toHaveBeenCalled();
+            p.firstChild!.textContent=long.slice(0,270);
+            await tick();
+            expect(read).toHaveBeenCalled();
+            expect(more.hidden).toBe(true);
+            p.replaceWith(document.createElement('p'));
+            await tick();
+            expect(more.isConnected).toBe(false);
+        } finally {editor.destroy();}
+    });
+
+    it.each([false,true])('folds only the real plot and releases retained Summary when markers move (inclusive %s)', async inclusive => {
+        const {view, file, h} = await movie(true, false, undefined, true);
+        const long = 'Why did the ferry leave so early? '.repeat(9);
+        const quote = '> [!summary]\n> ' + long;
+        const open = '<!-- folio-slot:' + movieWritingSlot + ' -->\n\n';
+        const close = '\n\n<!-- /folio-slot:' + movieWritingSlot + ' -->';
+        const text = '---\nType: movie\n---\n\n' + quote + '\n\n' + open + quote + '\n\n<!-- library-movie-writing:v1:0123456789abcdef -->' + close + '\n\n## Review';
+        const first = text.indexOf(quote), second = text.lastIndexOf(quote);
+        class Summary extends WidgetType {
+            toDOM() { return summary(document.createElement('div'), long).wrap.parentElement!; }
+        }
+        const blocks = StateField.define({
+            create: () => Decoration.set([first,second].map(at => Decoration.replace({widget:new Summary(),block:true,inclusive}).range(at,at+quote.length))),
+            update: (value, tr) => value.map(tr.changes),
+            provide: field => EditorView.decorations.from(field),
+        });
+        const editor = new EditorView({parent:view, state:EditorState.create({doc:text, extensions:[
+            obsidian.editorLivePreviewField.init(()=>true),
+            obsidian.editorInfoField.init(()=>({file}) as obsidian.MarkdownFileInfo), blocks,
+        ]})});
+        try {
+            await tick();
+            const [plot, personal] = editor.contentDOM.querySelectorAll<HTMLElement>('.markdown-rendered');
+            expect(plot.classList.contains('is-folded')).toBe(true);
+            expect(plot.querySelector('button')?.textContent).toBe('More');
+            expect(personal.classList.contains('is-folded')).toBe(false);
+            expect(personal.querySelector('button')).toBeNull();
+            editor.dispatch({changes:[{from:first, insert:open}, {from:second-open.length,to:second}]});
+            await tick();
+            expect(editor.contentDOM.contains(plot)).toBe(true);
+            expect(editor.posAtDOM(plot.parentElement!)).toBe(inclusive ? first : first + open.length);
+            expect(plot.classList.contains('is-folded')).toBe(false);
+            expect(plot.querySelector('button')).toBeNull();
+            expect(h.writes).toEqual([]);
+        } finally {editor.destroy();}
     });
 
     it.each(['Fact', 'Property'])('keeps the %s table facts and only suppresses exact repeated generated header spans', async heading => {

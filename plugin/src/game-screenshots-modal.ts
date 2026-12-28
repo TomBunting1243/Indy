@@ -1,3 +1,4 @@
+import {artworkGrid} from './title-widget-display';
 import {MobileModal} from './mobile-sheet';
 // Picks append to the note's Screenshots section in selection order.
 // Preserve existing art and allocate fresh filenames for exact Undo.
@@ -72,7 +73,7 @@ export function chooseScreenshots(app: App, title: string, load: Promise<string[
                 this.modalEl.addClass('library-shots-modal');
                 this.setTitle(title);
                 this.contentEl.createEl('p', {cls: 'library-document-path', text: 'Save in ' + stillsFolder(file)});
-                const grid = this.contentEl.createDiv({cls: 'library-shots-grid'});
+                const grid = artworkGrid(this.contentEl.createDiv({cls: 'library-shots-grid'}),this.app,'game');
                 // Fixed-ratio placeholders while IGDB answers, so nothing moves when the images arrive.
                 for (let i = 0; i < 6; i++) grid.createDiv({cls: 'library-shot-tile is-placeholder'});
                 const actions = this.contentEl.createDiv({cls: 'modal-button-container'});

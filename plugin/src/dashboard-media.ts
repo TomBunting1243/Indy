@@ -1,3 +1,5 @@
+import {eligibleStatusMedium, statusText} from './movie-status-display';
+import {mediaStatusLabel} from './media-customization';
 import {createImages} from './images';
 import {platformName} from './game-links';
 import {accessor, firstProperty, quote, scopedBaseFilters, yamlFilter, type BaseFilter} from './media-base-filters';
@@ -9,7 +11,7 @@ import {stringValue, type Lens} from './lens';
 import {names as schemaNames, type Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
 import {byLastEngaged, isStalled, lastEngaged, localTime} from './engaged';
-import {displayDate, displayStatus} from './display-format';
+import {displayDate} from './display-format';
 import {clean, letterGrade, MEDIA_NOUNS, names} from './dashboard-media-core';
 import {MEDIA, type MediaDef} from './dashboard-definitions';
 export {MEDIA, WATCHED_EXPR, type MediaDef, type StatusDef, type BaseField} from './dashboard-definitions';
@@ -163,22 +165,24 @@ export interface PickerItem {key: string; title: string; year: string; meta: str
 
     thumbKnown?: string; thumb?: () => Promise<string | null>;}
 export const statusTone = (def: MediaDef, status: string) => def.statuses.find(entry => entry.status === status)?.tone ?? '';
-export function libraryItem(def: MediaDef, row: MediaRow, cover: (file: TFile) => string): PickerItem {
+export function libraryItem(def: MediaDef, row: MediaRow, cover: (file: TFile) => string, app?: App): PickerItem {
     const f = fmOf(row), status = clean(f.Status), grade = letterGrade(f.Rating);
     const people = names(def.key === 'movie' ? f.Director : def.key === 'tv' ? f.Network : def.key === 'book' ? f.Author : f.Developer);
-    const label = def.statuses.find(entry => entry.status === status)?.label ?? status;
+    const original = def.statuses.find(entry => entry.status === status)?.label ?? status;
+    const label = eligibleStatusMedium(def.key, f, row.file.path) ? mediaStatusLabel(app, def.key, status, original) : original;
     return {key: row.file.path, title: row.title, year: stringValue(row.year || ''), meta: people[0] ?? '', metaShort: people[0] ?? '',
         cover: cover(row.file), icon: def.icon, badge: [label, grade].filter(Boolean).join(' · '), badgeTone: statusTone(def, status), signals: {...posterSignals(f, def.key), word: label}};
 }
 export type FactValue = string | {text: string; link?: string; url?: string} | FactValue[];
 /** The details pane's facts: linked names stay lists of links, empty facts are left out. */
-export function libraryFacts(def: MediaDef, row: MediaRow, linked: (value: unknown) => Array<{text: string; link?: string}>, runtimeText: (value: unknown) => string): Array<[string, FactValue]> {
+export function libraryFacts(def: MediaDef, row: MediaRow, linked: (value: unknown) => Array<{text: string; link?: string}>, runtimeText: (value: unknown) => string, app?: App): Array<[string, FactValue]> {
     const f = fmOf(row);
+    const status = statusText(clean(f.Status), def.key, eligibleStatusMedium(def.key, f, row.file.path) ? app : undefined);
     const facts: Record<Medium, Array<[string, unknown]>> = {
-        movie: [['Status', displayStatus(clean(f.Status), 'movie')], ['Grade', letterGrade(f.Rating)], ['Director', linked(f.Director)], ['Runtime', runtimeText(f.Runtime)], ['Watched', displayDate(f['Date Completed'], false)]],
-        tv: [['Status', displayStatus(clean(f.Status))], ['Network', linked(f.Network)], ['Seasons', f['Total Seasons']], ['Episodes', f['Total Episodes']]],
-        book: [['Status', displayStatus(clean(f.Status))], ['Author', linked(f.Author)], ['Pages', f.Pages], ['Finished', displayDate(f['Date Completed'], false)]],
-        game: [['Status', displayStatus(clean(f.Status))], ['Platform', linked(f['Primary Platform'])], ['Developer', linked(f.Developer)], ['Hours', f['Hours Played']]],
+        movie: [['Status', status], ['Grade', letterGrade(f.Rating)], ['Director', linked(f.Director)], ['Runtime', runtimeText(f.Runtime)], ['Watched', displayDate(f['Date Completed'], false)]],
+        tv: [['Status', status], ['Network', linked(f.Network)], ['Seasons', f['Total Seasons']], ['Episodes', f['Total Episodes']]],
+        book: [['Status', status], ['Author', linked(f.Author)], ['Pages', f.Pages], ['Finished', displayDate(f['Date Completed'], false)]],
+        game: [['Status', status], ['Platform', linked(f['Primary Platform'])], ['Developer', linked(f.Developer)], ['Hours', f['Hours Played']]],
     };
     return facts[def.key].map(([label, value]): [string, FactValue] => [label, Array.isArray(value) ? value as FactValue[] : clean(value)])
         .filter(([, value]) => (Array.isArray(value) ? value.length : value));

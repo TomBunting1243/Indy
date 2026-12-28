@@ -9,7 +9,7 @@ import {keepBom, sameNoteText, withoutBom} from './note-bom';
 import type {App, Vault} from 'obsidian';
 import {canonicalNotePath} from './command-context';
 import type {Json} from './providers/types';
-import {propertyRegistry} from './property-registry';
+import {serviceOwnedProperty as managed} from './service-owned-property';
 import {
     assertGameCreationScope, checkCurrentGameScope, checkOriginalGameRoot, type GameCreationScope,
     assertMovieCreationScope, checkCurrentMovieScope, checkOriginalMovieRoot, pathKey, validComponent, type MovieCreationScope,
@@ -32,7 +32,7 @@ export interface WriteResult {id: string; path: string; kind: WriteOp['kind']; s
 export interface QueueNotice {hide?(): void;setMessage?(content:string|DocumentFragment):void;done?(text?:string):void;host?:ToastHost;}
 /** An undone write's toast says so in place; a host without that (a test double) just closes. */
 const settle = (notice?: QueueNotice) => {if (notice?.done) notice.done(); else notice?.hide?.();};
-export interface BatchPresentation {notice?:QueueNotice;open?:()=>void;coalesceId?:string;silent?:boolean;captureCreatedFile?:boolean;captureCreatedFiles?:boolean;beforeCreate?:()=>void;beforeUndo?:()=>void;}
+export interface BatchPresentation {notice?:QueueNotice;open?:()=>void;coalesceId?:string;silent?:boolean;captureCreatedFile?:boolean;captureCreatedFiles?:boolean;beforeCreate?:()=>void;checkCreationSettings?:()=>void;beforeUndo?:()=>void;}
 export type NoticeFactory = (content: string | DocumentFragment, duration: number) => QueueNotice;
 export interface ProductionWriteScope {medium:'movie'|'book'|'game'|'plays';approved:()=>boolean;movieCreation?:MovieCreationScope;bookCreation?:BookFolderScope;gameCreation?:GameCreationScope;}
 type SelectedCreationScope = MovieCreationScope | BookFolderScope | GameCreationScope;
@@ -63,9 +63,6 @@ function selectedCreationPathGuard(path: string, scope: SelectedCreationScope): 
         throw new Error(`Library: write outside the selected ${selectedMedium(scope)} folder`);
     }
 }
-const managedPrefix = /^(?:plex_|arr_|radarr_|sonarr_|download_status$)/iu;
-const managedSpellings = new Set(propertyRegistry.filter(entry => managedPrefix.test(entry.key)).flatMap(entry => [entry.key, ...entry.aliases]).map(name => name.toLowerCase()));
-const managed = (name: string) => managedPrefix.test(name) || managedSpellings.has(name.toLowerCase());
 function frontmatter(content: string): {properties: Record<string, unknown>; body: string; present: boolean} {
     const match = /^---\r?\n(?:---(?:\r?\n|$)|([\s\S]*?)\r?\n---(?:\r?\n|$))/u.exec(content);
     if (!match) {if (/^---(?:\r?\n|$)/u.test(content)) throw new Error('Library: invalid preview frontmatter'); return {properties:{},body:content,present:false};}
@@ -330,6 +327,9 @@ export class WriteQueue {
                 && (planned.length !== 1 || !selectedIds.size)) {
                 throw new Error('Library: a verified provider ID is required for this Book Search add');
             }
+            // Book proofs are keyed by the exact beforeCreate function. Keep that
+            // identity and check creation settings only during forward publication.
+            const beforeCreate = () => {presentation.beforeCreate?.(); presentation.checkCreationSettings?.();};
             const manualAdd = scope && isBookScope(scope) ? explicitManualBookAddProof(this.app.vault,scope,presentation.beforeCreate) : undefined;
             if (manualAdd && (planned.length !== 1 || planned[0].op.kind !== 'create'
                 || planned[0].path !== manualAdd.targetPath || selectedIds.size)) {
@@ -394,13 +394,13 @@ export class WriteQueue {
                         // The vault offers no atomic duplicate check and create. Recheck the loaded
                         // membership and each scanned file synchronously up to the create call.
                         if (scope && isGameScope(scope) && presentation.beforeCreate) {
-                            presentation.beforeCreate();
+                            beforeCreate();
                             this.check(entry.op,entry.path,true);
                             if (this.occupied(entry.path,scope)) throw new Error('Library: Game target already exists');
                             requireCurrentScan?.();
                         } else {
                             requireCurrentScan?.();
-                            presentation.beforeCreate?.();
+                            beforeCreate();
                         }
                         if (entry.wishlist) assertWishlistDestination(this.app, this.#options.productionScope!.medium, 'Wishlist');
                         let poster: CreationPosterReceipt | undefined;
@@ -418,7 +418,7 @@ export class WriteQueue {
                                 original();
                                 // Poster staging includes a network wait. The caller's approved peers and
                                 // live editor checks still govern the very first attachment/folder write.
-                                presentation.beforeCreate?.();
+                                beforeCreate();
                                 this.check(entry.op,entry.path,true);
                                 if (this.occupied(entry.path,scope)) throw Error('Library: title path changed');
                                 requireCurrentScan?.();
@@ -438,15 +438,15 @@ export class WriteQueue {
                             if (poster) pendingPoster = {receipt:poster,notePath:entry.path};
                             // Recheck peer/playlist bytes and the old selection after network/disk waits.
                             if (entry.op.verifyPlaylists) await entry.op.verifyPlaylists();
-                            presentation.beforeCreate?.(); forward();
+                            beforeCreate(); forward();
                             if (poster && !poster.enabled()) {
                                 await poster.discard();
                                 pendingPoster = undefined; poster = undefined;
-                                presentation.beforeCreate?.(); forward();
+                                beforeCreate(); forward();
                             }
                             if (poster) {
                                 const ready = await poster.verify();
-                                presentation.beforeCreate?.(); forward(); ready();
+                                beforeCreate(); forward(); ready();
                                 if (!poster.enabled()) throw Error('Library: poster setting changed; try Add again');
                                 const nextBytes = bytes - this.size(null,entry.after) + this.size(null,poster.content);
                                 if (nextBytes > this.byteLimit) throw Error('Library: poster batch exceeds session Undo capacity');

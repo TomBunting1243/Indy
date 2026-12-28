@@ -2,7 +2,7 @@ import type {App, TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
 import {stringValue} from './lens';
 import {libraryMatch, type ListLocalMatches} from './list-add';
-import {bindTvScopedImportPort, type ScopedTvListWrite, type TvImportResult, type TvListShow, type TvScopedImportPort} from './list-add-tv';
+import {bindTvScopedImportPort, captureTvSettings, type ScopedTvListWrite, type TvImportResult, type TvListShow, type TvScopedImportPort} from './list-add-tv';
 import type {MediaFolderRevision} from './media-folders';
 import type {TemplaterContext} from './templater-compat';
 import {captureTvImportScope} from './tv-import-scope';
@@ -17,19 +17,22 @@ export type TvListReview = Awaited<ReturnType<typeof reviewTvForList>>;
 
 /** Read the same scoped series bytes the importer will verify, with one grant for Find and Save. */
 export async function reviewTvForList(app: App, access: TvListAccess, finding: () => boolean) {
+    const settings = captureTvSettings(app);
     const scope = captureTvImportScope(app.vault, access.readSelection);
-    const check = () => {
+    const checkScope = () => {
         if (!access.active()) throw new Error('Library: Add from a list is unavailable');
         scope.checkCurrent();
     };
+    const check = () => {checkScope(); settings();};
     const checkFinding = () => {
         if (!finding()) throw new Error('Library: Add from a list is closed');
-        check();
+        checkScope();
         return true;
     };
-    const bindImporter = bindTvScopedImportPort(app, scope, access.active);
-    const scanned = await bindTvScopedImportPort(app, scope, checkFinding)(app).seriesNotes();
+    const bindImporter = bindTvScopedImportPort(app, scope, access.active, settings);
+    const scanned = await bindTvScopedImportPort(app, scope, checkFinding, settings)(app).seriesNotes();
     checkFinding();
+    settings();
     const originals = new Map(scanned.map(note => [note.file, note]));
     const rows: MediaRow[] = scanned.map(({file, fm, tmdbId}) => ({
         file, frontmatter: {...fm, tmdb_id: tmdbId}, title: stringValue(fm.Title ?? file.basename),

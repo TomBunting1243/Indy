@@ -8,7 +8,7 @@ import {tvPlaylistScope, tvPlaylistShow} from './playlist-tv-scope';
 import {PlaylistAddPicker, TvPlaylistAddPicker} from './playlist-add-picker';
 import {ProductionEdits, productionTarget} from './production-edits';
 import {memberships} from './production-playlists';
-import {playlistMembershipUpdate} from './playlist-add-membership';
+import {playlistLink, playlistMembershipUpdate} from './playlist-add-membership';
 import {currentItemsOrder, eligiblePlaylistTitle, isPlaylistTrackingPath, linksPlaylist, playlistState, playlistTitleRoot, requireWorkPlaylist, withItemsOrder, type ItemsEntry, type PlaylistState} from './playlist-model';
 import {reviewOrderMembers, verifyOrderLinks} from './playlist-order-review';
 import {isScopedMovieChild} from './movie-note-eligibility';
@@ -236,7 +236,7 @@ export async function addPlaylistTitle(state: PlaylistState, host: PlaylistPageD
                 checkDrafts();
             }
             if (!scopeActive()) throw Error(NOTE_CHANGED);
-            await deps.openAdd(medium, {title, pick, ...(scope ? {bookScope: scope} : {}),
+            await deps.openAdd(medium, {title, pick, ...(!movies && {pendingPlaylist: playlistLink(playlist)}), ...(scope ? {bookScope: scope} : {}),
             ...(movies ? {verifyMoviePlaylist: async () => {checkDrafts(); const verify = await movies.verify(); checkDrafts(); return verify;}, active: scopeActive,
                 movieWriter: moviePlaylistWriter(deps, movies, async (file, text) => {
                     if (!await waitForFrontmatter(app, file, deps) || !deps.active()) throw new Error(NOTE_CHANGED);

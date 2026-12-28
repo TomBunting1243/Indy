@@ -60,6 +60,10 @@ export const DEFAULT_LAYOUTS: Record<PageKind, Block[]> = {
 export const KIND_LABELS: Record<PageKind, string> = { movie: "Movie", "tv-show": "Show", "tv-season": "Season", "tv-episode": "Episode", book: "Book", game: "Game", article: "Article", podcast: "Podcast", "podcast-show": "Podcast show", "youtube-channel": "YouTube channel", "podcast-episode": "Podcast episode", "youtube-video": "YouTube video", playlist: "Playlist" };
 
 export interface LibrarySettings {
+    mediaCustomization?: import("./media-customization").MediaCustomization;
+    mediaCustomizationInvalid?: true;
+    movieCustomization?: import("./movie-customization").MovieCustomization;
+    movieCustomizationInvalid?: true;
     documentTemplates?: import("./document-defaults").DocumentDefaults;
     mediaFolders?: MediaFolderSelection;
     layouts: Record<PageKind, Block[]>;

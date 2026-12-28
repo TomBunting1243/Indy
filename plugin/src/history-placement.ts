@@ -1,3 +1,4 @@
+import {movieWritingBoundary} from './movie-writing-mask';
 import {inspectMarkdown} from './markdown-regions';
 import {documentSlots} from './review-order';
 
@@ -7,6 +8,7 @@ const marker = /^```library\r?\nview document-block \{"block":"([a-z-]+)"\}\r?\n
  * other generated blocks must remain outside the table on later edits. */
 export function historyPlacement(body: string, name: 'reading-log' | 'history') {
     const slots = documentSlots(body);
+    movieWritingBoundary(body, slots);
     const boundaries = slots.map(slot => slot.start);
     let target: {start: number; end: number} | undefined;
     const inside = (at: number) => slots.some(slot => slot.start <= at && at < slot.end);

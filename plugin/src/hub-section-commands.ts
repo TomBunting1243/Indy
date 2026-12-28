@@ -1,5 +1,7 @@
 import {editorHubHeadings} from './hub-editor-headings';
-import {MarkdownView, type App, type Plugin} from 'obsidian';
+import {registerMediaStatusCommand} from './movie-status-command';
+import {mediaStatusLabel, statusKind, titleStatuses} from './media-customization';
+import {MarkdownView, type App, type Command, type Plugin} from 'obsidian';
 import {HUB_SECTIONS, hubSectionCommandId, hubSectionForCommand, optionalHubSection, type HubSection} from './hub-sections';
 import {openLibrary} from './library-nav';
 import {reportError} from './error-report';
@@ -16,11 +18,13 @@ export function registerHubSectionCommands(plugin: Plugin, app: App): (enabled: 
     let disposed = false;
     let generation = 0;
     let enabled = false;
+    const labels: Array<() => void> = [];
     const setEnabled = (next: boolean) => {
         if (disposed || next === enabled) return;
         enabled = next;
         const token = ++generation;
-        if (enabled) addSectionCommands(plugin, app, () => token === generation);
+        for (const release of labels.splice(0)) release();
+        if (enabled) addSectionCommands(plugin, app, () => token === generation, labels);
         else for (const section of HUB_SECTIONS) plugin.removeCommand(hubSectionCommandId(section));
     };
     plugin.register(() => {
@@ -30,14 +34,14 @@ export function registerHubSectionCommands(plugin: Plugin, app: App): (enabled: 
     return setEnabled;
 }
 
-function addSectionCommands(plugin: Plugin, app: App, active: () => boolean): void {
+function addSectionCommands(plugin: Plugin, app: App, active: () => boolean, labels: Array<() => void>): void {
     // Obsidian checks several commands in one palette pass. Scan an unsaved buffer only once.
     let outline: {source: string; headings: ReturnType<typeof editorHubHeadings>} | undefined;
     for (const section of HUB_SECTIONS) {
         const run = () => {
             if (active()) void openHubSection(app, section, active).catch(error => reportError('runtime', error));
         };
-        plugin.addCommand({
+        const command: Command = {
             id: hubSectionCommandId(section), name: section.name, icon: section.key === 'lenses' ? 'search' : 'list-tree',
             ...(optionalHubSection(section) ? {checkCallback: (checking: boolean) => {
                 if (!active()) return false;
@@ -61,6 +65,11 @@ function addSectionCommands(plugin: Plugin, app: App, active: () => boolean): vo
                 const headings = app.metadataCache.getFileCache(file)?.headings;
                 return headings?.length ? matches(headings) : section.key !== 'wishlist';
             }} : {callback: run}),
-        });
+        };
+        const kind = statusKind(section.hub);
+        const status = kind && titleStatuses(kind).find(value => value.toLowerCase().replaceAll(' ', '-') === section.key);
+        if (status) labels.push(registerMediaStatusCommand(plugin, app, command, () =>
+            section.name.slice(0, -section.label.length) + mediaStatusLabel(app, section.hub, status, section.label), section.hub));
+        else plugin.addCommand(command);
     }
 }

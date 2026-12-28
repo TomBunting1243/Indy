@@ -60,11 +60,11 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
             });
             return pending;
         }
-        const all = this.search.searchAll(query, CEILING);
+        const all = this.search.searchAll(query, CEILING, undefined, this.expanded === query ? CEILING : SHOWN);
         return all.length <= SHOWN || this.expanded === query ? all : [...all.slice(0, SHOWN), {kind: 'all', total: all.length}];
     }
     renderSuggestion(value: SearchItem, el: HTMLElement): void {
-        if (value.kind !== 'all') {this.search.renderSuggestion(value, el, 'search'); if (value === this.idleLast) el.addClass('library-search-idle-last'); return;}
+        if (value.kind !== 'all') {this.search.renderSuggestion(value, el, this.constructor===LibrarySearchModal?'search':'picker'); if (value === this.idleLast) el.addClass('library-search-idle-last'); return;}
         el.addClass('library-editor-suggest-row', 'library-search-all');
         const text = value.total >= CEILING ? `Show the first ${CEILING} results`
             : this.search.searchPending?.(this.inputEl.value) ? `Show ${value.total} results so far`

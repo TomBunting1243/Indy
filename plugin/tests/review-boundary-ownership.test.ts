@@ -4,6 +4,9 @@ import {arrangeExisting} from '../src/document-layout';
 import {readQuickNote,writeQuickNote} from '../src/quick-note-text';
 import {appendReview,reviewBody,setReview} from '../src/review-order';
 import {tvReviewBody} from '../src/tv-writer-core';
+import {insertTitleWriting} from '../src/movie-custom-document';
+import {defaultTitleProfile} from '../src/media-customization';
+import {movieWritingSlot} from '../src/movie-writing-marker';
 
 const header = '---\nType: movie\nTitle: Arrival\nReview Added: true\n---\n';
 const path = 'Arrival.md';
@@ -54,4 +57,37 @@ it.each(['summary','quick-note'])('preserves %s metadata and refuses a visibilit
     expect(hidden).not.toBe(template);
     expect(arrangeExisting('movie',template,before)).toContain(callout);
     expect(()=>arrangeExisting('movie',hidden,before)).toThrow();
+});
+
+it.each(['\n','\r\n'])('refuses an orphaned Movie writing comment in Review but preserves fenced examples (%j)',nl=>{
+    const lines = (s:string)=>s.replaceAll('\n',nl);
+    const stamp = '<!-- library-movie-writing:v1:0123456789abcdef -->';
+    for (const marker of [stamp,'  <!-- Library-Movie-Writing:v2:broken -->']) {
+        const before = lines(header+'## Review\n\nOld.\n\nMy handwritten prompt.\n\n'+marker+'\n\n## Notes\nKeep.');
+        expect(()=>setReview(before,'New.',path)).toThrow('Review section needs review');
+        expect(()=>setReview(before,'',path)).toThrow('Review section needs review');
+        expect(()=>appendReview(before,'New.')).toThrow('Review section needs review');
+    }
+    const example = lines('~~~md\n'+stamp+'\n~~~');
+    const literal = lines(header+'## Review\n\n')+example+lines('\n\n## Notes\nKeep.');
+    expect(setReview(literal,'New.',path)).toBe(literal.replace(example,'New.'));
+});
+
+it.each(['\n','\r\n'])('protects writing with a later heading beyond the apparent Review (%j)',nl=>{
+    const lines = (s:string)=>s.replaceAll('\n',nl);
+    const original = lines(header+'## Review\n\nOld.\n\n## Notes\nKeep.');
+    const profile = {...defaultTitleProfile('movie'),after:'review',template:'Personal lead.\n\n## My section\n\nTail.'};
+    const note = insertTitleWriting(profile,original);
+    const edited = note.replace('Personal lead.','Handwritten lead.');
+    const orphan = note.replace('<!-- folio-slot:'+movieWritingSlot+' -->','').replace('<!-- /folio-slot:'+movieWritingSlot+' -->','');
+    const body = (text:string)=>text.slice(lines(header).length);
+    expect(setReview(edited,'New.',path)).toBe(edited.replace('Old.','New.'));
+    expect(tvReviewBody(body(edited),'New.')).toBe(body(edited).replace('Old.','New.'));
+    for (const value of ['New.','']) {
+        expect(()=>setReview(orphan,value,path)).toThrow('Review section needs review');
+        expect(()=>tvReviewBody(body(orphan),value)).toThrow('Review section needs review');
+    }
+    expect(()=>appendReview(orphan,'New.')).toThrow('Review section needs review');
+    const example = lines('\n\n## Examples\n\n~~~md\n<!-- library-movie-writing:v1:0123456789abcdef -->\n~~~\n\nUse `<!-- library-movie-writing:v1:example -->`.');
+    expect(setReview(original+example,'New.',path)).toBe(original.replace('Old.','New.')+example);
 });

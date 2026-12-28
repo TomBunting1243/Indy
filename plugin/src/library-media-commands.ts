@@ -1,4 +1,5 @@
-import {Notice, type Plugin} from 'obsidian';
+import {registerMediaStatusCommand} from './movie-status-command';
+import {Notice, type Command, type Plugin} from 'obsidian';
 import type {MediaCommandController} from './media-commands';
 
 function openFailed(destination: 'Add from a list' | 'Now'): void {
@@ -6,15 +7,20 @@ function openFailed(destination: 'Add from a list' | 'Now'): void {
 }
 
 export function registerLibraryMediaCommands(plugin: Plugin & {disposed?: boolean}, commands: () => MediaCommandController, ready: () => boolean, openListAdd: () => Promise<void>, failed: () => void): void {
-    for (const command of commands().definitions) plugin.addCommand({
-        id: command.id, name: command.name,
-        icon: command.medium ? {movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'}[command.medium] : 'circle-plus',
-        checkCallback: checking => {
-            if (!ready() || !commands().canRun(command.id)) return false;
-            if (!checking) void commands().run(command.id).catch(failed);
-            return true;
-        },
-    });
+    for (const command of commands().definitions) {
+        const entry: Command = {
+            id: command.id, name: command.name,
+            icon: command.medium ? {movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'}[command.medium] : 'circle-plus',
+            checkCallback: checking => {
+                if (!ready() || !commands().canRun(command.id)) return false;
+                if (!checking) void commands().run(command.id).catch(failed);
+                return true;
+            },
+        };
+        if (command.medium && command.targetStatus && plugin.app) {
+            plugin.register(registerMediaStatusCommand(plugin, plugin.app, entry, () => command.name, command.medium));
+        } else plugin.addCommand(entry);
+    }
     plugin.addCommand({id: 'add-from-list', name: 'Add from a list…', icon: 'list-plus', checkCallback: checking => {
         if (plugin.disposed) return false;
         if (!ready()) {

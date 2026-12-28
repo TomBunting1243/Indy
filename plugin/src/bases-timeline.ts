@@ -89,7 +89,16 @@ export function buildTimelineModel(entries:LibraryBaseEntry[],options:TimelineOp
     }
     return {months,undated,missingProperty,locale:options.locale,nativeGroups,years};
 }
+interface TimelinePosition {
+    expanded:boolean;
+    focus?:string;
+    anchor?:{key:string;inset:number};
+    top:number;
+}
 export interface TimelineServices {
+    resume?:TimelinePosition;
+    current?:()=>boolean;
+    showYear?:boolean; showGrade?:boolean;
     app?:App;
     displayCover:(entry:LibraryBaseEntry)=>string;
     bindEntry?:(element:HTMLElement,entry:LibraryBaseEntry)=>void;
@@ -98,7 +107,7 @@ export interface TimelineServices {
 }
 const mediumNames={movie:'Movie',tv:'TV',book:'Book',game:'Game',other:'Media'};
 const mediumIcons={movie:'film',tv:'tv',book:'book-open',game:'gamepad-2',other:'library'};
-export function renderTimeline(container:HTMLElement,model:TimelineModel,services:TimelineServices):{destroy:()=>void} {
+export function renderTimeline(container:HTMLElement,model:TimelineModel,services:TimelineServices):{destroy:()=>void;snapshot?:()=>TimelinePosition} {
     container.replaceChildren();container.classList.add('library-timeline');
     container.classList.remove('is-month-jump');
     // An open picker must also reach a redraw that now has no rows or usable date property.
@@ -185,11 +194,11 @@ export function renderTimeline(container:HTMLElement,model:TimelineModel,service
         if(source){cover.replaceChildren();coverImage(cover,source,fallback);cover.classList.remove('is-art-missing');}
         const copy=make('span','library-timeline-copy',element);
         const title=make('span','library-timeline-title',copy,row.entry.title);
-        if(row.entry.year)make('span','library-timeline-year',title,` ${row.entry.year}`);
+        if(services.showYear!==false&&row.entry.year)make('span','library-timeline-year',title,` ${row.entry.year}`);
         const line=make('span','library-timeline-meta',copy);paintRowGlyphs(line,{favorite:row.entry.favorite,downloaded:isDownloaded(row.entry.properties,row.entry.medium)});
         const ambiguous=row.date&&(row.entry.medium==='movie'&&(repeated.has(row.entry)||!canGradeWatch(row.entry.properties,row.date))
             ||row.entry.medium==='book'&&(row.rewatch||!canGradeRead(row.entry.properties,row.date)));
-        const grade=ambiguous?'':validBaseGrade(row.entry.grade).replace(/-/gu,'−'),lead=[mixed?mediumNames[row.entry.medium]:'',row.entry.fact].filter(Boolean).join(' · '),tail=row.rewatch?row.entry.medium==='book'?'Reread':'Rewatch':'';
+        const grade=services.showGrade===false||ambiguous?'':validBaseGrade(row.entry.grade).replace(/-/gu,'−'),lead=[mixed?mediumNames[row.entry.medium]:'',row.entry.fact].filter(Boolean).join(' · '),tail=row.rewatch?row.entry.medium==='book'?'Reread':'Rewatch':'';
         // The grade is its own element in both layouts, marked with its band (a, b, c, d) so the styles can colour it.
         if(wide||!grade)line.append([lead,tail].filter(Boolean).join(' · '));
         else{line.append(lead?`${lead} · `:'');make('span','library-timeline-meta-grade',line,grade).dataset.gradeBand=gradeBand(grade);if(tail)line.append(` · ${tail}`);}
@@ -222,9 +231,29 @@ export function renderTimeline(container:HTMLElement,model:TimelineModel,service
         }
     };
     const yearHeading=(year:TimelineYear,parent:HTMLElement)=>{const heading=make('h3','library-bases-group-heading library-timeline-year-heading',parent),count=` · ${year.count} ${year.count===1?'watch':'watches'}`;if(jumpable)jumpButton(heading,year.key,count);else{heading.append(year.key);make('span','library-bases-group-count',heading,count);}};
+    // Capture only this mount. The heading can be outside the virtual window.
+    const position=services.resume,doc=container.ownerDocument;
+    const targetsInView=()=>container.querySelectorAll<HTMLElement>('.library-timeline-undated-heading,.library-timeline-row');
+    const keyFor=(el:HTMLElement)=>el.parentElement?.dataset.virtualKey??
+        (el.dataset.rowKey?(el.closest('details.library-timeline-undated')?'undated:':'')+el.dataset.rowKey:'undated');
+    const find=(key:string)=>[...targetsInView()].find(el=>keyFor(el)===key);
+    const focused=()=>{
+        const el=doc.activeElement as HTMLElement|null;
+        return el&&container.contains(el)&&el.matches('.library-timeline-undated-heading,.library-timeline-row')?keyFor(el):undefined;
+    };
+    const live=()=>!disposed&&services.current?.()!==false;
+    const restoreFocus=(key?:string,reveal?:(key:string)=>void)=>{
+        if(!key||!live()||doc.activeElement!==doc.body)return;
+        let target=find(key);
+        if(!target&&reveal){reveal(key);target=find(key);}
+        if(!target&&key.startsWith('undated:')&&model.undated.length){
+            reveal?.('undated');target=find('undated');
+        }
+        if(live()&&doc.activeElement===doc.body)target?.focus({preventScroll:true});
+    };
     if(services.virtualize!==false){
         type Spec={kind:'year';year:TimelineYear;key:string}|{kind:'heading';month:TimelineMonth;grouped:boolean;key:string}|{kind:'native';group:TimelineNativeGroup;key:string}|{kind:'row';row:TimelineRow;key:string}|{kind:'undated';key:string};
-        let specs:Spec[]=[],heights:number[]=[],expanded=false;
+        let specs:Spec[]=[],heights:number[]=[],expanded=!!model.undated.length&&!!position?.expanded;
         const rowHeight=container.clientWidth>0&&container.clientWidth<480?60:56;
 
 
@@ -242,7 +271,11 @@ export function renderTimeline(container:HTMLElement,model:TimelineModel,service
             }else{
                 const summary=make('button','library-timeline-undated library-timeline-undated-heading',node) as HTMLButtonElement;undatedLabel(summary);
                 summary.type='button';summary.setAttribute('aria-expanded',String(expanded));
-                summary.addEventListener('click',()=>{expanded=!expanded;populate();});
+                summary.addEventListener('click',()=>{
+                    if(disposed||!container.contains(summary))return;
+                    const focus=focused();
+                    expanded=!expanded;populate();restoreFocus(focus);
+                });
             }
         },true,undefined,true);
         const populate=()=>{
@@ -252,11 +285,20 @@ export function renderTimeline(container:HTMLElement,model:TimelineModel,service
             heights=specs.map(spec=>spec.kind==='heading'||spec.kind==='native'||spec.kind==='year'?rowHeight===60&&(jumpable||spec.kind==='heading'&&contextFor(spec.month))?44:36:spec.kind==='undated'?44:rowHeight);virtual.setRows(specs.map(spec=>spec.key),heights);
         };
         populate();
+        if(position&&live()){
+            const {anchor}=position;
+            if(anchor&&!virtual.alignTop(anchor.key,anchor.inset)){container.scrollTop=position.top;virtual.refresh();}
+            restoreFocus(position.focus,key=>virtual.revealInFlow(key));
+        }
+        const snapshot=():TimelinePosition=>{
+            const edge=virtual.anchor();
+            return {expanded,focus:focused(),top:container.scrollTop,anchor:edge&&{key:specs[edge.index].key,inset:edge.inset}};
+        };
         setLiveJump(container,monthKey=>{
             const key=monthKey==='undated'?'undated':`month:${monthKey}`;if(disposed||!specs.some(spec=>spec.key===key))return false;
             cancelJump?.();cancelJump=settleAtTop(container,inset=>virtual.alignTop(key,inset),()=>container.querySelector(`[data-virtual-key="${CSS.escape(key)}"]`),()=>{cancelJump=undefined;});return true;
         });
-        return {destroy:()=>{destroy();virtual.dispose();}};
+        return {snapshot,destroy:()=>{destroy();virtual.dispose();}};
     }
     const renderMonths=(months:TimelineMonth[],parent:HTMLElement,grouped:boolean)=>{
         for(const month of months){
@@ -268,19 +310,37 @@ export function renderTimeline(container:HTMLElement,model:TimelineModel,service
     if(model.nativeGroups){for(const group of model.nativeGroups){const section=make('section','library-timeline-native-group',container);const heading=make('h3','library-bases-group-heading library-timeline-native-heading',section,group.label);make('span','library-bases-group-count',heading,` ${group.count}`);renderMonths(group.months,section,true);}}
     else if(model.years){for(const year of model.years){const section=make('section','library-timeline-year-group',container);yearHeading(year,section);renderMonths(year.months,section,true);}}
     else renderMonths(model.months,container,false);
+    let details:HTMLDetailsElement|undefined;
     if(model.undated.length){
-        const details=make('details','library-timeline-undated',container) as HTMLDetailsElement;details.dataset.monthKey='undated';
+        details=make('details','library-timeline-undated',container) as HTMLDetailsElement;details.dataset.monthKey='undated';details.open=!!position?.expanded;
         const summary=make('summary','library-timeline-undated-heading',details);undatedLabel(summary);
         const list=make('div','library-timeline-list',details);model.undated.forEach(row=>renderRow(row,list));
+    }
+    const scrollOwner=()=>container.scrollHeight>container.clientHeight+1&&/^(auto|scroll)$/u.test(win.getComputedStyle(container).overflowY)
+        ?container:container.closest<HTMLElement>('.markdown-preview-view, '+CM_SCROLLER)??container;
+    const snapshot=():TimelinePosition=>{
+        const state:TimelinePosition={expanded:!!details?.open,focus:focused(),top:container.scrollTop};
+        const top=scrollOwner().getBoundingClientRect().top;
+        for(const row of targetsInView()){
+            const rect=row.getBoundingClientRect();
+            if(rect.top>top)break;
+            if(rect.bottom>top){state.anchor={key:keyFor(row),inset:rect.top-top};break;}
+        }
+        return state;
+    };
+    if(position&&live()){
+        const {anchor}=position,target=anchor&&find(anchor.key),owner=scrollOwner();
+        if(anchor&&target)owner.scrollTop+=target.getBoundingClientRect().top-owner.getBoundingClientRect().top-anchor.inset;
+        else container.scrollTop=position.top;
+        restoreFocus(position.focus);
     }
     setLiveJump(container,monthKey=>{
         const el=container.querySelector<HTMLElement>(`[data-month-key="${CSS.escape(monthKey)}"]`);if(disposed||!el)return false; // fake-key-fixture: DOM selector, not a secret
         cancelJump?.();el.scrollIntoView({block:'start'});
         cancelJump=settleAtTop(container,inset=>{
-            const self=container.scrollHeight>container.clientHeight+1&&/^(auto|scroll)$/u.test(win.getComputedStyle(container).overflowY);
-            const page=self?container:container.closest<HTMLElement>('.markdown-preview-view, '+CM_SCROLLER)??container;
+            const page=scrollOwner();
             page.scrollTop+=el.getBoundingClientRect().top-page.getBoundingClientRect().top-inset;return true;
         },()=>el,()=>{cancelJump=undefined;});return true;
     });
-    return {destroy:()=>{destroy();container.replaceChildren();}};
+    return {snapshot,destroy:()=>{destroy();container.replaceChildren();}};
 }

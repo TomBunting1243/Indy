@@ -1,4 +1,5 @@
 import {inspectMarkdown} from './markdown-regions';
+import {movieWritingBoundary} from './movie-writing-mask';
 import {documentSlots} from './review-order';
 
 const placement = /^\x60{3}library\r?\nview document-block \{"block":"[a-z-]+"\}\r?\n\x60{3}(?=\r?\n|$)/u;
@@ -7,6 +8,8 @@ const placement = /^\x60{3}library\r?\nview document-block \{"block":"[a-z-]+"\}
  * both readers while keeping every original string offset for surgical changes. */
 export function tvGuideBoundaries(body: string) {
     const slots = documentSlots(body);
+    // A surviving receipt with missing delimiters can leave a personal guide exposed.
+    movieWritingBoundary(body, slots);
     const ends = new Set(slots.map(slot => slot.start));
     const inside = (at: number) => slots.some(slot => at >= slot.start && at < slot.end);
     if (body.includes('view document-block')) {

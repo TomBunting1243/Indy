@@ -8,7 +8,7 @@ const requests = new WeakMap<LibrarySettings, SettingsEdit>();
 export class SettingsEdit {
     confirmed = false;
 
-    constructor(readonly apply: (settings: LibrarySettings) => void) {}
+    constructor(readonly apply: (settings: LibrarySettings) => void, readonly refresh?: 'allow-identical') {}
 
     static take(settings: LibrarySettings) {
         const request = requests.get(settings);

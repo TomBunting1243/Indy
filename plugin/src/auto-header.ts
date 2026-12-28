@@ -266,6 +266,8 @@ export class AutoHeader extends Component {
     invalidate(matches: (path: string) => boolean): void {
         for (const path of new Set([...this.hosts.values()].map(entry => entry.path))) {
             if (!matches(path)) continue;
+            // A parked Reading header cannot rebuild until its home returns.
+            for (const [host, entry] of this.hosts) if (entry.path === path && !host.isConnected) entry.dirty = true;
             const file = this.deps.app.vault.getFileByPath(path);
             if (file) this.rebuild(file);
         }
@@ -299,7 +301,7 @@ export class AutoHeader extends Component {
                 const target = old.some(el => el.parentElement === host && el.contains(active)) ? active as HTMLElement : null;
                 const focused = badgeKey(target);
                 const buttons = badgeElements(real);
-                let restore = focused ? buttons.get(focused) : undefined;
+                let restore = focused ? buttons.get(focused) : target && memberControl(real, target);
                 if (target?.matches('.library-header-links a[href]')) {
                     restore = [...real.querySelectorAll<HTMLAnchorElement>('.library-header-links a[href]')].find(a =>
                         a.getAttribute('href') === target.getAttribute('href') && a.textContent === target.textContent);
@@ -309,7 +311,11 @@ export class AutoHeader extends Component {
                 }
                 for (const el of old) el.remove(); real.removeAttribute('style');
                 for (const [key, el] of buttons) {const was = before.get(key); if (was !== undefined && was !== badgeState(el)) settle(el);}
-                restore?.focus({preventScroll: true});
+                // Removing the previous elements can itself move focus. A replacement
+                // sheet, editor or pane that now owns it takes precedence.
+                if (restore?.isConnected && host.ownerDocument.activeElement === host.ownerDocument.body &&
+                    this.hosts.get(host) === entry && entry.view.file === file && entry.view.containerEl.contains(host))
+                    restore.focus({preventScroll: true});
             }, () => {real.remove();});
         }
     }
@@ -513,6 +519,19 @@ export class AutoHeader extends Component {
             if (!live.has(host) || !host.isConnected) {this.parked.delete(host); this.drop(host);}
         }
     }
+}
+
+// Match only inside the winning replacement. Titles and positions can change,
+// and a playlist link and its action button share a path but not a role.
+const MEMBER_ROLES = ['a.library-playlist-link', 'button.library-playlist-handle',
+    '.library-reference-shelf a.library-poster', '.library-theater-posters a.library-poster'];
+function memberControl(root: HTMLElement, target: HTMLElement): HTMLElement | undefined {
+    const role = MEMBER_ROLES.find(selector => target.matches(selector));
+    if (!role) return;
+    const pathOf = (el: HTMLElement) => el.getAttribute('href') ?? el.closest<HTMLElement>('.library-playlist-row')?.dataset.path;
+    const path = pathOf(target);
+    if (!path) return;
+    for (const next of root.querySelectorAll<HTMLElement>(role)) if (pathOf(next) === path) return next;
 }
 
 // Badges are keyed by role so a rebuilt header can be compared with the one it replaces.

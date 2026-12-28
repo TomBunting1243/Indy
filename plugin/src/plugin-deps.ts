@@ -8,6 +8,8 @@ import {createReferenceNames} from './reference-names';
 import {resolveMediaFolder} from './media-folders';
 import type LibraryPlugin from './main';
 import {movieGenreOpener} from './movie-genre';
+import {requestTitleUpdate} from './customization-routes';
+import {movieCustomization} from './movie-customization';
 import type {TheaterServices} from './theater-create';
 import type {OpenTheaterChild} from './watch-source';
 type LibraryViews = typeof import('./chunks/library-views');
@@ -112,6 +114,17 @@ export function headerDeps(plugin: LibraryPlugin, readBookFolders?: () => import
         bindAppearance: root => playlistActive() ? plugin.folioAppearance?.bind(root) : undefined,
         bindTitle: (root, update) => plugin.bindMediaTitle?.(root, update),
         movieGenre: movieGenreOpener(plugin),
+        editMovieProperties: file => requestTitleUpdate(plugin,file,'movie',()=>{
+            const config=movieCustomization(app);
+            return config.fields.length>0 || !!config.template.trim();
+        }),
+        updateWriting: (file,kind) => requestTitleUpdate(plugin,file,kind),
+        customize: (kind,widget,invoker) => {
+            const live = () => !plugin.disposed && plugin.runtimeReady && invoker.isConnected;
+            void import('./movie-custom-editor').then(({openMovieCustomization}) => {
+                if(live()) openMovieCustomization(plugin,'widgets',invoker,kind,widget);
+            }).catch(()=>{if(live()) new obsidian.Notice('Library couldn’t open widget controls.');});
+        },
         heights: plugin.blockHeights,
         slotbox: plugin.slotbox,
         articleBook: plugin.articleBookMount,

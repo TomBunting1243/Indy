@@ -411,6 +411,7 @@ function headerPanel(notifyOnSet = false) {
     const mock = createMockApp(), containerEl = document.body.createDiv();
     const start = Notice.shown.length, focus = document.body.createEl('button');
     const plugin = {
+        app: mock.app,
         settings: {...structuredClone(DEFAULT_SETTINGS), productionHeader: true, productionHeaderChosen: true},
         disposed: false, autoHeader: {schedule: vi.fn()}, refreshMediaPages: vi.fn(),
         saveSettings: vi.fn(async (): Promise<void> => {}),
@@ -486,6 +487,50 @@ function headerPanel(notifyOnSet = false) {
     try {panel.display();} catch (error) {close(); throw error;}
     return {mock, panel, plugin, containerEl, refresh, reload, scroll, toggle, notices, focus, expectWarning, close};
 }
+
+it('opens each customization editor from its own native Settings row and retires detached buttons', async () => {
+    const editor = await import('../src/movie-custom-editor');
+    const open = vi.spyOn(editor, 'openMovieCustomization').mockImplementation(() => {});
+    const original = Setting.prototype.addButton;
+    const buttons = vi.spyOn(Setting.prototype, 'addButton').mockImplementation(function (this: Setting, build) {
+        return original.call(this, control => {
+            const el = this.controlEl.createEl('button');
+            Object.assign(control, {buttonEl: el});
+            control.setDisabled = disabled => {el.disabled = disabled; return control;};
+            build(control);
+            el.textContent = String(control.value);
+            el.onclick = () => {void control.click?.();};
+        });
+    });
+    const h = headerPanel();
+    try {
+        const areas = ['template', 'status', 'properties', 'widgets'];
+        const rows = Array.from(h.containerEl.querySelectorAll<HTMLButtonElement>('button[data-fd-control^=customize-movie-]'));
+        expect(rows.map(row => row.dataset.fdControl)).toEqual(areas.map(id => 'customize-movie-' + id));
+        expect(new Set(rows.map(row => row.getAttribute('aria-label'))).size).toBe(4);
+        for (const [index, row] of rows.entries()) {
+            expect(row.textContent).toBe('Edit…');
+            expect(row.closest('.library-kit')).toBeNull();
+            row.click();
+            expect(row.disabled).toBe(false);
+            row.click();
+            rows[(index + 1) % rows.length].click();
+            await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(index + 1));
+            expect(open).toHaveBeenNthCalledWith(index + 1, h.plugin, areas[index], row);
+        }
+        rows[1].click();
+        h.panel.hide();
+        await vi.dynamicImportSettled();
+        rows[2].click();
+        await vi.dynamicImportSettled();
+        expect(open).toHaveBeenCalledTimes(4);
+        expect(h.plugin.saveSettings).not.toHaveBeenCalled();
+    } finally {
+        h.close();
+        buttons.mockRestore();
+        open.mockRestore();
+    }
+});
 
 it.each([true, false])('shows one warning on the rebuilt header switch after the saved value reads back as %s', async saved => {
     const h = headerPanel();
@@ -1060,7 +1105,8 @@ it.each([true,false])('keeps Credits and leaves old diagnostic data alone in a p
     try {
         panel.display();
         expect(parent.querySelector('.library-provider-credits')?.ownerDocument).toBe(realm.document);
-        expect(names.mock.calls.map(([name]) => name)).toEqual(['Wishlist for books and games', 'Collection section commands', 'Checkup', 'Default finish date', 'Version', 'Credits']);
+        expect(names.mock.calls.map(([name]) => name)).toEqual(['Wishlist for books and games', 'Collection section commands',
+            'Checkup', 'Default finish date', 'Template', 'Status names', 'Properties', 'Widget controls', 'Version', 'Credits']);
         expect(parent.querySelector('details, .library-compatibility-warning, [aria-label="Compatibility details"]')).toBeNull();
         expect(snapshot).not.toHaveBeenCalled();
         expect(loadLocalStorage).not.toHaveBeenCalled();

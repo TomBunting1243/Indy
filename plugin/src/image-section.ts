@@ -1,3 +1,4 @@
+import {movieWritingBoundary} from './movie-writing-mask';
 import {inspectMarkdown} from './markdown-regions';
 import {documentSlots} from './review-order';
 
@@ -8,7 +9,10 @@ export function imageSection(body: string, title: 'Stills' | 'Screenshots', nl: 
     const name = title.toLowerCase(), heading = '## ' + title;
     const refuse = (): never => {throw Error('Library: check the ' + title + ' section before adding images.');};
     let slots: ReturnType<typeof documentSlots>;
-    try {slots = documentSlots(body);} catch {return refuse();}
+    try {
+        slots = documentSlots(body);
+        movieWritingBoundary(body, slots);
+    } catch {return refuse();}
     const slot = slots.find(item => item.name === name);
     const candidate = new RegExp('^[ \\t]*#{1,6}[ \\t]+' + title + '(?:[ \\t]+#+)?[ \\t]*(?:$|<!--|%%)', 'iu');
     const marker = new RegExp('<!--\\s*/?\\s*folio-slot\\s*:\\s*' + name + '\\b', 'iu');

@@ -1,3 +1,4 @@
+import {maskMovieWriting} from './movie-writing-mask';
 import {GAME_STATUS_ORDER} from './media-lens-schemas';
 import {END, START, gameHistoryTable, parseGameRuns, validDate} from './game-edits-core';
 import {checkGameQueuePosition} from './game-folder-file';
@@ -145,7 +146,8 @@ function sheetCheck(fm: Record<string, unknown>, body: string, total: number, da
 
 /** Never derive an active run or silently repair totals from metadata cache or Status alone. */
 export function inspectFolderGame(before: string, root: string, mode: FolderPlayMode, today: string) {
-    const {fm: raw, body} = splitMediaFrontmatter(before);
+    const {fm: raw, body: source} = splitMediaFrontmatter(before);
+    const body = maskMovieWriting(source);
     if (!admitted(raw, root, mode)) throw new Error('Library: this is no longer an eligible Game note');
     const fm = resolveFrontmatter(raw);
     const starting = mode === 'start';
@@ -163,7 +165,7 @@ export function inspectFolderGame(before: string, root: string, mode: FolderPlay
     const starts = dateValues('Date Started'), completions = dateValues('Date Completed');
     if (starts.some(date => date !== started)) throw review();
     const asOf = typeof started !== 'string' ? today : typeof last === 'string' && last >= started ? last : started;
-    const runs = parseGameRuns(body, fm, asOf);
+    const runs = parseGameRuns(source, fm, asOf);
     const active = runs.find(run => run.status === 'In Progress');
     checkHistoryLocation(body, gameHistoryTable(runs, before.includes('\r\n') ? '\r\n' : '\n'), mode);
     if (starting) {
@@ -220,13 +222,13 @@ export function prepareFolderPlay(before: string, root: string, mode: FolderPlay
     const checked = inspectFolderGame(after, root, 'session', today);
     if (mode === 'session') {
         const previous = splitMediaFrontmatter(before);
-        const next = played(checked.frontmatter, splitMediaFrontmatter(after).body);
+        const next = played(checked.frontmatter, maskMovieWriting(splitMediaFrontmatter(after).body));
         // History sorts by day, newest submission first on ties. Remove only
         // this insertion, including when backdated or identical to another.
         const index = next.findIndex(row => row.date === draft.date
             && row.detail?.startsWith('Playthrough ' + checked.playthrough + ' · '));
         if (index >= 0) next.splice(index, 1);
-        if (JSON.stringify(next) !== JSON.stringify(played(resolveFrontmatter(previous.fm), previous.body))) throw review();
+        if (JSON.stringify(next) !== JSON.stringify(played(resolveFrontmatter(previous.fm), maskMovieWriting(previous.body)))) throw review();
     }
     return {after, draft};
 }

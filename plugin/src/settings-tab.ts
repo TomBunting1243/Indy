@@ -3,6 +3,7 @@ import {type App, DropdownComponent, Notice, Platform, Setting, SettingGroup, To
 import type {AutoHeader} from "./auto-header";
 declare const LIBRARY_BUILD: string;
 import type LibraryPlugin from "./main";
+import {currentTitleKind} from "./customization-routes";
 import {openMediaFolderEntry} from "./media-folder-entry";
 import {DEFAULT_LAYOUTS, KIND_LABELS, buildLine, type Block, type LibrarySettings, type PageKind} from "./settings";
 import {button} from "./kit/button";
@@ -154,6 +155,7 @@ export class SettingsPanel {
             this.pageControl(finishDate, "defaultFinishDate", dropdown, model => model.defaultFinishDate,
                 (model, value) => { model.defaultFinishDate = value === "release" ? "release" : "today"; });
         });
+        this.customizationEditors(containerEl);
         const appearance = this.plugin.folioAppearance;
         if (appearance) {
             const list = new SettingGroup(containerEl).setHeading("Appearance").listEl;
@@ -354,6 +356,38 @@ export class SettingsPanel {
                 });
             },
         });
+    }
+
+    private customizationEditors(parent: HTMLElement) {
+        const group = new SettingGroup(parent).setHeading("Customize").listEl;
+        const controls = this.templateControls!;
+        let opening = false;
+        for (const [area, name, description] of [
+            ["template", "Template", "Place existing title properties in your Markdown for movies, books, games and TV."],
+            ["status", "Status names", "Choose the names Library shows for each collection. Stored values stay the same."],
+            ["properties", "Properties", "Find existing properties, insert them in writing or display them in Details."],
+            ["widgets", "Widget controls", "Adjust headers, reading logs, TV episodes, Home, Bases and more."],
+        ] as const) {
+            new Setting(group).setName(name).setDesc(description).addButton(edit => {
+                edit.setButtonText("Edit…");
+                edit.buttonEl?.setAttribute("data-fd-control", "customize-movie-" + area);
+                edit.buttonEl?.setAttribute("aria-label", "Edit " + name.toLowerCase());
+                // Keep the invoking native control focusable while the editor opens.
+                const ready = () => !controls.signal.aborted && !this.plugin.disposed && edit.buttonEl?.isConnected;
+                edit.onClick(() => {
+                    if (opening || !ready()) return;
+                    opening = true;
+                    void import("./movie-custom-editor").then(({openMovieCustomization}) => {
+                        if (!ready()) return;
+                        const kind = currentTitleKind(this.plugin);
+                        if (kind === "movie") openMovieCustomization(this.plugin, area, edit.buttonEl);
+                        else openMovieCustomization(this.plugin, area, edit.buttonEl, kind);
+                    }).catch(() => {
+                        if (ready()) new Notice("Library couldn’t open customization settings.");
+                    }).finally(() => {opening = false;});
+                });
+            });
+        }
     }
 
     private noteTemplates(parent: HTMLElement) {
@@ -603,6 +637,15 @@ export class SettingsPanel {
         });
         const titleDesc = "Show the title beside the cover even when Obsidian shows the filename.";
         const titles = this.pagePreference(group.listEl, "showMediaTitles", "Always show titles in headers", titleDesc);
+        group.addSetting(setting => {
+            const name = "Link status dots in Live Preview", platform = Platform.isMobile ? "mobile" : "desktop";
+            setting.setName(name).setDesc(`Show a coloured dot beside links to Library titles. This setting applies on ${platform}.`)
+                .addToggle(toggle => {
+                    toggle.toggleEl?.setAttribute("aria-label", name);
+                    this.pageControl(setting, "liveDecorations", toggle, model => model.liveDecorations[platform],
+                        (model, value) => { model.liveDecorations[platform] = value; });
+                });
+        });
         group.addSetting(setting => {
             const name = "Interactive Library blocks";
             setting.setName(name).setDesc("Show embedded Library views, including Home and collection pages. Turn this off to see their code.")

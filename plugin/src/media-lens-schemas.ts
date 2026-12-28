@@ -1,3 +1,5 @@
+import type {App} from 'obsidian';
+import {mediaStatusLabel, mediaStatusValue} from './media-customization';
 import {canonicalGoogleBooksIdFromUrl} from './book-provider-identities';
 export {hasGoogleBooksLinkEvidence} from './book-provider-identities';
 import * as DefaultLens from './lens';
@@ -527,8 +529,32 @@ export function parseBulkLines(input: unknown): BulkEntry[] {
 
 export const api = { GRADES, names, percent, yearOf, truthy, movieAddRating, movieLibrarySchema, movieTmdbSchema, tvLibrarySchema, tvTmdbSchema, bookLibrarySchema, bookSearchSchema, gameLibrarySchema, gameIgdbSchema, igdbRequestFor, tmdbRequestFor, parseMediaLink, parseBulkLines };
 
-export function schema(medium: Medium): Schema<LibrarySchemaRow> {
-    return {movie: movieLibrarySchema, tv: tvLibrarySchema, book: bookLibrarySchema, game: gameLibrarySchema}[medium]();
+export function indexMovieStatuses(rows: readonly LibrarySchemaRow[], keys = new Set<string>()): Set<string> {
+    return indexMediaStatuses('movie', rows, keys);
+}
+
+/** Use the collection's actual status getter (including Book/Game decoration removal). */
+export function indexMediaStatuses(medium: Medium, rows: readonly LibrarySchemaRow[], keys = new Set<string>()): Set<string> {
+    const get = schema(medium).fields.status.get;
+    keys.clear();
+    for (const row of rows) {
+        const value = get(row);
+        if (typeof value === 'string') keys.add(DefaultLens.fold(value));
+    }
+    return keys;
+}
+
+export function schema(medium: Medium, app?: App, rawStatuses?: ReadonlySet<string>): Schema<LibrarySchemaRow> {
+    const definition = {movie: movieLibrarySchema, tv: tvLibrarySchema, book: bookLibrarySchema, game: gameLibrarySchema}[medium]();
+    // Each schema belongs to one picker. Keep getters, sort keys and saved queries canonical.
+    if (app) {
+        definition.fields.status.format = value => {
+            const raw = stringValue(value), label = mediaStatusLabel(app, medium, raw, raw);
+            return label !== raw && rawStatuses?.has(DefaultLens.fold(label)) ? label + ' (' + raw + ')' : label;
+        };
+        definition.fields.status.canonicalize = value => rawStatuses?.has(DefaultLens.fold(value)) ? value : mediaStatusValue(app, medium, value);
+    }
+    return definition;
 }
 export const MediaLensSchemas = Object.assign(function MediaLensSchemas() { return api; }, api);
 export default MediaLensSchemas;

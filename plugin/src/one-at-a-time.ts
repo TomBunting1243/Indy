@@ -62,7 +62,7 @@ export interface OneAtATimeSpec<T> {
     doneAction?(): SheetFooterButton | null;
     /** After the last title, a way back into what was set aside ("Go through 12 skipped"). */
     again?(): SheetAgain<T> | readonly SheetAgain<T>[] | null;
-    doneControls?(host: HTMLElement, redraw: () => void): void;
+    doneControls?(host: HTMLElement, redraw: () => void, leave: (release: () => void) => void): void;
 }
 
 /** Pure queue: the current title, how far along, and an Undo or a failure putting a title back in front. */
@@ -377,7 +377,7 @@ class OneAtATimeSheet<T> extends MobileModal {
             ]);
         };
         this.refreshDone = redraw;
-        if (this.spec.doneControls) this.spec.doneControls(page.createDiv({cls: 'library-one-done-controls'}), redraw);
+        if (this.spec.doneControls) this.spec.doneControls(page.createDiv({cls: 'library-one-done-controls'}), redraw, release => this.leaveHandlers.push(release));
         redraw();
     }
 }

@@ -1,10 +1,13 @@
+import {recommendationsOn} from './related-widget-runtime';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {collectionPosterSignals, watchMediaLabels} from './movie-status-display';
 import {motionClass} from './motion-runtime';
 import {Menu, Notice, setIcon, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './library-index';
 import type {HiddenStore} from './hidden-store';
 import type {Providers} from './providers';
 import {mergeLikes, titlesBack, type LikeItem, type LikeMedium, type LikeSource} from './more-like-this';
-import {paintPosterSignals, posterSignals} from './poster-signals';
+import {paintPosterSignals} from './poster-signals';
 import {undoToast} from './undo-toast';
 
 export interface MoreLikeDeps {
@@ -19,7 +22,14 @@ export interface MoreLikeDeps {
     session: {sources: Map<string, LikeSource[]>; pending: Map<string, Promise<LikeSource[]>>; empty: Set<string>; painted: Set<string>};
 }
 export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLikeDeps): {destroy(): void} {
-    const win = host.ownerDocument.defaultView!, medium: LikeMedium = deps.kindOf(file) === 'tv-show' ? 'tv' : deps.kindOf(file) === 'game' ? 'game' : 'movie';
+    const win = host.ownerDocument.defaultView!, kind = deps.kindOf(file);
+    const enabled = () => deps.kindOf(file) === kind && recommendationsOn(deps.app, kind);
+    if ((kind !== 'movie' && kind !== 'game' && kind !== 'tv-show') || !enabled()) {host.remove(); return {destroy: () => host.remove()};}
+    const medium: LikeMedium = kind === 'tv-show' ? 'tv' : kind;
+    const limit = Number(widgetChoice(deps.app, kind, 'more-like-this.limit'));
+    const year = widgetEnabled(deps.app, kind, 'more-like-this.year');
+    const badges = widgetEnabled(deps.app, kind, 'more-like-this.badges');
+    const cards = widgetChoice(deps.app, kind, 'more-like-this.hide') === 'both';
     const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, id = Number(fm[medium === 'game' ? 'IGDB ID' : 'tmdb_id']);
     const identity = `${medium}:${id}`, session = deps.session, cached = session.sources.get(identity);
     let alive = true, loaded = false, sources = cached ?? [], items: LikeItem[] = [];
@@ -38,7 +48,7 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
     options.setAttribute('aria-disabled', 'true');
     setIcon(options, 'more-horizontal'); options.createSpan({cls: 'library-visually-hidden', text: 'More like this options'});
     const scroller = host.createDiv({cls: 'library-more-like-scroller'});
-    for (let i = 0; i < 12; i++) scroller.createDiv({cls: 'library-more-like-cover is-placeholder'});
+    for (let i = 0; i < limit; i++) scroller.createDiv({cls: 'library-more-like-cover is-placeholder'});
     const visible = () => {const box = host.getBoundingClientRect(); const pane = host.closest('.markdown-preview-view, .cm-scroller')?.getBoundingClientRect(); return box.bottom > Math.max(0, pane?.top ?? 0) && box.top < Math.min(win.innerHeight, pane?.bottom ?? win.innerHeight);};
     const empty = (remember: boolean) => {if (remember) session.empty.add(file.path); if (!visible() && !deps.retained?.held) host.remove(); else {if (deps.retained) deps.retained.held = true; host.addClass('is-empty');}};
     const mutate = async (item?: LikeItem) => {
@@ -67,8 +77,8 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
     };
     options.addEventListener('click', event => {if (loaded) menu(event);});
     const paint = () => {
-        if (!alive || !loaded) return;
-        items = mergeLikes(sources, medium, id, deps.rows(medium), deps.hidden.keys(file.path));
+        if (!alive || !loaded || !enabled()) return;
+        items = mergeLikes(sources, medium, id, deps.rows(medium), deps.hidden.keys(file.path)).slice(0, limit);
         if (!items.length) {empty(true); return;}
         clearCards();
         session.empty.delete(file.path); host.removeClass('is-empty'); options.removeAttribute('aria-disabled'); count.setText(String(items.length)); scroller.empty();
@@ -83,11 +93,12 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
                 image.addEventListener('load', () => {if (!alive) return; if (first && !session.painted.has(`${file.path}:${item.key}`)) motionClass(image, 'is-first-load', 120); session.painted.add(`${file.path}:${item.key}`);});
                 image.addEventListener('error', () => image.remove());
             }
-            if (item.row) paintPosterSignals(cover, posterSignals(item.row.frontmatter, medium));
+            if (item.row) {if (badges) paintPosterSignals(cover, collectionPosterSignals(deps.app, item.row.frontmatter, medium));}
             else {const plus = cover.createSpan({cls: 'library-more-like-add'}); setIcon(plus, 'plus'); plus.createSpan({cls: 'library-visually-hidden', text: `Add ${item.title}`});}
             button.createSpan({cls: 'library-more-like-name', text: item.title});
-            button.createSpan({cls: 'library-more-like-year', text: item.year});
+            if (year) button.createSpan({cls: 'library-more-like-year', text: item.year});
             button.addEventListener('click', () => {if (item.row) void deps.app.workspace.getLeaf('tab').openFile(item.row.file); else void deps.openAdd(medium, item.title);});
+            if (!cards) continue;
             button.addEventListener('contextmenu', event => {event.preventDefault(); menu(event, item);});
             let timer: number | undefined, pressed = false, x = 0, y = 0;
             button.addEventListener('pointerdown', event => {if (event.pointerType === 'mouse') return; pressed = false; x = event.clientX; y = event.clientY; win.clearTimeout(timer); timer = win.setTimeout(() => {pressed = true; menu(new MouseEvent('contextmenu', {clientX: event.clientX, clientY: event.clientY}), item);}, 500);});
@@ -98,16 +109,18 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
         }
     };
     destroyers.push(deps.hidden.subscribe(paint));
+    if (badges) destroyers.push(watchMediaLabels(deps.app, paint, medium));
     const fetch = async () => {
+        if (!alive || !enabled()) return;
         try {
             let pending = session.pending.get(identity);
             if (!cached && !pending) {
-                pending = (medium === 'game' ? deps.providers.igdb.similar(id).then(games => games.map(game => ({id: game.id, title: game.name, year: game.first_release_date ? String(new Date(game.first_release_date * 1000).getUTCFullYear()) : '', cover: game.cover?.image_id ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : ''}))) : deps.providers.tmdb.recommendations(medium, id).then(titles => titles.map(title => ({id: title.id, title: title.title ?? title.name ?? '', year: (title.release_date ?? title.first_air_date ?? '').slice(0, 4), cover: title.poster_path ? `https://image.tmdb.org/t/p/w342${title.poster_path}` : ''})))).then(value => {session.sources.set(identity, value); return value;}).finally(() => session.pending.delete(identity));
+                pending = (medium === 'game' ? deps.providers.igdb.similar(id).then(games => games.map(game => ({id: game.id, title: game.name, year: game.first_release_date ? String(new Date(game.first_release_date * 1000).getUTCFullYear()) : '', cover: game.cover?.image_id ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : ''}))) : deps.providers.tmdb.recommendations(medium, id).then(titles => titles.map(title => ({id: title.id, title: title.title ?? title.name ?? '', year: (title.release_date ?? title.first_air_date ?? '').slice(0, 4), cover: title.poster_path ? `https://image.tmdb.org/t/p/w342${title.poster_path}` : ''})))).finally(() => session.pending.delete(identity));
                 session.pending.set(identity, pending);
             }
             sources = cached ?? await pending!;
-            if (alive) {loaded = true; paint();}
-        } catch {if (alive) empty(false);}
+            if (alive && enabled()) {session.sources.set(identity, sources); loaded = true; paint();}
+        } catch {if (alive && enabled()) empty(false);}
     };
     if (cached) void fetch();
     else {

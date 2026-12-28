@@ -2,6 +2,7 @@
 import {QuickNoteConflictError} from './failure-notice';
 import {inspectMarkdown} from './markdown-regions';
 import {preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatter';
+import {maskMovieWriting} from './movie-writing-mask';
 import {AUTO_QUICK, quickNoteCallout, quickNoteCalloutOf, replaceQuickNoteCallout} from './note-callouts';
 import {quickNoteRange} from './quick-note-range';
 
@@ -19,7 +20,8 @@ function checkCallout(value: string) {
     }
 }
 
-function location(body: string, fm: Record<string, unknown>) {
+function location(source: string, fm: Record<string, unknown>) {
+    const body = maskMovieWriting(source);
     const callout = quickNoteCalloutOf(body);
     const section = quickNoteSection(body, callout?.start);
     if (callout && (section || (callout.hasEmptyCopies && Object.hasOwn(fm, 'Quick Note')))) {
@@ -71,7 +73,7 @@ export function writeQuickNote(content: string, value: string): string {
         const replacement = raw.trim() && value ? lead + text + trail : nl + (value ? text + nl + nl : '');
         nextBody = body.slice(0, section.start) + replacement + body.slice(section.end);
         // Refuse a pasted divider, heading or unclosed block that would move the next section.
-        if (quickNoteRange(nextBody)?.end !== section.start + replacement.length) {
+        if (quickNoteRange(maskMovieWriting(nextBody))?.end !== section.start + replacement.length) {
             throw Error('Check the section breaks in your Quick note.');
         }
     } else if (value.trim()) {

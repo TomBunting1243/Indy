@@ -1,10 +1,12 @@
-
-
-
-
+import {excerptHost} from './widget-excerpt';
+import {titleKind} from './media-customization';
+import {widgetChoice} from './widget-settings';
 import {Component, MarkdownRenderer, type App, type TFile} from 'obsidian';
 
-import {opensQuickNote} from './note-callouts';
+import {readQuickNote} from './quick-note-text';
+import {splitMediaFrontmatter} from './media-frontmatter';
+import {maskMovieWriting} from './movie-writing-mask';
+import {opensQuickNote, quickNoteCalloutOf} from './note-callouts';
 import {quickNoteRange, type QuickNoteRange} from './quick-note-range';
 
 export const QUICK_NOTE = 'Quick note';
@@ -16,10 +18,18 @@ function visibleRange(lines: readonly string[]) {
     let range: QuickNoteRange | null = null;
     const yaml = /^\uFEFF?---\r?$/u.test(lines[0] ?? '') ? lines.findIndex((line, i) => i > 0 && /^---\r?$/u.test(line)) + 1 : 0;
     try {
-        const body = yaml ? lines.slice(yaml) : lines;
-        if (!body.some(opensQuickNote)) range = quickNoteRange(body.join('\n'));
+        if (!lines.some(line => /^ {0,3}##[ \t]+quick note/iu.test(line))) {pageRange.set(lines, null); return null;}
+        const source = lines.join('\n');
+        if (/^\uFEFF?---\r?$/u.test(lines[0]) && !yaml) throw Error();
+        const body = maskMovieWriting(yaml ? lines.slice(yaml).join('\n') : source);
+        if (!body.split('\n').some(opensQuickNote)) range = quickNoteRange(body);
+        if (range && yaml) {
+            const {fm} = splitMediaFrontmatter(source);
+            if (fm['Quick Note'] != null && typeof fm['Quick Note'] !== 'string') range = null;
+            else readQuickNote(source);
+        }
         if (range) {range.heading += yaml; range.limit += yaml;}
-    } catch { /* Multiple sections or an unfinished block stay native. */ }
+    } catch {range = null;}
     pageRange.set(lines, range);
     return range;
 }
@@ -47,7 +57,7 @@ export const quickNoteCallout = (body: string): string => [`> [!quick-note] ${QU
  * whenever that text changes (a save from the quick note sheet, an edit elsewhere, Sync). An empty quick note draws
  * nothing and shows again when it gets text.
  */
-export function mountQuickNote(el: HTMLElement, host: HTMLElement, file: TFile, app: App, owner: Component, initial: string): void {
+export function mountQuickNote(el: HTMLElement, host: HTMLElement, file: TFile, app: App, owner: Component, initial: string, kind = ''): void {
     let shown: string | null = null, part: Component | null = null, generation = 0, revision = 0;
     const reset = () => {
         generation++;
@@ -66,7 +76,7 @@ export function mountQuickNote(el: HTMLElement, host: HTMLElement, file: TFile, 
         // A late renderer must never append to the current revision. Native
         // siblings remain visible until this specific replacement is ready.
         const pending = host.ownerDocument.createElement('div');
-        void renderQuickNote(pending, text, app, file.path, part).then(() => {
+        void renderQuickNote(pending, text, app, file.path, part, kind).then(() => {
             if (mine !== generation || host.parentElement !== el) return;
             if (!hasQuickNoteContent(pending, text)) {reset(); return;}
             host.addClass('library-quick-note');
@@ -94,7 +104,54 @@ export function hasQuickNoteContent(host: HTMLElement, text: string): boolean {
 }
 
 /** Draws the quick note as a callout into `host`. */
-export async function renderQuickNote(host: HTMLElement, body: string, app: App, sourcePath: string, component: Component): Promise<void> {
+export async function renderQuickNote(host: HTMLElement, body: string, app: App, sourcePath: string, component: Component, kind = ''): Promise<void> {
     host.addClass('library-quick-note');
     await MarkdownRenderer.render(app, quickNoteCallout(body), host, sourcePath, component);
+    const callout = host.querySelector<HTMLElement>('.callout[data-callout="quick-note"]');
+    if (callout) discloseQuickNote(callout, quickChoice(app, kind));
+}
+
+export function quickChoice(app: App, kind: string) {
+    return titleKind(kind) ? widgetChoice(app, kind, 'quick-note.excerpt') : 'all';
+}
+
+/** Match the writer's one unambiguous top-level value, with document offsets. */
+export function nativeQuickNote(text: string) {
+    if (!/\[!quick-note/iu.test(text)) return;
+    try {
+        const source = /^\uFEFF?---\r?\n/u.test(text) ? text : '---\n{}\n---\n' + text;
+        const {fm,body} = splitMediaFrontmatter(source);
+        if (fm.jack_preview_of || fm['Quick Note'] != null && typeof fm['Quick Note'] !== 'string') return;
+        const visible = maskMovieWriting(body);
+        const found = quickNoteCalloutOf(visible);
+        if (!found || found.hidden || found.hasEmptyCopies || !found.value.trim() || !readQuickNote(source).section) return;
+        // A quote in a list continuation or after authored prose is not a
+        // leading title callout. A lazy continuation has no safe end offset.
+        const lines = body.split('\n');
+        if (visible.slice(0,found.start).trim() || lines[found.last]?.trim() ||
+            /^ {0,3}>[ \t]*\[![^\]]+\]-/u.test(lines[found.first]) || /^(?:[ \t]*>)+[ \t]*\[!/mu.test(found.value)) return;
+        const offset = text.length - body.length;
+        return {from:offset + found.start, to:offset + found.end, first:found.first + (offset ? text.slice(0,offset).split('\n').length - 1 : 0),
+            count:found.last - found.first, length:Array.from(found.value).length};
+    } catch {return;}
+}
+
+/** Move, never clone, the rendered links. A retired owner must not overwrite a fresh render. */
+export function discloseQuickNote(callout: HTMLElement, choice: string) {
+    if (choice === 'all' || callout.querySelector('.callout, .library-excerpt') ||
+        callout.closest('[hidden], [aria-hidden=true], .is-collapsed')) return;
+    const contents = callout.querySelectorAll<HTMLElement>(':scope > .callout-content');
+    if (contents.length !== 1) return;
+    const content = contents[0];
+    if (content.hidden || content.getAttribute('aria-hidden') === 'true' || content.querySelector('[hidden], [aria-hidden=true]:not(svg)')) return;
+    const original = [...content.childNodes];
+    const full = excerptHost(content,content.textContent?.trim() ?? '',choice,'Full quick note');
+    if (full === content) return;
+    const details = full.parentElement!;
+    for (const node of original) full.append(node);
+    return () => {
+        if (details.parentElement !== content || full.parentElement !== details) return;
+        while (full.firstChild) content.insertBefore(full.firstChild,details);
+        details.remove();
+    };
 }

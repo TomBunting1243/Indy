@@ -3,6 +3,7 @@ import {Decoration, EditorView} from '@codemirror/view';
 import {editorInfoField, editorLivePreviewField, type TFile} from 'obsidian';
 import {HOME_PATH, isHubContent, isReservedHubPath} from './hub-ownership';
 import {splitMediaFrontmatter} from './media-frontmatter';
+import {movieWritingStampAt} from './movie-writing-marker';
 import {documentSlots} from './review-order';
 import {isTrackingFrontmatter, matchesRetainedWriteKind} from './tracking-write-retired';
 import {tvNoteKind} from './tv-schema';
@@ -10,7 +11,7 @@ import {tvNoteKind} from './tv-schema';
 const writing = /^writing-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const hide = Decoration.replace({block: true});
 
-/** Only the two delimiters are decorations. Never include newlines or the writing between them. */
+/** Decorate recognized marker lines only. Never include newlines or the writing between them. */
 export function liveSlotMarkers(refresh: StateEffectType<null>, titleKind: (file: TFile) => string, hubEnabled: (file: TFile) => boolean) {
     function scan(state: EditorState, file: TFile) {
         const {path} = file;
@@ -26,13 +27,17 @@ export function liveSlotMarkers(refresh: StateEffectType<null>, titleKind: (file
             if (!hub && !(kind === 'movie' || kind === 'game' || kind === 'book'
                 ? matchesRetainedWriteKind(fm, kind) : tvNoteKind(fm, path) === kind)) return [];
             const offset = source.length - body.length;
-            return documentSlots(body).flatMap(({name, start, to}) =>
-                writing.test(name) || (!hub && (name === 'review' || name === 'notes' || kind === 'movie' && name === 'stills'
-                    || kind === 'game' && name === 'screenshots'))
-                    ? [start, to].map(at => {
-                        const line = state.doc.lineAt(offset + at);
-                        return hide.range(line.from, line.to);
-                    }) : []);
+            return documentSlots(body).flatMap(slot => {
+                const {name,start,to} = slot;
+                const known = writing.test(name) || (!hub && (name === 'review' || name === 'notes' || kind === 'movie' && name === 'stills'
+                    || kind === 'game' && name === 'screenshots'));
+                if (!known) return [];
+                const stamp = hub ? undefined : movieWritingStampAt(body,slot);
+                return (stamp === undefined ? [start,to] : [start,stamp,to]).map(at => {
+                    const line = state.doc.lineAt(offset + at);
+                    return hide.range(line.from, line.to);
+                });
+            });
         } catch {
             // Incomplete edits and ambiguous pairs stay visible until the source is valid again.
             return [];

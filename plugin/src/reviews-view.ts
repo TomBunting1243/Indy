@@ -1,3 +1,5 @@
+import {watchMediaCustomization} from './media-customization';
+import {widgetEnabled} from './widget-settings';
 import {Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
 import {reviewScope, type ReviewScope} from './reviews-scope';
 import {splitMediaFrontmatter} from './media-frontmatter';
@@ -101,6 +103,23 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
             clampFrame = 0; const items = [...clampJobs]; clampJobs.clear(); flushClamps(items);
         });
     };
+    let showGrade = widgetEnabled(app, 'library', 'reviews.grade'), showDate = widgetEnabled(app, 'library', 'reviews.date');
+    function facts(meta: HTMLElement, entry: ReviewEntry, fromArchive: boolean) {
+        if (showGrade && entry.grade) meta.createSpan({cls: 'library-review-grade', text: displayGrade(entry.grade)});
+        if (entry.label) meta.createSpan({cls: 'lrv-date', text: entry.label});
+        if (showDate && entry.date) meta.createSpan({cls: 'lrv-date', text: displayDate(entry.date, fromArchive)});
+    }
+    // Keep the title link and expanded Markdown mounted, even for cached and archive rows.
+    scope.register(watchMediaCustomization(app, () => {
+        const grade = widgetEnabled(app, 'library', 'reviews.grade'), date = widgetEnabled(app, 'library', 'reviews.date');
+        if (disposed || (grade === showGrade && date === showDate)) return;
+        showGrade = grade; showDate = date;
+        for (const {entry, item} of rowCache.values()) {
+            const meta = item.querySelector<HTMLElement>('.lrv-meta')!;
+            for (const fact of meta.querySelectorAll('.library-review-grade,.lrv-date')) fact.remove();
+            facts(meta, entry, item.classList.contains('is-archive'));
+        }
+    }));
     function row(parent: HTMLElement, entry: ReviewEntry, fromArchive = false): HTMLElement | null {
         const file = app.vault.getFileByPath(entry.path);
         if (!file || !paintScope || entries.get(entry.path)?.file !== file) return null;
@@ -115,9 +134,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         if (src) cover.createEl('img', {attr: {src, alt: '', loading: 'lazy', decoding: 'async'}}).addEventListener('error', fallback, {once: true}); else fallback();
         const copy = item.createDiv({cls: 'lrv-copy'}), meta = copy.createDiv({cls: 'lrv-meta'});
         titleLink(meta, 'lrv-title', file).setText(entry.title);
-        if (entry.grade) meta.createSpan({cls: 'library-review-grade', text: displayGrade(entry.grade)});
-        if (entry.label) meta.createSpan({cls: 'lrv-date', text: entry.label});
-        if (entry.date) meta.createSpan({cls: 'lrv-date', text: displayDate(entry.date, fromArchive)});
+        facts(meta, entry, fromArchive);
         const prose = copy.createDiv({cls: 'lrv-prose is-clamped', text: previewText(entry.text)});
         const expand = copy.createEl('button', {cls: 'lhm-clear lrv-expand', text: 'Read all', attr: {type: 'button', 'aria-expanded': 'false'}});
         let expanded = false, rendering = 0;

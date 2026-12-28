@@ -3,17 +3,19 @@ import {DocumentIssue, defaultFor, writesPlainTitles, type DocumentKind} from '.
 import {blockLabels, indexKind, parseTemplate, type TemplatePart} from './document-template';
 import {DERIVED_BLOCKS} from './document-derived';
 import {inspectMarkdown} from './markdown-regions';
-import {documentSlots, embeddedSection, reviewHeadings, reviewSource} from './review-order';
+import {documentSlots, embeddedSection, movieWritingBoundary, reviewHeadings, reviewSource} from './review-order';
 import {quickNoteCalloutOf, QUICK_NOTE_CALLOUT, setOpeningVisibility, summaryCalloutOf, summaryCalloutsOf} from './note-callouts';
 import {readQuickNote} from './quick-note-text';
+import {quickNoteRange} from './quick-note-range';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {tvNoteKind} from './tv-schema';
 import {parseHubInput} from './hub-input';
 import {hubStatusSection} from './hub-markdown';
 import {HUB_SECTIONS} from './hub-sections';
 
-import {reconcileMarkdownGrade} from './markdown-grade';
+import {htmlContainers, reconcileMarkdownGrade} from './markdown-grade';
 import {plainNewTitle} from './document-plain';
+import {movieWritingSlot} from './movie-writing-marker';
 import {hubControls,hubBlock,defaultShelf,type HubShelf} from './document-hub';
 
 interface Span {start: number; end: number; id: string; combined?: boolean; shelf?: HubShelf}
@@ -22,7 +24,7 @@ const legacyBlock = /^```library\r?\nview (media-stacks|(?:Resources\/Views\/)?m
 const imageSlot = (kind: DocumentKind, id: string) => kind === 'movie' && id === 'stills' || kind === 'game' && id === 'screenshots';
 const hubMarker = /^```library\r?\nview (?:Resources\/Views\/)?media-hub(?:\/view\.js)?[ \t]+(\{[^\n]+\})[ \t]*\r?\n```(?=\r?\n|$)/u;
 const placement = (id: string) => '```library\nview document-block ' + JSON.stringify({block:id}) + '\n```';
-const slot = (id: string, text: string) => `<!-- folio-slot:${id} -->\n\n${text ? text + '\n\n' : ''}<!-- /folio-slot:${id} -->`;
+export const documentSlot = (id: string, text: string) => `<!-- folio-slot:${id} -->\n\n${text ? text + '\n\n' : ''}<!-- /folio-slot:${id} -->`;
 const ambiguous = () => new DocumentIssue('Library can’t separate these sections safely. Check the headings and Markdown blocks.');
 const trimBreaks = (text: string) => text.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/gu,'');
 const derived = (kind: DocumentKind): readonly string[] => indexKind(kind) ? [] : DERIVED_BLOCKS[kind];
@@ -61,7 +63,7 @@ function headingIDs(kind: DocumentKind) {
 }
 
 /** Delimit whole, explicitly previewed Markdown sections. Never splice the contents of a table or paragraph. */
-function inventory(body: string, kind: DocumentKind): Span[] {
+function inventory(body: string, kind: DocumentKind, locateSummary = false): Span[] {
     const ids = headingIDs(kind);
     const slots = documentSlots(body);
     const protectedAt = (offset: number) => slots.some(s => offset >= s.start && offset < s.end);
@@ -70,7 +72,8 @@ function inventory(body: string, kind: DocumentKind): Span[] {
     const heads = reviewHeadings(body,false,2,true,{standaloneDollar:true,standaloneDetailsClose:true});
     for (const heading of heads) {
         if (heading.level === 0 || protectedAt(heading.at)) continue;
-        const id = heading.level === 2 ? ids.get(heading.title.toLowerCase()) : undefined;
+        const id = heading.level !== 2 ? undefined : locateSummary && summaryHeading(kind,heading.title)
+            ? 'summary' : locateSummary && /^grade$/iu.test(heading.title) ? 'grade' : ids.get(heading.title.toLowerCase());
         anchors.push({start:heading.at,id});
     }
     const {fence,closing} = inspectMarkdown(body,(line,start,hidden) => {
@@ -116,7 +119,7 @@ function inventory(body: string, kind: DocumentKind): Span[] {
     for (const s of placed) anchors.push({start:s.start});
     anchors.sort((a,b) => a.start - b.start);
     for (const [i,anchor] of anchors.entries()) {
-        if (!anchor.id || anchor.id === 'quick-note' || anchor.id === 'summary') continue;
+        if (!anchor.id || anchor.id === 'quick-note' || (!locateSummary && anchor.id === 'summary')) continue;
         placed.push({id:anchor.id,start:anchor.start,end:anchors[i+1]?.start ?? body.length});
     }
     const seen = new Set<string>();
@@ -203,16 +206,35 @@ function placeTvSummary(kind: DocumentKind, body: string, nl: string) {
     return body.slice(0,end) + (end ? nl + nl : '') + entry + (tail.startsWith(nl + nl) ? '' : tail.startsWith(nl) || !tail ? nl : nl + nl) + tail;
 }
 
-// Plain notes have no slot comments. Give an unheaded row an ordinary heading
+// Without slot comments, an apparent history or guide becomes indistinguishable
+// from a real destination on the next edit. Fenced examples remain literal.
+function checkPlainWriting(kind: DocumentKind, text: string, headings: ReturnType<typeof reviewHeadings>) {
+    const conflict = () => {throw new DocumentIssue('Choose different writing. This section is reserved for Library updates in plain Markdown.');};
+    if (headings.some(h => /^grade$/iu.test(h.title)
+        || kind === 'book' && /^rereads$/iu.test(h.title)
+        || kind === 'movie' && /^completion history$/iu.test(h.title))) conflict();
+    inspectMarkdown(text,(line,_at,hidden) => {
+        if (hidden) return;
+        if (/^ {0,3}(?:\*\*.*)?<!--[ \t]*library-(?:grade|movie-writing)\b/iu.test(line)
+            || kind === 'book' && /^ {0,3}#{2,3}[ \t]+rereads(?:[ \t]+#+)?[ \t]*$/iu.test(line)
+            || kind === 'movie' && /^ {0,3}#{2,3}[ \t]+(?:rewatches|completion[ \t]+history)\b/iu.test(line)
+            || kind === 'game' && /^(?:> \[![^\]]+\] Playthrough \d+|#### Playthrough \d+\b)/iu.test(line)
+            || kind.startsWith('tv-') && /^ {0,3}###[ \t]+(?:episode|season) \d+\b/iu.test(line)) conflict();
+    });
+}
+
+// Plain literal rows have no slot comments. Give an unheaded row an ordinary heading
 // so a later edit to the previous Review or Notes cannot absorb its contents.
-function writingRows(parts: TemplatePart[], plain: boolean) {
+function writingRows(kind: DocumentKind, parts: TemplatePart[], plain: boolean) {
     const rows = new Map<string,string>(), named = new Set<string>();
     const needsHeading = new Set<string>();
     for (const part of parts) {
         if (!part.key || !part.writing) continue;
+        if (part.key === movieWritingSlot) throw ambiguous();
         rows.set(part.key, part.writing);
         if (!plain) continue;
         const headings = reviewHeadings(part.writing, false);
+        checkPlainWriting(kind,part.writing,headings);
         for (const h of headings) named.add(h.title.toLowerCase());
         if (!headings.length || part.writing.slice(0,headings[0].at).trim()) needsHeading.add(part.key);
     }
@@ -225,11 +247,49 @@ function writingRows(parts: TemplatePart[], plain: boolean) {
     return rows;
 }
 
+/** Existing notes keep every byte. Locate an actual, unique section without
+ * arranging the note, evaluating literal rows or creating absent controls. */
+export function writingPosition(kind: DocumentKind, body: string, after: string): number {
+    if (indexKind(kind) || after === 'quick-note' || !Object.hasOwn(blockLabels(kind),after)) throw ambiguous();
+    const spans = inventory(body,kind,true);
+    const {summary,end} = leading(body,kind);
+    const html = /<[a-z]/iu.test(body) ? htmlContainers(body) : undefined;
+    if (html?.openFrom !== undefined) throw ambiguous();
+    const anchor = spans.find(span => span.id === after);
+    if (anchor) {
+        if (anchor.start < end || (after === 'summary' && summary)) throw ambiguous();
+        if (html?.protectedAt.has(anchor.start)) throw ambiguous();
+        return anchor.end;
+    }
+    if (after !== 'summary') throw new DocumentIssue('This note has no matching section. Choose a different position for the writing.');
+    // A missing Summary only has a proven position in the clear opening gap.
+    // Never split authored lead prose, a legacy Quick note or an example.
+    if (summary) return end;
+    const legacy = end ? null : quickNoteRange(body);
+    if (legacy && !/^##[ \t]+quick note\b/iu.test(body.trimStart())) throw ambiguous();
+    const first = spans[0]?.start ?? body.length;
+    const at = legacy?.end ?? end;
+    if (at > first || body.slice(at,first).trim()) throw ambiguous();
+    return at;
+}
+
+/** Validate the configured placement even when this particular title produces no writing. */
+export function checkMovieWritingPosition(parts: readonly TemplatePart[], after: string) {
+    if (parts.some(part => part.key === movieWritingSlot) || !parts.slice(1).some(part => part.id === after)) {
+        throw new DocumentIssue('Keep the selected section in Arrange or choose a different position for the writing.');
+    }
+}
+
 /** Compile only an unwritten, freshly generated note. Authored Markdown is never evaluated. */
-export function compileDocument(kind: DocumentKind, template: string, source: string, _title?: string, plain = false) {
+export function compileDocument(kind: DocumentKind, template: string, source: string, _title?: string, plain = false,
+    snapshot?: {after: string; text: string}) {
     plain = plain && !indexKind(kind);
     if (plain) source = plainNewTitle(source);
     const parts = parseTemplate(kind,template);
+    if (snapshot) {
+        if (indexKind(kind)) throw ambiguous();
+        checkMovieWritingPosition(parts,snapshot.after);
+    }
     const front = header(source), body = source.slice(front.length), nl = source.includes('\r\n') ? '\r\n' : '\n';
     const labels = blockLabels(kind), payloads = new Map<string,string>();
     const {quick,summary,end} = leading(body,kind);
@@ -250,20 +310,22 @@ export function compileDocument(kind: DocumentKind, template: string, source: st
         tail = trimBreaks(body.slice(cursor));
         if (!tail.split(/\r?\n/u).every(line => !line || /^<!-- jack-movie-log: [\w-]+ [a-f0-9]{16} -->$/u.test(line))) throw ambiguous();
     }
-    const writing = writingRows(parts,plain);
+    const writing = writingRows(kind,parts,plain);
     const selected = new Set(parts.map(p => p.id));
     for (const id of payloads.keys()) if (!selected.has(id)) throw new DocumentIssue(`Include ${labels[id]} in the template to keep this note’s content.`);
     const empty: string[] = [], rendered: string[] = intro ? [intro] : [];
     for (const part of parts) {
         const id = part.id;
         if (!id) {
-            rendered.push(plain ? writing.get(part.key!)! : slot(part.key!,part.writing!));
+            rendered.push(plain ? writing.get(part.key!)! : documentSlot(part.key!,part.writing!));
             continue;
         }
         const value = hubs.get(id) ?? payloads.get(id) ?? (!plain && derived(kind).includes(id) ? placement(id) : '');
         if (!value && !(indexKind(kind) && Object.hasOwn(hubControls(kind.split('-')[0]),id))) empty.push(labels[id]);
-        if (!plain && (id === 'review' || id === 'notes' || !value && imageSlot(kind,id))) rendered.push(slot(id,value));
+        if (!plain && (id === 'review' || id === 'notes' || !value && imageSlot(kind,id))) rendered.push(documentSlot(id,value));
         else if (value) rendered.push(value);
+        // A generated snapshot is distinct from literal layout rows. Anchor it even if the preceding section is empty.
+        if (snapshot?.text && snapshot.after === id) rendered.push(documentSlot(movieWritingSlot,snapshot.text));
     }
     if (tail) rendered.push(tail);
     const output = visibility(kind,parts,rendered.join('\n\n').replace(/\r?\n/gu,nl) + nl,nl);
@@ -271,13 +333,17 @@ export function compileDocument(kind: DocumentKind, template: string, source: st
     return {content:assemble(front,output,nl),empty,writing,hidden:parts.flatMap(p => p.hidden ? [labels[p.id!]] : [])};
 }
 
+export function checkPlainTitle(result: string): void {
+    if (/^ {0,3}(?:```|~~~)[ \t]*(?:library|base)\b/imu.test(result)) {
+        throw new DocumentIssue('This title contains a Library or Bases block. Check the Markdown before adding it in plain Markdown mode.');
+    }
+}
+
 export function prepareNewNote(app: App, kind: DocumentKind, source: string, title?: string): string {
     const saved = defaultFor(app,kind);
     const plain = !indexKind(kind) && writesPlainTitles(app);
     const result = saved ? compileDocument(kind,saved.body,source,title,plain).content : plain ? plainNewTitle(source) : source;
-    if (plain && /^ {0,3}(?:```|~~~)[ \t]*(?:library|base)\b/imu.test(result)) {
-        throw new DocumentIssue('This title contains a Library or Bases block. Check the Markdown before adding it in plain Markdown mode.');
-    }
+    if (plain) checkPlainTitle(result);
     return plain ? reconcileMarkdownGrade(app,result,result,true) : result;
 }
 
@@ -297,8 +363,10 @@ function orderedIds(parts: TemplatePart[]) {
 export function arrangeExisting(kind: DocumentKind, template: string, source: string): string {
     const parts = parseTemplate(kind,template);
     const prefix = header(source), body = source.slice(prefix.length);
+    if (parts.some(part => part.key === movieWritingSlot)) throw ambiguous();
     const order = orderedIds(parts), nl = source.includes('\r\n') ? '\r\n' : '\n';
     const spans = inventory(body,kind), hubs = hubPlacements(kind,spans,parts,body);
+    if (!indexKind(kind)) movieWritingBoundary(body);
     if (hubs.has('now') && !order.includes('now')) order.splice(order.indexOf('attention') + 1,0,'now');
     const selected = spans.filter(s => order.includes(s.id));
     const {end} = leading(body,kind);
@@ -311,7 +379,7 @@ export function arrangeExisting(kind: DocumentKind, template: string, source: st
         if (!value) {
             value = derived(kind).includes(id) ? placement(id) : '';
             // Keep a durable position for the first edit or image, even when the section is empty.
-            if (id === 'notes' || id === 'review' || imageSlot(kind,id)) value = slot(id,value);
+            if (id === 'notes' || id === 'review' || imageSlot(kind,id)) value = documentSlot(id,value);
             if (value) value = value.replace(/\n/gu,nl);
         }
         if (value) arranged.push({id,value});
@@ -335,7 +403,15 @@ export function arrangeExisting(kind: DocumentKind, template: string, source: st
     }
     result = placeTvSummary(kind,visibility(kind,parts,result,nl),nl);
     if (body === result) return source;
-    const after = inventory(result,kind).filter(s => order.includes(s.id));
+    const finalSpans = inventory(result,kind);
+    if (!indexKind(kind)) movieWritingBoundary(result);
+    // Visibility and TV summary adjustments must also leave unselected rows intact.
+    for (const span of spans) {
+        if (!span.id.startsWith('writing-')) continue;
+        const nextSpan = finalSpans.find(item => item.id === span.id);
+        if (!nextSpan || body.slice(span.start,span.end) !== result.slice(nextSpan.start,nextSpan.end)) throw ambiguous();
+    }
+    const after = finalSpans.filter(s => order.includes(s.id));
     // A matching H2 in another H1 is not the same destination for a nested
     // heading link. Do not move existing sections across their parent boundary.
     const parents = (text: string, sections: Span[]) => {

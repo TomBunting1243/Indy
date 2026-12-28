@@ -1,3 +1,4 @@
+import {addStatusLabels, movieAddFields} from './movie-add-fields';
 import {pulseSavedReceipt} from './save-feedback';
 import {finishIdentity} from './finish-identity';
 import {attachQuickDates} from './quick-dates';
@@ -51,6 +52,7 @@ export function createBundledAddServices(app: App, obsidian: typeof import('obsi
     }, bindAppearance, pulseSavedReceipt);
 }
 export const bundledAddWriters = {
+    movieAddFields, addStatusLabels,
     statusMirrors,
     tvFinishPatch,
     reserveCreationPaths,

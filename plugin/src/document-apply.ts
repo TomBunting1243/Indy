@@ -8,7 +8,7 @@ export interface ArrangementPreview {
     readonly before: string;
     readonly after: string;
     readonly path: string;
-    apply(): Promise<() => Promise<void>>;
+    apply(options?: {retryLaggingUndo?: boolean}): Promise<() => Promise<void>>;
 }
 
 interface NoteIdentity {
@@ -100,6 +100,12 @@ const generations = new WeakMap<TFile, object>();
 
 class ArrangementError extends DocumentIssue {}
 
+/** A preflight-only delay. replace() treats every failure after an offer as uncertain. */
+export class PendingArrangementUndo extends ArrangementError {
+    readonly retryableUndo = true;
+    constructor() {super('The editor is still updating. Try Undo again in a moment.');}
+}
+
 function stale() {
     return new ArrangementError('The note, an open tab or a note that links here changed. Preview again.');
 }
@@ -152,7 +158,7 @@ function editorText(text: string) {
 }
 
 function inspectPanes(workspace: Workspace, target: TFile, notes: ReadonlyMap<string, NoteIdentity & {text?: string}>,
-    alternate?: string) {
+    alternate?: string, onAlternate?: () => void) {
     const panes = new Map<WorkspaceLeaf, Pane>();
     let targetPanes = 0;
     workspace.iterateAllLeaves(leaf => {
@@ -177,9 +183,11 @@ function inspectPanes(workspace: Workspace, target: TFile, notes: ReadonlyMap<st
         if (mode === 'source' && !editor) throw stale();
         if (expected.text !== undefined) {
             const allowed = [expected.text, editorText(expected.text)];
-            if (file === target && alternate !== undefined) allowed.push(alternate, editorText(alternate));
-            if (!allowed.includes(view.getViewData()) || (editor && !allowed.includes(editor.getValue()))) {
-                throw new ArrangementError('Save your edits, then preview again.');
+            const visible = [view.getViewData(), ...(editor ? [editor.getValue()] : [])];
+            if (visible.some(value => !allowed.includes(value))) {
+                if (file === target && alternate !== undefined) allowed.push(alternate, editorText(alternate));
+                if (visible.some(value => !allowed.includes(value))) throw new ArrangementError('Save your edits, then preview again.');
+                onAlternate?.();
             }
         }
         panes.set(leaf, {view, file, mode, editor});
@@ -209,7 +217,7 @@ function linksTo(links: App['metadataCache']['resolvedLinks'], path: string) {
 
 /** Capture one selected file without writing. The caller owns the preview presentation. */
 export async function previewArrangement(app: App, file: TFile, transform: (before: string) => string,
-    alive: () => boolean, batch = new ArrangementBatch()): Promise<ArrangementPreview> {
+    alive: (phase?: 'readback') => boolean, batch = new ArrangementBatch()): Promise<ArrangementPreview> {
     const images = batches.get(batch)!;
     const {vault, workspace, metadataCache} = app;
     if (!(file instanceof TFile) || protectedPath(file.path) || isResearchRunPath(file.path) || isTrackingPath(file.path)) {
@@ -223,8 +231,8 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     const readers = snapshot ?? linksTo(metadataCache.resolvedLinks, path);
     let planning = true;
     const readerImages: NoteImage[] = [];
-    const available = () => {
-        if (!alive() || app.vault !== vault || vault.adapter !== adapter || app.workspace !== workspace || app.metadataCache !== metadataCache) throw stale();
+    const available = (phase?: 'readback') => {
+        if (app.vault !== vault || vault.adapter !== adapter || app.workspace !== workspace || app.metadataCache !== metadataCache || !alive(phase)) throw stale();
     };
     const checkReaders = () => {
         if ((!planning || !snapshot) && !sameReaders(readers, linksTo(metadataCache.resolvedLinks, path))) throw stale();
@@ -249,7 +257,9 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     notes.set(path, {...target, text: before});
     const check = (expected: NoteIdentity, owner: object | undefined, expectedPanes: ReadonlyMap<WorkspaceLeaf, Pane>,
         alternate?: string) => {
-        available();
+        // Only the two checks following the exact Vault.process acknowledgement
+        // supply an alternate pane image. All earlier checks require fresh metadata.
+        available(alternate === undefined ? undefined : 'readback');
         checkFile(vault, expected);
         if (generations.get(file) !== owner) throw stale();
         checkReaders();
@@ -263,7 +273,10 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     }
     check(target, generation, panes);
 
-    async function exclusive<T>(action: () => Promise<T>): Promise<T> {
+    async function exclusive<T>(action: () => Promise<T>, retryBusyUndo = false): Promise<T> {
+        // A competing write blocks entry before the receipt is consumed.
+        // A retry must still pass all the normal Undo checks.
+        if (retryBusyUndo && pendingVaults.has(vault)) throw new PendingArrangementUndo();
         if (pendingVaults.has(vault)) throw new ArrangementError('Another layout update is in progress. Wait for it to finish.');
         pendingVaults.add(vault);
         try {return await action();}
@@ -293,7 +306,7 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
             check(image, owner, expectedPanes, next);
             for (const reader of readerImages) {
                 if (await readImage(vault, reader) !== reader.text) throw stale();
-                available();
+                available('readback');
             }
             if (await readImage(vault, image) !== next) throw stale();
             check(image, owner, expectedPanes, next);
@@ -316,7 +329,7 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     let applied = false;
     return {
         before, after, path,
-        apply: () => exclusive(async () => {
+        apply: ({retryLaggingUndo = false} = {}) => exclusive(async () => {
             if (applied) throw new ArrangementError('You already used this preview. Preview again.');
             if (after === before) throw new ArrangementError('This arrangement makes no changes.');
             applied = true;
@@ -328,11 +341,24 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
             return () => exclusive(async () => {
                 if (undone) throw new ArrangementError('You already used this Undo.');
                 undone = true;
-                available();
-                const undoPanes = inspectPanes(workspace, file, notes);
-                await replace({...saved, text: after}, before, receipt, undoPanes, 'Undo');
-                generations.set(file, {});
-            });
+                try {
+                    available();
+                    // A verified save can precede the editor refresh. Never offer
+                    // a write until every pane agrees with the saved image.
+                    let lagging = false;
+                    const undoPanes = inspectPanes(workspace, file, notes, retryLaggingUndo ? before : undefined, () => {lagging = true;});
+                    if (lagging) throw new PendingArrangementUndo();
+                    await replace({...saved, text: after}, before, receipt, undoPanes, 'Undo');
+                    generations.set(file, {});
+                } catch (error) {
+                    if (!(error instanceof PendingArrangementUndo)) throw error;
+                    checkFile(vault, saved);
+                    if (generations.get(file) !== receipt) throw stale();
+                    checkReaders();
+                    undone = false;
+                    throw error;
+                }
+            }, retryLaggingUndo && !undone);
         }),
     };
 }

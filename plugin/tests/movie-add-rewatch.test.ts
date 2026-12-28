@@ -15,6 +15,9 @@ import {resolveFrontmatter} from '../src/props';
 import {TemplaterCompat, type MomentFactory} from '../src/templater-compat';
 import {clearRecentChanges} from '../src/undo-toast';
 import {createMockApp, installObsidianDom, TFile, TFolder} from './obsidian-mock';
+// Keep Vite's cold transform of the real Add modules outside the command readiness wait.
+import '../src/bundled-add-media';
+import '../src/movie-add-creation';
 
 // Supply Obsidian host controls only. Leave the registered command, picker,
 // vendor scripts, scopes, write queue and receipt actions wired together.

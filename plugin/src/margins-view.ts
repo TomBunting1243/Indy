@@ -1,3 +1,5 @@
+import {watchMediaCustomization} from './media-customization';
+import {widgetChoice} from './widget-settings';
 import {DropdownComponent, SearchComponent, ToggleComponent, type App, type Component, type TFile} from 'obsidian';
 import {beginFolio} from './dashboard-hub';
 import {hiddenLabel, hiddenText, glyph} from './dashboard-ui';
@@ -58,6 +60,8 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
         if (JSON.stringify([...control.selectEl.options].map(option => [option.value, option.text])) !== JSON.stringify(desired)) {control.selectEl.replaceChildren();for (const [value, text] of desired) control.selectEl.createEl('option', {text, attr: {value}});}
         control.setValue(value);
     };
+    const perYear = () => Number(widgetChoice(app, 'library', 'highlights.limit'));
+    let yearLimit = perYear();
     const clear = () => {Object.assign(filter, {query: '', year: '', outlet: '', topic: '', questions: false});search.setValue('');toggle.setValue(false);change();};
     function slotboxState(row: Row): Promise<void> {
         const file = app.vault.getFileByPath(row.entry.path), entry = row.entry, mine = ++row.version;
@@ -135,7 +139,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
                 el.remove();group = {el, head, count: head.createSpan({cls: 'lhm-count'}), list: el.createDiv({cls: 'lmg-list'}), total: 0};groups.set(want.key, group);
             }
             place(results, group.el, at);group.head.hidden = !want.label;group.count.setText(want.pick || !want.label ? '' : want.entries.length.toLocaleString());
-            const limit = want.pick ? 1 : expanded.has(want.key) ? want.entries.length : filtered ? 100 : 20;
+            const limit = want.pick ? 1 : expanded.has(want.key) ? want.entries.length : filtered ? 100 : yearLimit;
             const visible = want.entries.slice(0, limit), desired = new Set(visible.map(entry => identity(entry)));
             for (const child of [...group.list.children]) if (!desired.has(JSON.stringify([(child as HTMLElement).dataset.path, Number((child as HTMLElement).dataset.line)]))) child.remove();
             for (let start = 0; start < visible.length; start += 25) {
@@ -156,7 +160,7 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
                 if (!first && group.list.children.length) {metric('first-row', started);first = true;}
                 if (!intermediate && start + 25 < visible.length) {await pause();if (!current()) return;}
             }
-            if (!want.pick && want.entries.length > (filtered ? 100 : 20)) {
+            if (!want.pick && want.entries.length > (filtered ? 100 : yearLimit)) {
                 if (!group.more || group.total !== want.entries.length) {
                     group.more?.remove();const key = want.key;
                     group.more = seeAll(group.head.hidden ? group.el : group.head, want.entries.length, open => {if (open) expanded.add(key);else expanded.delete(key);void draw().catch(error => deps.failed(error));});
@@ -203,6 +207,12 @@ export function renderMargins(root: HTMLElement, _file: TFile, deps: MarginsDeps
             if (scroller && top !== undefined) scroller.scrollTop = top;
         }).catch(error => deps.failed(error));
     };
+    scope.register(watchMediaCustomization(app, () => {
+        const next = perYear();
+        if (!active() || yearLimit === next) return;
+        yearLimit = next;
+        if (!isFiltered()) void draw().catch(error => deps.failed(error));
+    }));
     scope.register(slotbox.subscribe(() => {for (const row of rows.values()) if (row.el.isConnected) row.ready = slotboxState(row);}));
     scope.register(index.subscribe(() => {
         if (disposed || !scanSettled) return;

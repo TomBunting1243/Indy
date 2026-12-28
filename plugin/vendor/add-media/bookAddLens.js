@@ -54,6 +54,11 @@ async function bookAddLens(tp, options = {}, openScope) {
         const pinned = options.playlist?.bookScope;
         if (options.target === "preview" || (options.playlist && !pinned)) throw new Error("Library: choose a production Books playlist");
         const scope = openScope?.(pinned);
+        const labels = "addStatusLabels" in tp.user ? tp.user.addStatusLabels("book") : undefined;
+        const creation = "titleSettingsSnapshot" in tp.user ? {
+            titleSettingsSnapshot: tp.user.titleSettingsSnapshot("book"),
+            pendingPlaylist: options.playlist?.pendingPlaylist,
+        } : {};
         if (!scope) throw new Error("Library: Books folder is not available");
         const playlist = playlistSession(app, options.playlist, "book");
         const Lens = tp.user.JackLens();
@@ -68,7 +73,7 @@ async function bookAddLens(tp, options = {}, openScope) {
         await services.saved.ready();
         const today = tp.date.now("YYYY-MM-DD");
 
-        const choices = wishlistChoices(scope, "book", () => scope.destinations ?? ["Reading", "Queue", "Backlog", "Index"], services.queue.toast);
+        const choices = wishlistChoices(scope, "book", () => scope.destinations ?? ["Reading", "Queue", "Backlog", "Index"], services.queue.toast, labels);
         const {destinations} = choices;
         if (options.targetStatus && (playlist || !destinations.includes(options.targetStatus))) {
             try { scope.checkDestination?.(options.targetStatus); }
@@ -307,7 +312,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                     scope.checkDestination?.(destination);
                     const resolved = await enrich(row, currentGoogle);
                     const item = identity.candidateFromSearchItem(resolved);
-                    const request = { metadata: seedFrom(resolved), status: destination, finish: { grade: "", date: today } };
+                    const request = { ...creation, metadata: seedFrom(resolved), status: destination, finish: { grade: "", date: today } };
                     check();
                     const label = `Added ${row.title}`;
                     const scan = await writer.scan();
@@ -358,7 +363,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                 destination,
                 ownedWrites: true,
                 run: () => writeOwnedBooks(app, tp, targets, destination, {
-                    today, helpers, identity, seedFrom, enrich, scope: jobScope, currentGoogle, checkRow
+                    today, helpers, identity, seedFrom, enrich, creation, scope: jobScope, currentGoogle, checkRow
                 }),
                 done: ({ files }) => {
                     onDone?.(files);
@@ -396,7 +401,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                     enabled = false;
                 }
                 const reviewed = matches?.update(enabled ? path.textContent : "") !== false;
-                step.setPrimary(`Add to ${destination.toLowerCase()}`, enabled && reviewed);
+                step.setPrimary(`Add to ${labels?.action(destination) ?? destination.toLowerCase()}`, enabled && reviewed);
             };
             const remember = () => {
                 if (!step.root.isConnected || input.disabled) return;
@@ -666,8 +671,8 @@ async function bookAddLens(tp, options = {}, openScope) {
         const counts = {};
         sheet = Picker.openSheet(app, {
             obsidian: tp.obsidian, Lens: pickerLens,
-            id: "book-add",
-            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${displayStatus(target, "book").toLowerCase()}` : "Add book"),
+            id: "book-add", labels,
+            title: playlist ? `Add to ${playlist.title}` : options.label || (target ? `Add to ${labels?.action(target) ?? displayStatus(target, "book").toLowerCase()}` : "Add book"),
             noun: ["book", "books"],
             titleMenu: options.titleMenu,
             compact: options.compact,
@@ -687,7 +692,7 @@ async function bookAddLens(tp, options = {}, openScope) {
             saved: (source) => services.saved.for(`book-add:${source}`),
             onPaste: playlist ? undefined : onPaste,
             swipe: {
-                right: { label: displayStatus(target, "book") || "Add", icon: "plus", tone: "blue", run: (row, current) => { const allowed = playlist ? !existing(row) : !row.duplicates; if (allowed) enqueue([row], current.destination); else current.pick(row); } },
+                right: { label: (labels?.label(target) ?? displayStatus(target, "book")) || "Add", icon: "plus", tone: "blue", run: (row, current) => { const allowed = playlist ? !existing(row) : !row.duplicates; if (allowed) enqueue([row], current.destination); else current.pick(row); } },
                 left: { label: "Preview", icon: "eye", tone: "purple", run: (row, current) => current.picker.peek(row) }
             },
             keyOf, tone,

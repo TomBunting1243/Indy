@@ -1,5 +1,5 @@
 import {TFile, TFolder, type App} from 'obsidian';
-import {conflictsWithTvTitle, createTvImportWriter, nextTvQueuePosition, type TvImportResult} from './list-add-tv';
+import {captureTvSettings, conflictsWithTvTitle, createTvImportWriter, nextTvQueuePosition, type TvImportResult} from './list-add-tv';
 import {pathKey, validComponent} from './media-folders';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {tvImportSeriesIdentity, type TvImportScope} from './tv-import-scope';
@@ -14,6 +14,7 @@ const occupied = (path: string) => new Error('Library: a TV note or folder alrea
 export function planManualTv(app: App, scope: TvImportScope, active: () => boolean, input: string, destination: string) {
     if (!active()) throw new Error('Library: Add Media closed');
     scope.checkCurrent();
+    const settings = captureTvSettings(app, false);
     const status = TV_CYCLE.find(value => value === destination);
     if (!status) throw new Error('Use TMDB to finish a show and confirm its rating and date.');
     const title = input.trim();
@@ -51,7 +52,7 @@ export function planManualTv(app: App, scope: TvImportScope, active: () => boole
     }
 
     async function save(): Promise<TvImportResult> {
-        const writer = createTvImportWriter(app, active, scope);
+        const writer = createTvImportWriter(app, active, scope, settings);
         let acquired = false;
         try {
             writer.checkCurrent();
@@ -81,10 +82,10 @@ export function planManualTv(app: App, scope: TvImportScope, active: () => boole
             };
             const rows = [];
             for (const [file, original] of originals) {
-                writer.checkCurrent();
+                writer.checkScope();
                 verifyFile(file);
                 const before = await writer.read(file, original.path);
-                writer.checkCurrent();
+                writer.checkScope();
                 verifyFile(file);
                 if (!/^\uFEFF?---(?:\r?\n|$)/u.test(before)) continue;
                 const {fm} = splitMediaFrontmatter(before);

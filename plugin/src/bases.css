@@ -289,3 +289,6 @@
 .library-bases-chart-table td:last-child{width:1%;white-space:nowrap}
 .library-bases-chart-table td span{display:block;height:6px;border-radius:var(--folio-radius-pill);background:var(--color-blue);opacity:.55}
 .library-bases-chart-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+
+.library-bases-view .library-queue-row:has(>.library-queue-handle:first-child){grid-template-columns:44px 22px 34px minmax(0,1fr)}
+.library-bases-view .library-queue-row:has(>.library-queue-handle:first-child):has(>.library-card-more){grid-template-columns:44px 22px 34px minmax(0,1fr) 44px}

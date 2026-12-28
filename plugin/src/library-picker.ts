@@ -2,7 +2,7 @@ import {pickerImageUrl} from './catalog-image';
 import {appendCopyMenu, type CopySource} from './copy-list';
 import {paintPosterSignals, paintRowGlyphs} from './poster-signals';
 import {Menu, Notice, setIcon, type App} from 'obsidian';
-import {describeToken, fold, parse, prepare, queryFragment, queryIssue, removeToken, run, serialize, suggest, toggleFlag, toggleValue, type FacetValue, type Lens, type LensDirection, type LensResult, type LensToken, type PreparedRow, type Schema} from './lens';
+import {describeToken, fold, parse, parseTyped, prepare, queryFragment, queryIssue, removeToken, run, serialize, suggest, toggleFlag, toggleValue, type FacetValue, type Lens, type LensDirection, type LensResult, type LensToken, type PreparedRow, type Schema} from './lens';
 import type {FactValue, PickerItem} from './dashboard-media';
 import type {SavedLenses} from './saved-lenses';
 import {hiddenLabel, hiddenText} from './dashboard-ui';
@@ -38,9 +38,10 @@ export interface PickerFooter {summary?(): string; primaryText?(): string; prima
 export interface PickerConfig<R extends object> {
     app: App; schema: Schema<R>; id: string; title: string;
     inline?: boolean; compact?: boolean; view?: View; multi?: boolean;
-    facets?: string[]; flags?: string[]; lens?: Lens; rows: R[];
+    facets?: string[]; flags?: string[]; defaultGroup?: string; hideFacets?():boolean; hidePreview?():boolean; lens?: Lens; rows: R[];
     placeholder?(lens: Lens): string;
     item(row: R): PickerItem;
+    focusKey?(row: R): object;
     preview?: ((row: R) => Promise<PickerPreview | null>) | null;
     isSelected?(row: R): boolean; onPick?(row: R): void; onConfirm?(row: R): void; onLensChange?(lens: Lens): void;
 
@@ -59,7 +60,7 @@ export interface PickerController<R> {
     restore(row: R, place: PickerPlace): boolean;
     root: HTMLDivElement; input: HTMLInputElement;
     readonly lens: Lens; readonly items: R[]; readonly rows: R[];
-    setRows(rows: R[]): void; refresh(): void; refreshFooter(): void;
+    setRows(rows: R[], presentationChanged?: boolean): void; refresh(): void; refreshFooter(): void;
     askName(title: string, initial: string, onDone: (name: string) => void): void;
     setLens(next: Partial<Lens>, options?: {focus?: boolean}): void;
     focus(): void; destroy(): void;
@@ -69,7 +70,7 @@ type FlatEntry<R> = {header: string; count: number} | {row: R; index: number};
 
 /** Facets provide casing and suggestions. Their visible subset never decides which fields apply. */
 export function liveLensOf<R>(state: {lens: Lens; allFacets?: Record<string, FacetValue[]>}, value: string, schema: Schema<R>): Lens {
-    const typed = parse(value, schema);
+    const typed = parseTyped(value, schema);
     return {...state.lens, text: typed.text, tokens: [...state.lens.tokens, ...typed.tokens.map(canonicalOf(state.allFacets, schema))]};
 }
 /** Match the library's casing ("crime" → "Crime") so chips read right. */
@@ -91,7 +92,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         text: config.lens?.text || '', tokens: [...(config.lens?.tokens || [])],
         sort: prefs.sort ?? config.lens?.sort ?? '',
         direction: (prefs.direction ?? config.lens?.direction ?? '') as LensDirection,
-        group: prefs.group ?? config.lens?.group ?? '',
+        group: prefs.group ?? config.lens?.group ?? config.defaultGroup ?? '',
     };
     const state = {
         lens: initialLens,
@@ -150,8 +151,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const main = root.createDiv({cls: 'jp-main'});
     const results = main.createDiv({cls: 'jp-results', attr: {tabindex: '-1'}});
     // Desktop preview panel beside the results.
-    const aside = config.preview && !config.compact ? main.createDiv({cls: 'jp-aside', attr: {'aria-live': 'polite'}}) : null;
-    if (aside) root.addClass('has-preview');
+    let aside: HTMLElement | null = null;
     const foot = root.createDiv({cls: 'jp-foot'});
     const summary = foot.createDiv({cls: 'jp-summary'});
     const actions = foot.createDiv({cls: 'jp-actions'});
@@ -162,7 +162,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const canonical = (token: LensToken) => canonicalOf(state.allFacets, schema)(token);
     const commitTyped = () => {
         if (queryIssue(input.value, schema)) return;
-        const parsed = parse(input.value, schema);
+        const parsed = parseTyped(input.value, schema);
         if (!parsed.tokens.length) return;
         state.lens.tokens.push(...parsed.tokens.map(canonical));
         input.value = editableText(parsed.text);
@@ -235,7 +235,7 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     // Keep suggestions for prefixes such as genre:cr and discovery via runtime:.
     const completedFilter = (fragment: string) => {
         if (!config.separateSaveAction || !fragment.includes(':')) return false;
-        const token = parse(fragment, schema).tokens[0];
+        const token = parseTyped(fragment, schema).tokens[0];
         if (!token || queryIssue(fragment, schema)) return false;
         const type = schema.fields[token.key].type;
         if (type !== 'multi' && type !== 'enum') return true;
@@ -353,6 +353,11 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const renderFacets = () => {
         facetsEl.empty();
         const live = liveLens();
+        if (config.hideFacets?.()) {
+            if(config.compact) facetsEl.createDiv({cls:'jp-facet-trail'}).append(sortButton,viewSeg);
+            facetsEl.hidden=!config.compact;
+            return;
+        }
         if (config.compact) {
             const keys = [...(config.facets || []), ...(config.flags || [])];
             const active = live.tokens.filter(token => keys.includes(token.key)).length;
@@ -624,7 +629,9 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         let index = 0;
         const grouped = result.groups.length > 1 || result.groups[0]?.[0];
         result.groups.forEach(([name, rows]) => {
-            if (grouped) state.flat.push({header: name, count: rows.length});
+            const field = state.lens.group && schema.fields[state.lens.group];
+            const header = field && field.canonicalize && field.format ? field.format(name) : name;
+            if (grouped) state.flat.push({header, count: rows.length});
             rows.forEach(row => state.flat.push({row, index: index++}));
         });
         const list = container = results.createDiv({cls: state.view === 'grid' ? 'jp-grid' : 'jp-list', attr: {role: 'listbox', 'aria-multiselectable': String(config.multi !== false)}});
@@ -713,17 +720,22 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         if (details.people?.length) renderValue(body.createDiv({cls: 'jp-peek-people'}), details.people.slice(0, 8));
         if (details.links?.length) { const links = body.createDiv({cls: 'jp-peek-links'}); details.links.forEach(link => renderValue(links, link)); }
     };
+    const invalidatePreview = () => {
+        previewRow = null;
+        if (aside) previewTokens.delete(aside);
+    };
     const schedulePreview = () => {
-        if (destroyed || !aside) return;
+        const panel = aside;
+        if (destroyed || !panel) return;
         win.clearTimeout(previewTimer);
         previewTimer = win.setTimeout(() => {
-            if (destroyed) return;
+            if (destroyed || panel!==aside) return;
             const items = state.result?.items || [];
             const row = items[state.active] || items.find(candidate => config.isSelected?.(candidate)) || items[0] || null;
-            if (row === previewRow && aside.childElementCount) return;
+            if (row === previewRow && panel.childElementCount) return;
             previewRow = row;
-            if (!row) { aside.empty(); return; }
-            void renderPreviewInto(aside, row);
+            if (!row) { panel.empty(); return; }
+            void renderPreviewInto(panel, row);
         }, 140);
     };
 
@@ -753,6 +765,8 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         const lens = liveLens();
         if (!state.prepared) state.prepared = prepare(state.rows, schema);
         const activeRow = state.result?.items[state.active];
+        const focused = keepScroll && config.focusKey ? results.querySelector<HTMLElement>('[data-index]:focus') : null;
+        const previous = focused && state.result?.items[indexOf(focused)];
         state.result = run(state.rows, lens, schema, {prepared: state.prepared, facets: [...(config.facets || []), ...(config.flags || [])]});
         // Display indices exclude group headings. Use the same order for preview, copy and activation.
         if (state.result.groups.length > 1) state.result.items = state.result.groups.flatMap(([, group]) => group);
@@ -764,7 +778,23 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         input.placeholder = config.placeholder?.(lens) || 'Search';
         renderTokens();
         renderFacets();
+        if (config.preview && !config.compact && !config.hidePreview?.()) {
+            if (!aside) aside=main.createDiv({cls:'jp-aside',attr:{'aria-live':'polite'}});
+            root.addClass('has-preview');
+        } else if (aside) {
+            win.clearTimeout(previewTimer);
+            aside.remove();aside=null;previewRow=null;
+            root.removeClass('has-preview');
+        }
         renderResults({keepScroll});
+        if (previous && config.focusKey && doc.activeElement === doc.body && !destroyed) {
+            const key = config.focusKey(previous);
+            const index = state.result.items.findIndex(row => config.focusKey!(row) === key);
+            if (index >= 0) {
+                setActive(index, false);
+                elementCache.get(state.result.items[index])?.button.focus({preventScroll: true});
+            }
+        }
         renderFooter();
         if (state.startersOpen) renderSuggestions();
         config.onLensChange?.(lens);
@@ -927,8 +957,12 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         get lens() { return liveLens(); },
         get items() { return state.result?.items || []; },
         get rows() { return state.rows; },
-        setRows(rows) { state.rows = rows || []; state.prepared = null; compute({keepScroll: config.separateSaveAction}); },
-        refresh() { compute({keepScroll: true}); },
+        setRows(rows, presentationChanged) {
+            if (presentationChanged) invalidatePreview();
+            state.rows = rows || []; state.prepared = null;
+            compute({keepScroll: config.separateSaveAction});
+        },
+        refresh() { invalidatePreview(); compute({keepScroll: true}); },
         refreshFooter: renderFooter,
         askName, setLens,
         focus() { input.focus(); },

@@ -1,9 +1,10 @@
+import {statusText, watchMovieLabels} from './movie-status-display';
 import {Setting,Notice,Platform,setIcon,SettingGroup, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
 import {stringValue} from './lens';
 import {MEDIA, clean, fmOf, hubSub} from './dashboard-media';
 import {GRADES, mediaStatuses} from './media-lens-schemas';
-import {displayDate,displayGrade,displayStatus} from './display-format';
+import {displayDate,displayGrade} from './display-format';
 import type {HiddenStore, HiddenUndo} from './hidden-store';
 import {attachQuickDates} from './quick-dates';
 import {validDate} from './movie-log-sheet';
@@ -346,11 +347,15 @@ export function seenAttention(deps: SeenDeps): Array<{text: string; open: () => 
             identity: row => ({title: row.title, year: stringValue(row.year ?? ''), meta: [hubSub(MEDIA.movie, row), clean(fmOf(row).Runtime)].filter(Boolean).join(' · '), image: deps.cover(row.file), icon: MEDIA.movie.icon}),
             render: (row, body, step, mode) => renderSeen(deps, row, body, step, mode === 'pass' || (mode === undefined && initialPass) ? 'pass' : 'queue',chunk),
             doneText: 'All sorted',
-            doneControls: (host, redraw) => {
+            doneControls: (host, redraw, leave) => {
                 const group = new SettingGroup(host.createDiv({cls: 'library-finish-group'}));
                 group.addSetting(setting => {setting.setName('Status').addDropdown(dropdown => {
                     dropdown.addOption('', 'Any status');
-                    for (const status of mediaStatuses('movie')) dropdown.addOption(status, displayStatus(status, 'movie'));
+                    for (const status of mediaStatuses('movie')) dropdown.addOption(status, statusText(status, 'movie', deps.app));
+                    leave(watchMovieLabels(deps.app, () => {
+                        for (const option of Array.from(dropdown.selectEl.options))
+                            if (option.value) option.textContent = statusText(option.value, 'movie', deps.app);
+                    }));
                     dropdown.setValue(filters.status).onChange(value => {filters.status = value; redraw();});
                 });});
                 group.addSetting(setting => {setting.setName('Decade').addDropdown(dropdown => {

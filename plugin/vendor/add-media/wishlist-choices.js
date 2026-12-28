@@ -4,7 +4,7 @@ const { displayStatus } = require("../../src/display-format.ts");
 
 // Refresh only the destination controls. A draft keeps its original destination
 // until the user chooses another one, even when the setting changes on disk.
-module.exports = function wishlistChoices(host, medium, read, toast) {
+module.exports = function wishlistChoices(host, medium, read, toast, labels) {
     const destinations = [...read()];
     let manual;
     function chips(form, parent, selected, choose, input) {
@@ -12,7 +12,7 @@ module.exports = function wishlistChoices(host, medium, read, toast) {
         const render = () => {
             const focused = group?.contains(input.ownerDocument.activeElement);
             group?.remove();
-            const choices = destinations.map(value => ({ value, label: displayStatus(value, medium) }));
+            const choices = destinations.map(value => ({ value, label: labels?.label(value) ?? displayStatus(value, medium) }));
             group = form.chips(parent, choices, selected(), choose).el;
             group.setAttribute("aria-label", "Add to");
             if (input.disabled) group.querySelectorAll("button").forEach(button => { button.disabled = true; });

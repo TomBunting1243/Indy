@@ -1,3 +1,5 @@
+import {bindMovieCustomization, defaultMovieCustomization, type MovieCustomization} from '../src/movie-customization';
+import {compileMovieCustomization, readMovieWriting, updateMovieWriting} from '../src/movie-custom-document';
 import {bindFinishDateDefault} from '../src/finish-date-default';
 import {bindTestProviders} from './add-provider-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -120,6 +122,7 @@ function observeWriters() {
 type HistoryProof = 'rewatches' | 'requeued' | 'unknown event' | 'ambiguous place' | 'dates alone' | 'service' | 'explicit place';
 async function open(root: string, existing: boolean, generated: boolean, history?: HistoryProof, watch?: {
     playlist?: boolean;
+    customization?: MovieCustomization;
     release?: Promise<{id: number; title: string; release_date: string}>;
 }) {
     installObsidianDom();
@@ -135,6 +138,7 @@ async function open(root: string, existing: boolean, generated: boolean, history
         });
     }
     const m = createMockApp(), vault = m.raw.vault;
+    if (watch?.customization) cleanup.push(bindMovieCustomization(m.app, () => watch.customization));
     for (const folder of [standard, chosen, theaters, theaters + '/Notes']) m.files.set(folder, new TFolder(folder));
     const add = (path: string, fm: Record<string, unknown>) => {
         const file = m.addFile(path, '---\n' + obsidian.stringifyYaml(fm) + '---\nKeep this [[link]].  \r\n');
@@ -736,4 +740,120 @@ describe('registered compact Movie Add Details action', () => {
         undo()!.click();
         await vi.waitFor(() => expect(fixture.texts).toEqual(fixture.before));
     });
+});
+
+describe('personal Movie properties in Add', () => {
+    it.each(['manual', 'TMDB'])('preserves the %s draft through Back, validation and exact Undo', async source => {
+        vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), {
+            matches: query === '(max-width: 600px)',
+        }));
+        const customization = defaultMovieCustomization();
+        customization.labels.Queue = 'Friday night';
+        customization.fields = [
+            {id: 'with', key: 'Watched with', type: 'list', ask: true, show: true},
+            {id: 'count', key: 'Snacks', type: 'number', ask: true, show: true},
+            {id: 'owns', key: 'Own disc', type: 'checkbox', ask: true, show: false},
+            {id: 'planned', key: 'Planned day', type: 'date', ask: true, show: true},
+            {id: 'private', key: 'Private note', type: 'text', ask: false, show: true},
+        ];
+        const f = await open(chosen, false, false, undefined, {customization});
+        const manual = () => document.querySelector<HTMLButtonElement>('.jp-head button[aria-label="Add without lookup"]')!;
+        const add = () => document.querySelector<HTMLButtonElement>('.jp-actions .mod-cta')!;
+        expect(document.querySelector('.jp-actions .jp-seg button[data-value=Queue]')?.textContent).toBe('Friday night');
+        if (source === 'manual') {
+            manual().click();
+            fill('.jp-step input[aria-label="Title"]', title);
+        } else {
+            fill('.jp:not(.jp-step) .jp-input', title);
+            const row = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.jp-results button[role=option]'))
+                .find(candidate => candidate.textContent?.includes(title));
+            await vi.waitFor(() => expect(row()).toBeDefined());
+            row()!.click();
+            add().click();
+        }
+        const selector = (name: string) => '.jp-step [aria-label="' + name + '"]';
+        expect(document.querySelector(selector('Private note'))).toBeNull();
+        fill(selector('Watched with'), 'Ari, Lee');
+        fill(selector('Own disc'), 'false');
+        fill(selector('Snacks'), 'zero');
+        expect(submit().disabled).toBe(true);
+        expect(document.querySelector(selector('Snacks'))?.getAttribute('aria-invalid')).toBe('true');
+        expect(f.writes).toEqual([]);
+        document.querySelector<HTMLButtonElement>('.jp-step .jp-back')!.click();
+        if (source === 'manual') manual().click();
+        else {
+            await vi.waitFor(() => expect(add().disabled).toBe(false));
+            add().click();
+        }
+        expect(document.querySelector<HTMLInputElement>(selector('Snacks'))?.value).toBe('zero');
+        expect(submit().disabled).toBe(true);
+        fill(selector('Snacks'), '0');
+        expect(submit().disabled).toBe(false);
+        submit().click();
+        const undo = () => button('.jp-toast button', 'Undo');
+        await vi.waitFor(() => expect(undo(), document.querySelector('.jp-toast')?.textContent ?? '').toBeDefined());
+        const fm = f.fm(chosen + '/' + title + (source === 'manual' ? '' : ' (2026)') + '.md');
+        expect(fm).toMatchObject({Status: 'Queue', 'Watched with': ['Ari', 'Lee'], Snacks: 0, 'Own disc': false});
+        expect(fm).not.toHaveProperty('Planned day');
+        expect(fm).not.toHaveProperty('Private note');
+        undo()!.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+    });
+});
+
+it('formats status group captions and accepts a quoted label while typing in the Add picker', async () => {
+    const customization = defaultMovieCustomization();
+    customization.labels.Queue = 'Up next';
+    const prefs = new Map([['jack.picker.v1', JSON.stringify({'movie-add:local': {group: 'status'}})]]);
+    vi.stubGlobal('localStorage', {
+        getItem: (key: string) => prefs.get(key) ?? null,
+        setItem: (key: string, value: string) => prefs.set(key, value),
+    });
+    const f = await open(chosen, true, true, undefined, {customization});
+    button('button', 'Library')!.click();
+    const headings = () => Array.from(document.querySelectorAll('.jp-group > span'), node => node.textContent);
+    await vi.waitFor(() => expect(headings()).toContain('Up next'));
+    expect(headings()).toContain('Watched');
+    const input = '.jp:not(.jp-step) .jp-input';
+    document.querySelector<HTMLInputElement>(input)!.focus();
+    fill(input, 'status:"Up ');
+    fill(input, 'status:"Up next"');
+    expect(headings()).toEqual(['Up next']);
+    fill(input, 'status:"Up next" ');
+    expect(document.querySelector('.jp-token')?.textContent).toContain('Up next');
+    expect(f.writes).toEqual([]);
+});
+
+it.each(['\n','\r\n'])('preserves mixed endings and signed Movie writing on existing Add with Review (%j)',async nl=>{
+    const f = await open(chosen,true,false);
+    const config = {...defaultMovieCustomization(),template:'My first line.  \nMy second line.',after:'review'};
+    const front = f.before.get(f.alias)!.split('Keep this')[0];
+    const seed = (front+'## Review\n\nPrior.\n\n## Notes\n\nKeep this [[link]].  \n').replaceAll('\n',nl);
+    const before = compileMovieCustomization(config,seed,undefined,true)
+        + (nl==='\n' ? '\r\n' : '\n')+'<!-- Personal text. -->  '+nl;
+    f.texts.set(f.alias,before);
+    const oldWriting = readMovieWriting(before);
+    button('button','Library')!.click();
+    document.querySelector<HTMLButtonElement>('.jp-actions .jp-seg button[data-value=Completed]')!.click();
+    const row = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.jp-results button[role=option]'))
+        .find(candidate=>candidate.textContent?.includes(title));
+    await vi.waitFor(()=>expect(row()).toBeDefined());
+    row()!.click();
+    document.querySelector<HTMLButtonElement>('.jp-actions .mod-cta')!.click();
+    await vi.waitFor(()=>expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'));
+    choose('Grade','A-');
+    choose('Watched on','Theater');
+    choose('Theater',link);
+    fill('.jp-step input[type=date]','2026-03-10');
+    fill('.jp-step textarea[aria-label="Review"]','New review.');
+    submit().click();
+    const undo = () => button('.jp-toast button','Undo');
+    await vi.waitFor(()=>expect(undo()).toBeDefined(),{timeout:4000});
+    const saved = f.texts.get(f.alias)!;
+    undo()!.click();
+    await vi.waitFor(()=>expect(f.texts.get(f.alias)).toBe(before));
+    expect(readMovieWriting(saved)).toBe(oldWriting);
+    expect(updateMovieWriting(config,saved)).toBe(saved);
+    expect(splitMediaFrontmatter(saved).body).toBe(splitMediaFrontmatter(before).body
+        .replace('Prior.','Prior.'+nl+nl+'New review.'));
 });

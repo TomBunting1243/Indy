@@ -119,7 +119,7 @@ function entry(fields: Fields, season: TFile | null, ep: Readonly<Episode> | nul
         aired: day(fields['Date Aired']) || day(fields.Aired) || day(ep?.aired)};
 }
 
-export function localContext(options: TvNoteOptions, today: string): TvContext {
+export function localContext(options: {kind:string; fm:Fields; file:{path:string}}, today: string): TvContext {
     const me = options.kind === 'tv-episode' ? entry(options.fm, null, null, today, options.file.path) : undefined;
     return {series: {}, show: null, guides: [], rows: me ? [me] : [], me};
 }
@@ -188,4 +188,53 @@ export async function tvContext(options: TvNoteOptions, today: string): Promise<
         : ['completed', 'finished', 'abandoned', 'dropped'].includes(words(fields(guides[0].file).Status).toLowerCase())
             ? undefined : all.find(eligible);
     return {show, series: show ? fields(show) : {}, guides, rows: all, me, next};
+}
+
+// The editor uses a fictional record. Never ask for the live guide or vault.
+export function tvSampleFacts(kind:string, fm:Fields) {
+    const options = {kind, fm:resolveFrontmatter(fm), file:{path:''}};
+    return tvBodyFacts(options,localContext(options,''));
+}
+
+export function tvBodyFacts(options: {kind:string; fm:Fields; file:{path:string}}, data: TvContext) {
+    const {kind, fm, file} = options, {guides, me, series, show} = data;
+    const list: {label:string;value:string;fieldId?:string}[] = [];
+    const add = (label: string, value: string, fieldId?:string) => {if (value) list.push({label,value,fieldId});};
+    const id = tvIdentity(fm, file.path);
+    const guide = guides[0];
+    if (kind === 'tv-show') {
+        const first = guides.find(g => g.number === 1)?.entries.find(e => e.n === 1);
+        const aired = shownDate(fm['First Aired']), release = shownDate(fm['Release Date']);
+        add('First aired', aired || release || shownDate(first?.aired), !aired && release ? 'release_date' : 'first_aired');
+        add('Last aired', shownDate(fm['Last Aired']));
+        add('Airing status', words(fm['Airing Status']));
+        const episodes = guides.every(g => g.total) ? guides.reduce((sum, g) => sum + g.total, 0) : 0;
+        if (guides.length) add('In this guide', join(countLabel(guides.length, 'season'), countLabel(episodes, 'episode')));
+        else add('Series', join(countLabel(count(fm['Total Seasons']), 'season'), countLabel(count(fm['Total Episodes']), 'episode')));
+    } else {
+        if (show) add('Series', words(series.Title) || show.basename);
+        const season = id.seasonNumber === null ? '' : 'Season ' + id.seasonNumber;
+        if (me) {
+            const total = me.n && guide?.total >= me.n ? ' of ' + guide.total : '';
+            add('Position', join(season, me.n ? 'Episode ' + me.n + total : ''));
+            add('Air date', shownDate(me.aired || fm['Date Aired'] || fm.Aired), 'date_aired');
+            add('Runtime', me.runtime);
+        } else {
+            const total = count(fm.Episodes) || guide?.total;
+            if (total) add(season || 'Episodes', countLabel(total, 'episode'), 'episodes');
+            else if (season) add('Season', String(id.seasonNumber));
+            const dates = data.rows.map(e => e.aired).filter(Boolean).sort();
+            if (dates.length > 1 && dates.length === total && dates[0] !== dates.at(-1)) {
+                add('Original run', displayDate(dates[0]) + ' – ' + displayDate(dates.at(-1)));
+            } else add('First aired', shownDate(fm['Date Aired'] ?? fm.Aired) || shownDate(data.rows.find(e => e.n === 1)?.aired), 'date_aired');
+        }
+    }
+    if (!me) {
+        add('Started', shownDate(fm['Date Started'] ?? fm['season-started'] ?? fm.SeriesStarted), 'date_started');
+        add('Finished', shownDate(fm['Date Completed']), 'date_completed');
+    }
+    for (const [key, label] of [['Network', 'Network'], ['Created By', 'Created by'], ['Genres', 'Genres']]) {
+        add(label, names(Object.hasOwn(fm, key) ? fm[key] : series[key]).map(labelOf).join(', '));
+    }
+    return list;
 }

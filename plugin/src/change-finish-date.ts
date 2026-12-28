@@ -1,3 +1,4 @@
+import {maskMovieWriting} from './movie-writing-mask';
 import {editorsAgree, NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {Notice, type App, type TFile, type Setting, type TextComponent} from 'obsidian';
 import {displayDate} from './display-format';
@@ -28,7 +29,8 @@ export function finishTarget(content: string, kind: string, file?: TFile): Finis
     const matches = file ? editorMediaFromFrontmatter(file, fm)?.kind === kind
         : kind === 'book' ? isScopedBookNote(fm) : (type === 'video game' ? 'game' : type) === kind;
     if (!matches) throw Error('The note type changed; open it again');
-    if (fm.Rereads != null || /^#{1,6}\s+(?:Rewatches|Rereads|Completion History)\b|folio-game-history:|^>\s*\[![^\]]+\]\s*Playthrough\b/imu.test(body)) throw new ManagedFinish('The latest finish is recorded in a history; its date needs review');
+    const history = kind === 'book' ? maskMovieWriting(body) : body;
+    if (fm.Rereads != null || /^#{1,6}\s+(?:Rewatches|Rereads|Completion History)\b|folio-game-history:|^>\s*\[![^\]]+\]\s*Playthrough\b/imu.test(history)) throw new ManagedFinish('The latest finish is recorded in a history; its date needs review');
     const events: Array<{key: string; index?: number; date: string}> = [];
     for (const key of KEYS[kind]) {
         const value = fm[key], values = Array.isArray(value) ? value : [value];
@@ -200,7 +202,7 @@ async function historyDate(raw: string, body: string, fm: Record<string, unknown
         const table = bookReadTable(body);
         // A first finish may retain an empty Rereads mirror. Never infer a
         // finish from properties when an unrecognised history is present.
-        if (!table && (fm.Rereads == null || /^#{1,6}\s+(?:Rewatches|Rereads|Completion History)\b/imu.test(body))) return '';
+        if (!table && (fm.Rereads == null || /^#{1,6}\s+(?:Rewatches|Rereads|Completion History)\b/imu.test(maskMovieWriting(body)))) return '';
         const dates = table?.rows.map(row => row.date).filter(date => date !== '—').sort().reverse();
         const date = table ? dates?.[0] : noteDates('book', fm).end;
         if (!date || !validDate(date) || dates?.[1] === date) return '';

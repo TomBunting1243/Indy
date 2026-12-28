@@ -1,3 +1,6 @@
+import {mediaStatusLabel,watchMediaCustomization} from './media-customization';
+import {eligibleStatusMedium} from './movie-status-display';
+import {basePresentation} from './discovery-base';
 import {isTrackingNote} from './tracking-write-retired';
 import {orderMedium} from './base-order';
 import {animateDecoration} from './motion-runtime';
@@ -102,6 +105,9 @@ function pill(parent: HTMLElement, label: string, tone: string): HTMLElement {
 interface Ranked {path: string; file: TFile; fm: FM; title: string; rank: number | null; grade: string; finished: string; medium: Medium | null;}
 class RankingView implements YearView {
     private readonly stopWatching?: () => void;
+    private readonly stopPreferences: () => void;
+    private presentation: Record<string,string|boolean> = {};
+    private expanded?: boolean;
     private writable = false;
     private canRank(): boolean {
         const config = this.view.config;
@@ -129,6 +135,10 @@ class RankingView implements YearView {
     private listeners: Array<[string, EventListener]> = [];
     constructor(private readonly view: BasesView, private readonly root: HTMLElement, private readonly services: YearServices) {
         root.addClass('library-year', 'library-year-ranking');
+        this.stopPreferences = watchMediaCustomization(services.app, () => {
+            if (!this.disposed && !this.busy && !this.drag && !this.motion &&
+                JSON.stringify(this.presentation) !== JSON.stringify(basePresentation(services.app,view.config,'year-ranking'))) this.render();
+        });
         this.stopWatching = services.watchOrder?.(paths => {
             if ((!this.writable || paths.length === 0 || this.items.some(item => paths.includes(item.path))) && this.writable !== this.canRank()) this.update();
         });
@@ -145,8 +155,11 @@ class RankingView implements YearView {
         for (const [path, rank] of this.pending) {const file = app.vault.getFileByPath(path); if (!file || storedRank(app.metadataCache.getFileCache(file)?.frontmatter?.[RANK_FIELD]) === rank) this.pending.delete(path);}
         this.render();
     }
-    unload(): void {this.disposed = true; this.stopWatching?.(); this.cancelDrag(); this.motion?.dispose(); this.motion = null; this.root.ownerDocument.defaultView?.clearTimeout(this.pendingTimer);}
+    unload(): void {this.disposed = true; this.stopWatching?.(); this.stopPreferences(); this.cancelDrag(); this.motion?.dispose(); this.motion = null; this.root.ownerDocument.defaultView?.clearTimeout(this.pendingTimer);}
     private render(): void {
+        const next = basePresentation(this.services.app,this.view.config,'year-ranking');
+        if (this.presentation.unranked !== next.unranked) this.expanded = undefined;
+        this.presentation = next;
         const {ranked, unranked} = rankOrder(this.items);
         this.ranked = ranked;
         this.writable = this.canRank();
@@ -166,11 +179,17 @@ class RankingView implements YearView {
         }
         if (unranked.length) {
             const tray = this.root.createDiv({cls: 'library-year-tray'});
-            const head = tray.createDiv({cls: 'library-bases-group-heading'});
+            const head = this.presentation.unranked ? tray.createDiv({cls: 'library-bases-group-heading'})
+                : tray.createEl('button', {cls: 'library-bases-group-heading',attr:{type:'button'}});
             head.append(ranked.length ? 'Not ranked yet ' : 'Rank your year ');
             head.createSpan({text: String(unranked.length)});
             const chips = tray.createDiv({cls: 'library-year-chips'});
             for (const item of unranked) this.chip(chips, item);
+            if (!this.presentation.unranked) {
+                const show = (expanded:boolean) => {chips.hidden = !expanded;head.setAttribute('aria-expanded',String(expanded));};
+                show(this.expanded ?? false);
+                head.addEventListener('click',()=>show(this.expanded=chips.hidden));
+            }
         }
         if (focused) this.rowFor(focused)?.querySelector<HTMLElement>('.library-queue-handle')?.focus({preventScroll: true});
         if (this.arrived) {
@@ -187,14 +206,14 @@ class RankingView implements YearView {
         row.setAttribute('href', '#');
         row.setAttribute('role', 'listitem');
         row.draggable = false;
-        row.createSpan({cls: 'library-queue-position', text: String(i + 1)});
+        row.createSpan({cls: 'library-queue-position', text: this.presentation.rank ? String(i + 1) : ''});
         coverInto(row.createDiv({cls: 'library-queue-cover'}), this.services, item.file, item.fm, item.medium, 34);
         const copy = row.createDiv({cls: 'library-queue-copy'});
         copy.createDiv({cls: 'library-queue-title', text: item.title});
         const seen = item.finished ? `${item.medium === 'book' ? 'Read' : item.medium === 'game' ? 'Finished' : 'Seen'} ${displayDate(item.finished, false)}` : '';
 
         const signals = posterSignals(item.fm, item.medium ?? 'other');
-        if (seen || signals.favorite || signals.downloaded) {const line = copy.createDiv({cls: 'library-queue-meta'}); paintRowGlyphs(line, signals); line.append(seen);}
+        if (this.presentation.details && (seen || signals.favorite || signals.downloaded)) {const line = copy.createDiv({cls: 'library-queue-meta'}); paintRowGlyphs(line, signals); line.append(seen);}
         const grade = displayGrade(item.grade);
         if (grade && gradeScore(item.grade) !== null) row.createSpan({cls: 'library-year-grade' + gradeTone(item.grade), text: grade});
         else row.createSpan({cls: 'library-year-grade is-empty'});
@@ -377,12 +396,36 @@ function gradeTone(grade: string): string {const s = gradeScore(grade) ?? 6; ret
 /* ======================================================================== upcoming releases */
 interface Coming {path: string; file: TFile; fm: FM; title: string; date: string; status: string; medium: Medium | null;}
 class CalendarView implements YearView {
+    private readonly labels: Array<() => void> = [];
+    private readonly stopLabels: () => void;
     private selected = '';
+    private undatedOpen = false;
+    private presentation: Record<string,string|boolean> = {};
     constructor(private readonly view: BasesView, private readonly root: HTMLElement, private readonly services: YearServices) {
         root.addClass('library-year', 'library-year-calendar');
+        this.stopLabels = watchMediaCustomization(services.app, () => {
+            if (JSON.stringify(this.presentation) !== JSON.stringify(basePresentation(services.app,view.config,'year-calendar'))) this.update();
+            else this.labels.forEach(update => update());
+        });
     }
-    unload(): void {/* nothing held */}
+    unload(): void {this.stopLabels(); this.labels.length = 0;}
+    private bindStatus(item: Coming, element: HTMLElement, suffix = ''): void {
+        const status = item.status;
+        const medium = item.medium && eligibleStatusMedium(item.medium,item.fm,item.path);
+        if (!medium || !status) return;
+        const update = () => {
+            const label = mediaStatusLabel(this.services.app, medium, status, status);
+            if (element.textContent === label + suffix) return;
+            element.textContent = label + suffix;
+            element.toggleClass('is-custom-movie-status', label !== status);
+        };
+        this.labels.push(update);
+        update();
+    }
     update(): void {
+        const wasAgenda = this.presentation.layout === 'agenda';
+        this.labels.length = 0;
+        this.presentation = basePresentation(this.services.app,this.view.config,'year-calendar');
         const app = this.services.app, entries: BasesEntry[] = this.view.data?.data ?? [];
         const property = text(this.view.config?.get('date-property')).replace(/^note\./u, '');
         const items: Coming[] = [], undated: Coming[] = [];
@@ -394,6 +437,8 @@ class CalendarView implements YearView {
         }
         const now = this.services.today(), week = weekStart(), calendar = upcomingCalendar(items, now, week);
         const {year} = hostYear(app, this.view);
+        const focusedDay = this.root.querySelector<HTMLElement>(wasAgenda && this.presentation.layout !== 'agenda'
+            ? '.library-year-agenda-row:focus' : '.library-year-day:focus')?.dataset.day;
         this.root.empty();
         if (!calendar.months.length && !undated.length) {this.root.createDiv({cls: 'library-year-empty', text: 'No upcoming releases on your list · queue a title with a release date'}); return;}
         if (calendar.next.length && calendar.daysToNext !== null) {
@@ -402,8 +447,11 @@ class CalendarView implements YearView {
             const copy = card.createDiv({cls: 'library-year-next-copy'});
             copy.createDiv({cls: 'library-year-next-when', text: calendar.daysToNext === 0 ? 'Out today' : 'Next up · ' + dayLabel(next.date)});
             copy.createDiv({cls: 'library-year-next-title', text: next.title + (calendar.next.length > 1 ? ` and ${calendar.next.length - 1} more` : '')});
-            const meta = [next.status, next.medium === 'movie' ? plainLink(next.fm.Director) : next.medium === 'tv' ? plainLink(next.fm.Network) : next.medium === 'book' ? plainLink(next.fm.Author) : plainLink(next.fm.Developer)].filter(Boolean).join(' · ');
-            if (meta) copy.createDiv({cls: 'library-year-next-meta', text: meta});
+            const meta = [this.presentation.status ? next.status : '', !this.presentation.details ? '' : next.medium === 'movie' ? plainLink(next.fm.Director) : next.medium === 'tv' ? plainLink(next.fm.Network) : next.medium === 'book' ? plainLink(next.fm.Author) : plainLink(next.fm.Developer)].filter(Boolean).join(' · ');
+            if (meta) {
+                const line = copy.createDiv({cls: 'library-year-next-meta', text: meta});
+                if (this.presentation.status) this.bindStatus(next, line, meta.slice(next.status.length));
+            }
             if (calendar.daysToNext > 0) {
                 const count = card.createDiv({cls: 'library-year-count'});
                 count.createEl('b', {text: String(calendar.daysToNext)});
@@ -413,38 +461,48 @@ class CalendarView implements YearView {
         }
         const months = this.root.createDiv({cls: 'library-year-months'});
         const names = weekdayInitials(week);
+        const fullDate = new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeZone: 'UTC'});
         for (const month of calendar.months) {
             const box = months.createDiv({cls: 'library-year-month'});
             const head = box.createDiv({cls: 'library-bases-group-heading'});
             head.append(month.label + (month.year !== year ? ' ' + month.year : '') + ' ');
             head.createSpan({text: String(month.items.length)});
-            const grid = box.createDiv({cls: 'library-year-grid', attr: {'aria-hidden': 'true'}});
-            for (const name of names) grid.createSpan({cls: 'library-year-dow', text: name});
-            for (let i = 0; i < month.lead; i++) grid.createSpan();
-            const days = new Set(month.items.map(x => Number(x.date.slice(8, 10))));
-            for (let d = 1; d <= month.days; d++) {
-                const key = `${month.key}-${String(d).padStart(2, '0')}`, cell = grid.createSpan({cls: 'library-year-day', text: String(d)});
-                if (key < now) cell.addClass('is-past');
-                if (key === now) cell.addClass('is-today');
-                if (days.has(d)) {
-                    cell.addClass('has-release');
-                    cell.dataset.day = key;
-                    cell.toggleClass('is-selected', this.selected === key);
-                    cell.addEventListener('click', () => this.select(key));
+            if (this.presentation.layout !== 'agenda') {
+                const grid = box.createDiv({cls: 'library-year-grid'});
+                for (const name of names) grid.createSpan({cls: 'library-year-dow', text: name, attr: {'aria-hidden': 'true'}});
+                for (let i = 0; i < month.lead; i++) grid.createSpan();
+                const days = new Set(month.items.map(x => Number(x.date.slice(8, 10))));
+                for (let d = 1; d <= month.days; d++) {
+                    const key = `${month.key}-${String(d).padStart(2, '0')}`;
+                    const cell = days.has(d)
+                        ? grid.createEl('button', {attr: {type: 'button', 'aria-label': fullDate.format(new Date(key + 'T12:00:00Z')), 'aria-pressed': String(this.selected === key)}})
+                        : grid.createSpan({attr: {'aria-hidden': 'true'}});
+                    cell.addClass('library-year-day');
+                    cell.textContent = String(d);
+                    if (key < now) cell.addClass('is-past');
+                    if (key === now) cell.addClass('is-today');
+                    if (days.has(d)) {
+                        cell.addClass('has-release');
+                        cell.dataset.day = key;
+                        cell.toggleClass('is-selected', this.selected === key);
+                        cell.addEventListener('click', () => this.select(key));
+                    }
                 }
             }
             const agenda = box.createDiv({cls: 'library-year-agenda'});
             for (const item of month.items) this.agendaRow(agenda, item);
         }
+        if (focusedDay) this.root.querySelector<HTMLElement>(`[data-day="${focusedDay}"]`)?.focus({preventScroll: true});
         if (undated.length) {
             const more = this.root.createDiv({cls: 'library-year-undated'});
             const toggle = more.createEl('button', {cls: 'library-timeline-undated', attr: {type: 'button', 'aria-expanded': 'false'}});
             setIcon(toggle.createSpan({cls: 'library-timeline-undated-chevron'}), 'chevron-right');
             toggle.append(`No date yet · ${undated.length}`);
             const list = more.createDiv({cls: 'library-year-agenda'});
-            list.hidden = true;
+            list.hidden = !this.undatedOpen;
+            toggle.setAttribute('aria-expanded',String(this.undatedOpen));
             for (const item of undated) this.agendaRow(list, item);
-            toggle.addEventListener('click', () => {list.hidden = !list.hidden; toggle.setAttribute('aria-expanded', String(!list.hidden));});
+            toggle.addEventListener('click', () => {this.undatedOpen = list.hidden; list.hidden = !list.hidden; toggle.setAttribute('aria-expanded', String(!list.hidden));});
         }
     }
     private agendaRow(parent: HTMLElement, item: Coming): void {
@@ -454,21 +512,25 @@ class CalendarView implements YearView {
         const day = row.createDiv({cls: 'library-timeline-date'});
         if (item.date) {
             day.createSpan({cls: 'library-timeline-date-day', text: String(Number(item.date.slice(8, 10)))});
-            day.createSpan({cls: 'library-timeline-date-weekday', text: new Intl.DateTimeFormat(undefined, {weekday: 'short', timeZone: 'UTC'}).format(new Date(item.date + 'T12:00:00Z'))});
+            if (this.presentation.weekday) day.createSpan({cls: 'library-timeline-date-weekday', text: new Intl.DateTimeFormat(undefined, {weekday: 'short', timeZone: 'UTC'}).format(new Date(item.date + 'T12:00:00Z'))});
         }
         coverInto(row.createDiv({cls: 'library-queue-cover'}), this.services, item.file, item.fm, item.medium, 26);
         const copy = row.createDiv({cls: 'library-queue-copy'});
         copy.createDiv({cls: 'library-year-agenda-title', text: item.title});
         const fact = plainLink(item.medium === 'movie' ? item.fm.Director : item.medium === 'tv' ? item.fm.Network : item.medium === 'book' ? item.fm.Author : item.fm.Developer);
-        if (fact) copy.createDiv({cls: 'library-queue-meta', text: fact});
-        if (item.status) pill(row, item.status, statusToneOf(item.status));
+        if (this.presentation.details && fact) copy.createDiv({cls: 'library-queue-meta', text: fact});
+        if (this.presentation.status && item.status) this.bindStatus(item, pill(row, item.status, statusToneOf(item.status)));
         row.addEventListener('click', event => openNote(this.services.app, item.file, event));
         row.addEventListener('contextmenu', event => {event.preventDefault(); const menu = new Menu(); this.services.app.workspace.trigger('file-menu', menu, item.file, 'library'); menu.showAtPosition({x: event.clientX, y: event.clientY}, this.root.ownerDocument);});
     }
     /** A day with releases highlights its titles in the list below; the same day again clears it. */
     private select(day: string): void {
         this.selected = this.selected === day ? '' : day;
-        this.root.querySelectorAll<HTMLElement>('[data-day]').forEach(el => el.toggleClass('is-selected', el.dataset.day === this.selected));
+        this.root.querySelectorAll<HTMLElement>('[data-day]').forEach(el => {
+            const selected = el.dataset.day === this.selected;
+            el.toggleClass('is-selected', selected);
+            if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(selected));
+        });
     }
 }
 function weekStart(): number {

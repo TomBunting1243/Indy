@@ -1,3 +1,6 @@
+import {mediaStatusLabel, watchMediaCustomization} from './media-customization';
+import {eligibleStatusMedium,watchMediaLabels} from './movie-status-display';
+import {basePresentation} from './discovery-base';
 import {requiresScopedTitle} from './media-edit-scope';
 import {baseTitleMedium, captureOrderScope, orderMedium, orderValue} from './base-order';
 import {animateDecoration} from './motion-runtime';
@@ -91,7 +94,7 @@ const STATE_LINES:Record<'empty'|'filtered'|'property'|'chart'|'limited'|'unavai
 
 const POSTER_ROWS=new Map<string,number>();
 export class LibraryBasesRenderer {
-    private virtual:VirtualRows|null=null;private observer:ResizeObserver|null=null;private entries:LibraryBaseEntry[]=[];private rowSpecs:RowSpec[]=[];private peers=new Map<string,LibraryBaseEntry[]>();private pressTimers=new Map<HTMLElement,number>();private nodes=new Map<string,HTMLElement>();private enriched=new Set<string>();private playlistFacesCache=new Map<string,TFile[]>();private enrichQueue=new Map<string,LibraryBaseEntry>();/**/private cardWidth=170;private shows=new Map<string,{progress:number|null;step:string|undefined}>();private enrichTimer:number|undefined;private cards=new WeakMap<HTMLElement,{entry:LibraryBaseEntry}>();private disposed=false;private generation=0;private chartPass=0;private pending=new Set<Promise<void>>();private chartWork:Promise<void>=Promise.resolve();private cleanupTimeline:(()=>void)|undefined;private cleanupChart:(()=>void)|undefined;private dragPath:string|null=null;private dragTimer:number|undefined;private pointerId:number|null=null;private dragOriginY=0;private dragCurrentY=0;private dragNode:HTMLElement|null=null;
+    private virtual:VirtualRows|null=null;private observer:ResizeObserver|null=null;private entries:LibraryBaseEntry[]=[];private rowSpecs:RowSpec[]=[];private peers=new Map<string,LibraryBaseEntry[]>();private pressTimers=new Map<HTMLElement,number>();private nodes=new Map<string,HTMLElement>();private enriched=new Set<string>();private playlistFacesCache=new Map<string,TFile[]>();private enrichQueue=new Map<string,LibraryBaseEntry>();/**/private cardWidth=170;private shows=new Map<string,{progress:number|null;step:string|undefined}>();private enrichTimer:number|undefined;private cards=new WeakMap<HTMLElement,{entry:LibraryBaseEntry}>();private disposed=false;private generation=0;private chartPass=0;private pending=new Set<Promise<void>>();private chartWork:Promise<void>=Promise.resolve();private timeline?:ReturnType<typeof renderTimeline>;private cleanupChart:(()=>void)|undefined;private dragPath:string|null=null;private dragTimer:number|undefined;private pointerId:number|null=null;private dragOriginY=0;private dragCurrentY=0;private dragNode:HTMLElement|null=null;
     private hubKeys:ReturnType<typeof attachHubKeys>|null=null;private hubKeysLoading=false;
     private readonly workPlaylistCovers = new Map<string, {file: TFile; sources: Set<string>}>();
     private readonly pendingWorkCovers = new Set<string>();
@@ -130,10 +133,14 @@ export class LibraryBasesRenderer {
             });
             this.observer.observe(this.root);
         }
-        this.view.register(()=>{this.disposed=true;this.generation++;this.states.abort();this.releaseSelect?.();this.hubKeys?.dispose();this.observer?.disconnect();this.virtual?.dispose();this.cleanupChart?.();this.cleanupTimeline?.();this.cancelDrag();for(const timer of this.pressTimers.values())this.root.ownerDocument.defaultView!.clearTimeout(timer);this.pressTimers.clear();this.nodes.clear();this.queuePreview.clear();this.posterEntries.clear();});
+        this.view.register(()=>{this.disposed=true;this.generation++;this.states.abort();this.releaseSelect?.();this.hubKeys?.dispose();this.observer?.disconnect();this.virtual?.dispose();this.cleanupChart?.();this.timeline?.destroy();this.cancelDrag();for(const timer of this.pressTimers.values())this.root.ownerDocument.defaultView!.clearTimeout(timer);this.pressTimers.clear();this.nodes.clear();this.queuePreview.clear();this.posterEntries.clear();});
 
 
 
+        if(kind==='posters')this.view.register(watchMediaLabels(services.app,()=>this.redraw()));
+        this.view.register(watchMediaCustomization(services.app, () => {
+            if (!this.disposed && JSON.stringify(this.presentation)!==JSON.stringify(basePresentation(services.app,this.config,kind))) this.redraw();
+        }));
         let wasReady=services.index.isReady;
         this.view.register(services.index.on('changed', paths => {
             if (this.disposed) return;
@@ -258,9 +265,9 @@ export class LibraryBasesRenderer {
     private state(kind:'empty'|'filtered'|'index'|'property'|'chart'|'limited'|'unavailable'):void {
         this.root.toggleClass('is-section-empty',kind==='empty'&&Boolean(this.root.closest('.folio-hub')));
         this.root.setAttribute('aria-busy',kind==='index'?'true':'false');
-        this.chartPass++;this.cleanupChart?.();this.cleanupChart=undefined;this.cleanupTimeline?.();this.cleanupTimeline=undefined;this.virtual?.dispose();this.virtual=null;this.rowSpecs=[];this.scroll.replaceChildren();this.hubKeys?.paint();
+        this.chartPass++;this.cleanupChart?.();this.cleanupChart=undefined;this.timeline?.destroy();this.timeline=undefined;this.virtual?.dispose();this.virtual=null;this.rowSpecs=[];this.scroll.replaceChildren();this.hubKeys?.paint();
         if(this.kind==='timeline'&&(kind==='empty'||kind==='filtered'||kind==='property')){
-            setLiveJump(this.scroll,()=>false);this.cleanupTimeline=()=>setLiveJump(this.scroll,null);
+            setLiveJump(this.scroll,()=>false);this.timeline={destroy:()=>setLiveJump(this.scroll,null)};
         }
         this.release();
         if(kind==='index'){paintBasesSkeleton(this.root,this.scroll,this.kind);return;}
@@ -278,6 +285,11 @@ export class LibraryBasesRenderer {
     /** The state line's lifetime: ended on every state change and on unload. */
     private states=new AbortController();
 
+    private presentation:Record<string,string|boolean>={};
+    private statusLabel(entry:LibraryBaseEntry,status:string,fallback:string):string {
+        const medium=eligibleStatusMedium(entry.medium,entry.properties,entry.file.path);
+        return medium?mediaStatusLabel(this.app,medium,status,fallback):fallback;
+    }
     private signature='';
     onDataUpdated():void {
         if(this.disposed)return;const data=this.data;
@@ -297,7 +309,8 @@ export class LibraryBasesRenderer {
             ?group.entries.map(entry=>entry.file.path):group.entries.length]));
         // Each note's path and modified time, in result order: a note's own values change only with its modified time, and a
         // formula reading other notes (a playlist's order) changes the order. No value is read, so a long list stays lazy.
-        const signature=[this.data.data.map(entry=>entry.file.path+'@'+entry.file.stat.mtime).join('|'),String(this.hasNativeRefinement()),this.kind==='up-next'?String(this.limited()):'',timeline?.token??'',timeline?.calendarMonth??'',groups.join('|'),options.join('|'),this.allProperties.join(',')].join('#');
+        this.presentation=basePresentation(this.services.app,this.config,this.kind);
+        const signature=[JSON.stringify(this.presentation),this.data.data.map(entry=>entry.file.path+'@'+entry.file.stat.mtime).join('|'),String(this.hasNativeRefinement()),this.kind==='up-next'?String(this.limited()):'',timeline?.token??'',timeline?.calendarMonth??'',groups.join('|'),options.join('|'),this.allProperties.join(',')].join('#');
         this.movieYearsReuse=timeline&&!reuse&&signature!==this.signature?{generation:this.generation,signature}:undefined;
         return signature;
     }
@@ -478,7 +491,7 @@ export class LibraryBasesRenderer {
                 || entry.status === 'Wishlist' && !this.onWishlist(current)
                 || !this.bookInView(current.file, books) || !isLiveBaseEntry(this.app, current)) return;
             return this.services.setStatus!(current.file, 'Queue').catch(error => showFailure(error, 'Couldn’t change ' + current.title + ' · try again'));
-        }, entry.file.path);
+        }, entry.file.path, this.statusLabel(entry,'Queue','Queue'));
     }
     private menu(x:number,y:number,entry:LibraryBaseEntry):void {
         if(!isLiveBaseEntry(this.app,entry))return;const peers=this.peers.get(entry.file.path)??this.entries,toGlobal=(local:number)=>this.entries.indexOf(peers[local]);const menu=new Menu();this.app.workspace.trigger('file-menu',menu,entry.file,'library');
@@ -498,7 +511,7 @@ export class LibraryBasesRenderer {
         const setStatus = this.services.setStatus;
         const label = this.onWishlist(entry) ? 'Wishlist' : entry.status === 'Completed' && entry.medium !== 'movie' ? 'Finished' : REMOVABLE[entry.status];
         if (setStatus && label && this.bookInView(entry.file, books)) {
-            menu.addItem(item => item.setTitle(`Remove from ${label}`).setIcon('minus-circle').onClick(() => {
+            menu.addItem(item => item.setTitle(`Remove from ${this.statusLabel(entry,entry.status,label)}`).setIcon('minus-circle').onClick(() => {
                 if (entry.file.path !== path || label === 'Wishlist' && !this.onWishlist(entry)
                     || !this.bookInView(entry.file, books) || !isLiveBaseEntry(this.app, entry)) return;
                 void setStatus(entry.file, 'Index').catch(error => showFailure(error, 'Couldn’t change ' + entry.title + ' · try again'));
@@ -553,7 +566,10 @@ export class LibraryBasesRenderer {
         if(!(this.kind==='posters'?this.data.data.length:this.entries.length)){this.state(this.kind==='chart'?'chart':this.hasNativeRefinement()?'filtered':'empty');return;}
 
         if(this.kind==='timeline'&&this.limited()){this.state('limited');return;}
-        if(this.kind==='timeline'){this.virtual?.dispose();this.virtual=null;const eligibility=this.movieYearsSnapshot;const model=buildTimelineModel(this.entries,{dateProperties:eligibility.dateProperties,movieEventYears:eligibility.movieEventYears,rewatchProperty:'Rewatches',groups:this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData.map((g,i)=>({key:String(i),label:groupHeading(g.key),entries:g.entries.map(e=>this.entries.find(x=>x.file===e.file)!).filter(Boolean)})):undefined,episodeDateProperty:eligibility.episodeDateProperty});if(model.missingProperty){this.state('property');return;}this.cleanupTimeline?.();const generation=this.generation,token=eligibility.token;const monthCompletion=eligibility.completionMedium&&this.services.openCompletionMonth?{medium:eligibility.completionMedium,open:(context:CompletionMonth)=>{if(!this.disposed&&generation===this.generation&&this.movieYearEligibility().token===token)this.services.openCompletionMonth?.(context);}}:undefined;const timeline=renderTimeline(this.scroll,model,{app:this.services.app,monthCompletion,displayCover:e=>this.cover(e.file,e.cover,this.localArtOnly(e)).url,bindEntry:(node,e)=>this.link(node,e)});this.cleanupTimeline=()=>timeline.destroy();return;}
+        if(this.kind==='timeline'){this.virtual?.dispose();this.virtual=null;const eligibility=this.movieYearsSnapshot;const model=buildTimelineModel(this.entries,{dateProperties:eligibility.dateProperties,movieEventYears:eligibility.movieEventYears,rewatchProperty:'Rewatches',groups:this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData.map((g,i)=>({key:String(i),label:groupHeading(g.key),entries:g.entries.map(e=>this.entries.find(x=>x.file===e.file)!).filter(Boolean)})):undefined,episodeDateProperty:eligibility.episodeDateProperty});if(model.missingProperty){this.state('property');return;}
+            const resume=this.timeline?.snapshot?.();
+            this.timeline?.destroy();
+            const generation=this.generation,token=eligibility.token;const monthCompletion=this.presentation.log&&eligibility.completionMedium&&this.services.openCompletionMonth?{medium:eligibility.completionMedium,open:(context:CompletionMonth)=>{if(!this.disposed&&generation===this.generation&&this.movieYearEligibility().token===token)this.services.openCompletionMonth?.(context);}}:undefined;this.timeline=renderTimeline(this.scroll,model,{resume,current:()=>!this.disposed&&generation===this.generation,app:this.services.app,showYear:!!this.presentation.year,showGrade:!!this.presentation.grade,monthCompletion,displayCover:e=>this.cover(e.file,e.cover,this.localArtOnly(e)).url,bindEntry:(node,e)=>this.link(node,e)});return;}
         if(this.kind==='chart'){this.chartWork=this.paintChart();return;}
         // Repack the row that spans the viewport by file, even if it is no longer first in its
         // new row. Only a live width change carries an anchor. A different query owns its position.
@@ -564,7 +580,7 @@ export class LibraryBasesRenderer {
         const anchorFile=leading?.find(entry=>entry.file===this.reflowFile)?.file??leading?.[0]?.file;
         this.reflowFile=anchorFile;
         const specs:RowSpec[]=[];const byFile=new Map(this.entries.map(entry=>[entry.file,entry]));
-        if(this.kind==='posters'){const ownWidth=this.root.clientWidth||760,columns=posterColumns(ownWidth<480?ownWidth:this.scroll.clientWidth||ownWidth);this.root.style.setProperty('--library-columns',String(columns));this.cardWidth=((ownWidth<480?ownWidth:this.scroll.clientWidth||ownWidth)-(columns-1)*12)/columns;const members=new Set(this.data.data.map(entry=>entry.file));
+        if(this.kind==='posters'){const ownWidth=this.root.clientWidth||760,natural=posterColumns(ownWidth<480?ownWidth:this.scroll.clientWidth||ownWidth),columns=this.presentation.size==='small'?natural+1:this.presentation.size==='large'?Math.max(1,natural-1):natural;this.root.style.setProperty('--library-columns',String(columns));this.cardWidth=((ownWidth<480?ownWidth:this.scroll.clientWidth||ownWidth)-(columns-1)*12)/columns;const members=new Set(this.data.data.map(entry=>entry.file));
 
             const named=options(this.config,'group-order',null),order=Array.isArray(named)?named.map(text):[],rank=(key:string)=>{const i=order.indexOf(key);return i<0?order.length:i;};
             const grouped=order.length?[...this.data.groupedData].sort((a,b)=>rank(a.key?.toString()??'')-rank(b.key?.toString()??'')):this.data.groupedData;
@@ -603,27 +619,28 @@ export class LibraryBasesRenderer {
         if(cancel)this.view.register(cancel);
     }
     private poster(entry:LibraryBaseEntry):HTMLElement {
-        const doc=this.root.ownerDocument,key='poster:'+entry.file.path,old=this.nodes.get(key),link=old??doc.defaultView!.createEl('a');this.carry(entry);const downloaded=isDownloaded(entry.properties,entry.medium),note=quickNoteLine(entry.properties),localOnly=this.localArtOnly(entry),signature=JSON.stringify([entry.title,entry.year,entry.status,entry.cover,localOnly,entry.progress,entry.favorite,entry.grade,entry.fact,downloaded,note,this.uniformBadge,this.config.get('badge-property'),this.config.get('meta-fact-property'),this.config.get('show-progress'),this.config.get('show-favorite'),...['badge-property','meta-fact-property'].map(key=>entry.properties[text(this.config.get(key)).replace(/^note\./u,'')]),this.playlistFacesCache.get(entry.file.path)?.map(file=>[file.path,isTrackingNote(this.app,file),text(this.app.metadataCache.getFileCache(file)?.frontmatter?.display_cover),text(this.app.metadataCache.getFileCache(file)?.frontmatter?.Cover)])]);this.link(link,entry);this.enrich(entry);if(old&&link.dataset.signature===signature)return link;link.dataset.signature=signature;link.replaceChildren();this.nodes.delete(key);this.nodes.set(key,link);if(this.nodes.size>this.nodeLimit())this.nodes.delete(this.nodes.keys().next().value!);link.className='library-poster';link.setAttribute('href','#');link.draggable=!Platform.isMobile;link.dataset.path=entry.file.path;this.link(link,entry);const cover=doc.defaultView!.createDiv();this.artwork(cover,entry,'library-poster-cover',localOnly);link.append(cover);const playlist=this.playlistFacesCache.has(entry.file.path);this.more(link,entry);this.queueChip(link,entry,playlist);
+        const doc=this.root.ownerDocument,key='poster:'+entry.file.path,old=this.nodes.get(key),link=old??doc.defaultView!.createEl('a');this.carry(entry);const downloaded=isDownloaded(entry.properties,entry.medium),note=quickNoteLine(entry.properties),localOnly=this.localArtOnly(entry),signature=JSON.stringify([entry.title,entry.year,entry.status,this.statusLabel(entry,entry.status,''),this.statusLabel(entry,'Queue',''),this.presentation,entry.cover,localOnly,entry.progress,entry.favorite,entry.grade,entry.fact,downloaded,note,this.uniformBadge,this.config.get('badge-property'),this.config.get('meta-fact-property'),this.config.get('show-progress'),this.config.get('show-favorite'),...['badge-property','meta-fact-property'].map(key=>entry.properties[text(this.config.get(key)).replace(/^note\./u,'')]),this.playlistFacesCache.get(entry.file.path)?.map(file=>[file.path,isTrackingNote(this.app,file),text(this.app.metadataCache.getFileCache(file)?.frontmatter?.display_cover),text(this.app.metadataCache.getFileCache(file)?.frontmatter?.Cover)])]);this.link(link,entry);this.enrich(entry);if(old&&link.dataset.signature===signature)return link;link.dataset.signature=signature;link.replaceChildren();this.nodes.delete(key);this.nodes.set(key,link);if(this.nodes.size>this.nodeLimit())this.nodes.delete(this.nodes.keys().next().value!);link.className='library-poster';link.setAttribute('href','#');link.draggable=!Platform.isMobile;link.dataset.path=entry.file.path;this.link(link,entry);const cover=doc.defaultView!.createDiv();this.artwork(cover,entry,'library-poster-cover',localOnly);link.append(cover);const playlist=this.playlistFacesCache.has(entry.file.path);this.more(link,entry);this.queueChip(link,entry,playlist);
 
         const badgeProp=text(options(this.config,'badge-property','Status')).replace(/^note\./u,''),badge=text(entry.properties[badgeProp]),signals=posterSignals(entry.properties,entry.medium,{status:badgeProp==='Status'&&!this.uniformBadge});signals.favorite=entry.favorite&&options(this.config,'show-favorite',true)!==false;
+        if(badgeProp==='Status'&&signals.word)signals.word=this.statusLabel(entry,entry.status,signals.word);
         if(badgeProp==='Rating'){signals.word='';signals.done=false;signals.tone=statusColor(entry.grade);signals.grade=entry.grade;}else if(badgeProp!=='Status'){signals.word=this.uniformBadge?'':badge;signals.tone=statusColor(badge);signals.done=false;signals.grade='';}
         if(!playlist)paintPosterSignals(cover,signals);
         if(!playlist&&options(this.config,'show-progress',true)&&entry.progress!==null&&/^(Watching|Reading|Playing|In Progress|Rewatch)$/iu.test(entry.status)){const bar=doc.defaultView!.createDiv();bar.className='library-poster-progress';const fill=doc.defaultView!.createEl('i');fill.style.width=entry.progress*100+'%';bar.append(fill);cover.append(bar);}
         const block=doc.defaultView!.createDiv();block.className='library-poster-text';link.append(block);
         const title=doc.defaultView!.createDiv();title.className='library-poster-title';title.textContent=entry.title;block.append(title);const meta=doc.defaultView!.createDiv();meta.className='library-poster-meta';
-        const factProp=text(options(this.config,'meta-fact-property','')).replace(/^note\./u,''),fact=[entry.year,note||(factProp?plainBaseFact(entry.properties[factProp]):entry.fact)].filter(Boolean).join(' · ');if(fact)meta.createSpan({cls:'library-poster-fact',text:fact});block.append(meta);return link;
+        const factProp=text(options(this.config,'meta-fact-property','')).replace(/^note\./u,''),fact=[entry.year,note||(factProp?plainBaseFact(entry.properties[factProp]):entry.fact)].filter(Boolean).join(' · ');if(fact&&(this.presentation.details||factProp))meta.createSpan({cls:'library-poster-fact',text:fact});block.append(meta);return link;
     }
     private queueRow(entry:LibraryBaseEntry,position?:number):HTMLElement {
-        this.carry(entry);this.enrich(entry);const doc=this.root.ownerDocument,key='queue:'+entry.file.path,row=this.nodes.get(key)??doc.defaultView!.createEl('a');const ordinal=entry.queuePosition===null?'':String(position),localOnly=this.localArtOnly(entry),signature=JSON.stringify([entry.title,entry.year,entry.medium,this.mixedMedia,entry.cover,localOnly,entry.queuePosition,ordinal,entry.properties['Next Step'],entry.properties['Current Page'],entry.properties.Pages,entry.fact,entry.favorite,isDownloaded(entry.properties,entry.medium),this.playlistMode()]);
+        this.carry(entry);this.enrich(entry);const doc=this.root.ownerDocument,key='queue:'+entry.file.path,row=this.nodes.get(key)??doc.defaultView!.createEl('a');const ordinal=!this.presentation.rank||entry.queuePosition===null?'':String(position),localOnly=this.localArtOnly(entry),signature=JSON.stringify([this.presentation,entry.title,entry.year,entry.medium,this.mixedMedia,entry.cover,localOnly,entry.queuePosition,ordinal,entry.properties['Next Step'],entry.properties['Current Page'],entry.properties.Pages,entry.fact,entry.favorite,isDownloaded(entry.properties,entry.medium),this.playlistMode()]);
         if(row.dataset.signature===signature){this.link(row,entry);this.attachQueueControls(row,entry);if(!this.motion)row.querySelector('.library-queue-position')!.textContent=ordinal;return row;}row.dataset.signature=signature;row.replaceChildren();this.nodes.delete(key);this.nodes.set(key,row);if(this.nodes.size>this.nodeLimit())this.nodes.delete(this.nodes.keys().next().value!);row.setAttribute('href','#');row.draggable=false;row.ondragstart=event=>event.preventDefault();row.className='library-queue-row';row.dataset.path=entry.file.path;this.link(row,entry);const pos=doc.defaultView!.createSpan();pos.className='library-queue-position';pos.textContent=ordinal;row.append(pos);const cover=doc.defaultView!.createDiv();this.artwork(cover,entry,'library-queue-cover',localOnly);row.append(cover);const copy=doc.defaultView!.createDiv();copy.className='library-queue-copy';const title=doc.defaultView!.createDiv();title.className='library-queue-title';title.textContent=entry.title;if(entry.year)title.createSpan({cls:'library-queue-year',text:' '+entry.year});const meta=doc.defaultView!.createDiv();meta.className='library-queue-meta';
         const step=plainBaseFact(entry.properties['Next Step'])||(entry.medium==='book'&&Number(entry.properties['Current Page'])>0&&Number(entry.properties.Pages)>0?'p. '+text(entry.properties['Current Page'])+' of '+text(entry.properties.Pages):entry.fact||plainBaseFact(entry.properties.Director)||plainBaseFact(entry.properties['Created By'])||plainBaseFact(entry.properties.Author)||plainBaseFact(entry.properties.Developer)||plainBaseFact(entry.properties['Primary Platform'])||'Not started');
-        paintRowGlyphs(meta,{favorite:entry.favorite,downloaded:isDownloaded(entry.properties,entry.medium)});meta.append([this.mixedMedia?({movie:'Movie',tv:'TV',book:'Book',game:'Game',other:'Media'}[entry.medium]):'',step].filter(Boolean).join(' · '));copy.append(title,meta);row.append(copy);this.more(row,entry);
+        paintRowGlyphs(meta,{favorite:entry.favorite,downloaded:isDownloaded(entry.properties,entry.medium)});meta.append([this.mixedMedia?({movie:'Movie',tv:'TV',book:'Book',game:'Game',other:'Media'}[entry.medium]):'',step].filter(Boolean).join(' · '));copy.append(title);if(this.presentation.details)copy.append(meta);row.append(copy);this.more(row,entry);
         this.attachQueueControls(row,entry);return row;
     }
     private attachQueueControls(row:HTMLElement,entry:LibraryBaseEntry):void {
 
         if(!this.movable(entry))row.querySelector('.library-queue-handle')?.remove();
-        else {let handle=row.querySelector<HTMLButtonElement>('.library-queue-handle');if(!handle){const arriving=row.isConnected;handle=row.ownerDocument.defaultView!.createEl('button');if(arriving&&!libraryMotionReduced(row))void animateDecoration(handle, [{opacity:0},{opacity:1}],{duration:160,easing:'ease-out'});handle.className='library-queue-handle';setIcon(handle,'grip-vertical');handle.createSpan({cls:'library-visually-hidden',text:'Move '+entry.title});handle.draggable=false;row.append(handle);}handle.onpointerdown=event=>this.startDrag(event,entry,row);handle.onpointermove=event=>this.pointerMove(event);handle.onpointerup=event=>this.pointerEnd(event);handle.onpointercancel=()=>this.cancelDrag();handle.onclick=event=>event.preventDefault();}
+        else {let handle=row.querySelector<HTMLButtonElement>('.library-queue-handle');if(!handle){const arriving=row.isConnected;handle=row.ownerDocument.defaultView!.createEl('button');if(arriving&&!libraryMotionReduced(row))void animateDecoration(handle, [{opacity:0},{opacity:1}],{duration:160,easing:'ease-out'});handle.className='library-queue-handle';setIcon(handle,'grip-vertical');handle.createSpan({cls:'library-visually-hidden',text:'Move '+entry.title});handle.draggable=false;row.append(handle);}if(this.presentation.move==='start'&&row.firstElementChild!==handle)row.prepend(handle);handle.onpointerdown=event=>this.startDrag(event,entry,row);handle.onpointermove=event=>this.pointerMove(event);handle.onpointerup=event=>this.pointerEnd(event);handle.onpointercancel=()=>this.cancelDrag();handle.onclick=event=>event.preventDefault();}
         row.onkeydown=event=>{if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key)||!this.movable(entry))return;event.preventDefault();const peers=this.peers.get(entry.file.path)??this.entries,i=peers.indexOf(entry),target=event.shiftKey?(event.key==='ArrowUp'?0:peers.filter(peer=>peer!==entry&&peer.queuePosition!==null).length):Math.max(0,Math.min(peers.length-1,i+(event.key==='ArrowUp'?-1:1)));this.track(this.move(entry.file.path,this.entries.indexOf(peers[target])));};
     }
 
@@ -779,7 +796,7 @@ export class LibraryBasesRenderer {
             const chartOptions:import('./bases-chart').ChartOptions={chartType:kind==='line'||kind==='horizontal-bars'?kind:'bars',groupBy:text(options(this.config,'group-by','Status')),measure:measure==='sum'||measure==='average'?measure:'count',numberProperty:text(options(this.config,'number-property','')),splitBy:text(options(this.config,'split-by','')),dateBucket:this.config.get('date-bucket')==='year'?'year':this.config.get('date-bucket')==='month'?'month':undefined};
             const model=aggregateChart(this.entries,chartOptions,renderRaw?'chart':'table');
             const controller=this.nativeController as QueryController&{currentFile?:{basename?:string};file?:{basename?:string};fileView?:{file?:{basename?:string}}};const baseName=controller.currentFile?.basename??controller.file?.basename??controller.fileView?.file?.basename??this.root.closest<HTMLElement>('[data-path]')?.dataset.path?.split('/').at(-1)?.replace(/\.base$/u,'')??'Collection';
-            const services=ui&&renderRaw?{title:this.config.name,baseName,chartUi:ui.chartUi,renderer:renderRaw}:undefined,groups=this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData:null;
+            const services=ui&&renderRaw?{title:this.config.name,baseName,chartUi:ui.chartUi,renderer:renderRaw,legend:!!this.presentation.legend,values:!!this.presentation.values}:undefined,groups=this.data.groupedData.some(g=>g.hasKey())?this.data.groupedData:null;
             this.scroll.replaceChildren();
             if(!groups){cleanup=renderChart(this.scroll,model,services).destroy;this.cleanupChart=cleanup;return;}
             const byFile=new Map(this.entries.map(entry=>[entry.file,entry])),keys=groups.map((_group,i)=>'chart-group:'+i),heights=groups.map(()=>320);

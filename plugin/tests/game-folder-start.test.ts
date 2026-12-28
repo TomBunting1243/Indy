@@ -1,3 +1,5 @@
+import {bindMediaCustomization, defaultCustomizationDraft, storedMediaCustomization} from '../src/media-customization';
+import {DEFAULT_SETTINGS} from '../src/settings';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {TFile} from 'obsidian';
 import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
@@ -277,4 +279,20 @@ describe('Start playing in the confirmed Games folder', () => {
         expect(f.texts.get(path)).toBe(newer);
         expect(f.writes).toHaveLength(1);
     });
+});
+
+it('status receipt for a scoped Game start keeps the exact note and Undo', async () => {
+    const f = fixture(), profile = defaultCustomizationDraft();
+    profile.profiles.game.labels['In Progress'] = 'On deck';
+    const settings = {...DEFAULT_SETTINGS, mediaCustomization: storedMediaCustomization(profile)};
+    const release = bindMediaCustomization(f.app, () => settings);
+    try {
+        const pending = f.open();
+        f.submit(await f.shown());
+        const undo = await pending as () => Promise<void>;
+        expect(f.texts.get(path)).toBe(expected());
+        expect.soft(recentChanges()[0].label).toBe('Signal game · On deck');
+        await undo();
+        expect(f.texts.get(path)).toBe(preimage);
+    } finally {release();}
 });

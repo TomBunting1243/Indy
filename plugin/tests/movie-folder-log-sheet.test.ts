@@ -25,6 +25,9 @@ import {TemplaterCompat, type MomentFactory} from '../src/templater-compat';
 import {clearRecentChanges, recentChanges} from '../src/undo-toast';
 import {watchDates} from '../src/watch-dates';
 import {createMockApp, installObsidianDom, TFile, TFolder} from './obsidian-mock';
+// Keep Vite's cold transform of the real Add modules outside the wait for the first button.
+import '../src/bundled-add-media';
+import '../src/movie-add-creation';
 
 // Only the Obsidian host is simulated. The picker, MobileModal, finishModal,
 // quick dates, toast, scoped index and both Movie writers run their normal code.

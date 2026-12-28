@@ -1,6 +1,7 @@
+import {titleYamlGuard} from './title-yaml-guard';
 import {parseYaml,stringifyYaml} from 'obsidian';
 import {keepBom, withoutBom} from './note-bom';
-export interface MediaYamlApi {parseYaml:(text:string)=>unknown;stringifyYaml:(value:unknown)=>string;}
+export interface MediaYamlApi {parseYaml:(text:string)=>unknown;stringifyYaml:(value:unknown)=>string;preservePairLineEndings?:boolean;}
 /** Concrete tokens distinguish real comments from quoted and block-scalar text. */
 import {Parser,type CST} from 'yaml';
 function mediaSyntax(source:string):{comments:Map<number,string>;scalars:Array<[number,number]>}{
@@ -25,7 +26,26 @@ function mediaSyntax(source:string):{comments:Map<number,string>;scalars:Array<[
 function mediaMappingKey(line:string,api:MediaYamlApi):string|null{if(!line||/^\s|^#/u.test(line))return null;let quote='';for(let i=0;i<line.length;i++){const c=line[i];if(quote==='"'&&c==='\\'){i++;continue;}if(quote==="'"&&c==="'"&&line[i+1]==="'"){i++;continue;}if(quote){if(c===quote)quote='';continue;}if(c==='"'||c==="'"){quote=c;continue;}if(c===':'&&(i===line.length-1||/\s/u.test(line[i+1]))){const key=line.slice(0,i);if(!key||/^[?{[&*!]/u.test(key))return null;const parsed=api.parseYaml(key+': null');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length!==1)return null;return Object.keys(parsed)[0];}}return null;}
 function mediaValueEqual(a:unknown,b:unknown):boolean{try{return JSON.stringify(a)===JSON.stringify(b);}catch{throw Error('Media frontmatter aliases need review.');}}
 function mediaMapEqual(a:Record<string,unknown>,b:Record<string,unknown>):boolean{const keys=Object.keys(a).sort(),other=Object.keys(b).sort();return JSON.stringify(keys)===JSON.stringify(other)&&keys.every(key=>mediaValueEqual(a[key],b[key]));}
-export function splitMediaFrontmatter(content:string,api:MediaYamlApi={parseYaml,stringifyYaml}):{fm:Record<string,unknown>;body:string}{const front=/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);if(!front)throw Error('Media frontmatter unavailable');const fm=front[1].replace(/^[ \t]*#.*$/gmu,'').trim()?api.parseYaml(front[1]):{};if(!fm||typeof fm!=='object'||Array.isArray(fm))throw Error('Media frontmatter needs review');return {fm:fm as Record<string,unknown>,body:content.slice(front[0].length)};}
+// Keep the concrete syntax paired with its own parsed map. Do the CST work
+// only if the display actually reads a configured property. Neither the
+// object nor a retained cache entry holds a second copy of the note body.
+const syntax = new WeakMap<object, string | ReturnType<typeof titleYamlGuard>>();
+export function directMediaProperty(fields: object, key: string): boolean {
+    const stored = syntax.get(fields);
+    if (stored === undefined) return true; // A synthetic in-memory example.
+    if (typeof stored !== 'string') return stored(key);
+    const allowed = titleYamlGuard(stored);
+    syntax.set(fields, allowed);
+    return allowed(key);
+}
+export function splitMediaFrontmatter(content:string,api:MediaYamlApi={parseYaml,stringifyYaml}):{fm:Record<string,unknown>;body:string}{
+    const front=/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);
+    if(!front)throw Error('Media frontmatter unavailable');
+    const fm=front[1].replace(/^[ \t]*#.*$/gmu,'').trim()?api.parseYaml(front[1]):{};
+    if(!fm||typeof fm!=='object'||Array.isArray(fm))throw Error('Media frontmatter needs review');
+    syntax.set(fm,front[0]);
+    return {fm:fm as Record<string,unknown>,body:content.slice(front[0].length)};
+}
 /**
  * Preserve unchanged top-level YAML pairs byte-for-byte, including custom values,
  * quoting, flow/block syntax and comments. Rewrite only changed/removed pairs and
@@ -48,7 +68,18 @@ export function preserveMediaFrontmatter(content:string,next:Record<string,unkno
    }else if(/^\s*$/u.test(line)&&!syntax.scalars.some(([start,end])=>lineOffset>=start&&lineOffset<end))comments.push(line);
    lineOffset+=line.length;
   }
-  if(Object.hasOwn(next,entry.key)){let replacement=api.stringifyYaml({[entry.key]:next[entry.key]}).replace(/\r?\n/gu,nl);if(!replacement.endsWith(nl))replacement+=nl;if(inline){const at=replacement.indexOf(nl);replacement=replacement.slice(0,at)+' '+inline+replacement.slice(at);}yaml+=replacement;}else if(inline)yaml+=inline+nl;
+  if(Object.hasOwn(next,entry.key)){let replacement=api.stringifyYaml({[entry.key]:next[entry.key]}).replace(/\r?\n/gu,nl);if(!replacement.endsWith(nl))replacement+=nl;if(inline){const at=replacement.indexOf(nl);replacement=replacement.slice(0,at)+' '+inline+replacement.slice(at);}
+   // Movie edits can keep each original line ending when the same rows survive.
+   // Standalone comments and blank lines are restored separately below.
+   if(api.preservePairLineEndings && blockLines.some(line=>line.endsWith('\r\n')!==(nl==='\r\n'))){
+    const rows=replacement.split(nl);
+    if(rows.length===blockLines.length-comments.length+1){
+     rows.pop(); // trailing newline
+     replacement=rows.map((row,index)=>row+(blockLines[index].endsWith('\r\n')?'\r\n':'\n')).join('');
+    }
+   }
+   yaml+=replacement;
+  }else if(inline)yaml+=inline+nl;
   yaml+=comments.join('');
  }
  for(const [key,value]of Object.entries(next))if(!seen.has(key)){let addition=api.stringifyYaml({[key]:value}).replace(/\r?\n/gu,nl);if(!addition.endsWith(nl))addition+=nl;yaml+=addition;}
@@ -73,3 +104,5 @@ export function playlistMembershipText(before: string, playlists: unknown): stri
     const content = withoutBom(before), {fm, body} = splitMediaFrontmatter(content);
     return keepBom(before, preserveMediaFrontmatter(content, {...fm, Playlists: playlists}, body));
 }
+
+export {Parser};

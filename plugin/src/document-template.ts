@@ -1,18 +1,10 @@
-import {DocumentIssue, type DocumentKind} from './document-defaults';
+import {DocumentIssue, titleBlocks, type DocumentKind} from './document-defaults';
 import {HUB_SECTIONS} from './hub-sections';
 import {inspectMarkdown} from './markdown-regions';
 import {hubControls, type HubShelf} from './document-hub';
 import {reviewHeadings} from './review-order';
 import {summaryCalloutOf} from './note-callouts';
 
-const titleBlocks: Record<Exclude<DocumentKind, `${string}-index`>, string[]> = {
-    movie: ['review','notes','history','details','connections','box-office','awards','credits','stills'],
-    book: ['review','notes','reading-log','details','highlights','connections','credits'],
-    game: ['review','notes','playthroughs','progress','details','screenshots','commercial-performance','credits','connections'],
-    'tv-show': ['review','notes','seasons','history','details','air-dates','credits','connections'],
-    'tv-season': ['review','notes','episodes','history','details','air-dates','credits','connections'],
-    'tv-episode': ['review','notes','in-season','history','details','air-dates','credits','connections'],
-};
 const names: Record<string, string> = {
     'quick-note':'Quick note', 'reading-log':'Reading log', 'box-office':'Box office', 'air-dates':'Air dates',
     'in-season':'In this season', 'commercial-performance':'Commercial performance', 'supporting-material':'Supporting material',
@@ -60,7 +52,7 @@ export function wrapWriting(text: string, key = 'writing-' + crypto.randomUUID()
     return key + ' ' + JSON.stringify(text);
 }
 
-function validateWriting(kind: DocumentKind, text: string, hasWishlist: boolean) {
+export function validateWriting(kind: DocumentKind, text: string, hasWishlist: boolean) {
     if (!text.trim()) throw new DocumentIssue('Enter some text or choose Cancel.');
     if (unsafe.test(text) || /\r(?!\n)|\0/u.test(text)) throw new DocumentIssue('Use plain Markdown without scripts, HTML or plugin commands.');
     const {fence, closing} = inspectMarkdown(text, () => {});

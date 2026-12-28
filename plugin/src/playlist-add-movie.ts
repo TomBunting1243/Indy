@@ -49,7 +49,7 @@ export function moviePlaylistWriter({app, active, register}: Pick<PlaylistPageDe
             let retained = false;
             try {
                 if (request.details?.playlistLinks?.includes(primary)) throw changed();
-                const doc = await writer.prepare({...request, medium: 'movie', today: tvToday()}, secondary);
+                const doc = await writer.prepare({...request, medium: 'movie', today: tvToday()}, secondary, primary);
                 await playlist.verify();
                 const beforeCreate = () => {
                     options.beforeCreate(); playlist.unchanged();

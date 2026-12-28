@@ -87,7 +87,7 @@ export interface ChartUi {
     theme:(element:HTMLElement)=>{accent:string;muted:string;font:string};
     render:(config:Record<string,unknown>,host:HTMLElement,renderer:ChartRenderer)=>unknown;
 }
-export interface ChartServices {title:string;baseName?:string;chartUi:ChartUi;renderer:ChartRenderer;}
+export interface ChartServices {legend?:boolean;values?:boolean;title:string;baseName?:string;chartUi:ChartUi;renderer:ChartRenderer;}
 export function meaningfulChartTitle(viewName:string,baseName:string,groupBy:string):string {
     const name=viewName.trim();if(name&&name.toLowerCase()!=='library chart')return name;
     const base=baseName.trim().replace(/\.base$/iu,'')||'Collection',property=groupBy.replace(/^(?:note|formula|file)\./u,'').trim()||'Status';return `${base} by ${property}`;
@@ -147,8 +147,13 @@ export function renderChart(container:HTMLElement,model:ChartModel,services?:Cha
     // Shared card adds a redundant label; visible legend text supplies its name.
     card.legend.removeAttribute('aria-label');
     const palette=resolvePalette(card.element,services.chartUi),split=Boolean(model.options.splitBy);
-    const items=split?model.series.map((series,index)=>({label:series.label,color:chartColor(series.key,index,palette,model.options.splitBy==='Status')})):model.labels.map((label,index)=>({label:`${label} ${format(model.series[0].values[index]??0)}`,color:chartColor(label,index,palette,model.options.groupBy==='Status')}));
+    const items=split?model.series.map((series,index)=>({label:series.label,color:chartColor(series.key,index,palette,model.options.splitBy==='Status')})):model.labels.map((label,index)=>({label:services.values===false?label:`${label} ${format(model.series[0].values[index]??0)}`,color:chartColor(label,index,palette,model.options.groupBy==='Status')}));
     for(const item of items){const legend=card.legend.createSpan({cls:'jc-legend-item'});const swatch=legend.createSpan({cls:'jc-swatch'});swatch.style.backgroundColor=item.color;legend.createSpan({text:item.label});}
+    if(services.legend===false){
+        const disclosure=card.element.createEl('details');
+        disclosure.createEl('summary',{text:'Legend'});
+        disclosure.append(card.legend);
+    }
     card.readout.hidden=true;
     const config=createChartConfig(model,palette,(group,series)=>{
         const data=model.series[series],value=data?.values[group];if(!data||value==null)return;
