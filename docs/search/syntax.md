@@ -162,6 +162,8 @@ The **Library** source in Add uses the collection fields above. Catalog sources 
 
 ### TMDB and IGDB
 
+Enter a person’s name in the movie or TV catalog, or a developer in the game catalog. A unique full name can bring up credited titles alongside ordinary title results. For a partial name or a choice of namesakes, pick a match in the results. You can combine a name with a filter, such as `Greta Gerwig year:2023`. See [Find titles by a person or studio](../import/add.md#find-titles-by-a-person-or-studio).
+
 | Source | Fields and aliases | Meaning |
 | --- | --- | --- |
 | Both | `year`, `decade`, `genre` or `genres` | Release year or first air year, decade, genre |
@@ -177,7 +179,7 @@ On TMDB, title words request a title search. An exact year can travel with the t
 
 ### Book Search in Add
 
-**Search** sends title words and filters to Open Library. Use `author` or `by` for an author, `publisher` for a publisher and `category`, `genre` or `genres` for a subject. For example, `author:"Joan Didion" publisher:Knopf` searches for works by that author with a matching publisher.
+Enter a title or author in **Search**. Library uses Google Books if you linked a key, or Open Library. See [Book services](../setup/services.md#books) for fallback behavior. Use `author` or `by` for an author, `publisher` for a publisher and `category`, `genre` or `genres` for a subject. For example, `author:"Joan Didion" publisher:Knopf` searches for books by that author with a matching publisher.
 
 A work can have many editions. Enter an ISBN alone to look for one edition. Use the **Library** source to filter your notes by page count, publication year, grade or reading progress.
 

@@ -70,7 +70,7 @@ export class ProviderTransport {
         if (method !== 'POST' || input.provider !== 'igdb') return null;
         const token = url.href === 'https://id.twitch.tv/oauth2/token';
         const query = url.origin === 'https://api.igdb.com' && ['/v4/games', '/v4/external_games'].includes(url.pathname);
-        return token || query ? 'shared' : null;
+        return token || query || url.href === 'https://api.igdb.com/v4/companies' ? 'shared' : null;
     }
     private readonly googleRequests = new Set<AbortController>();
     private googleBlockedUntil = 0;

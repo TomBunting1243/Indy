@@ -7,7 +7,7 @@ import {isScopedBookNote, isScopedBookPath} from './book-folder-scope';
 import {isScopedGameCreationCandidate, isScopedGameNote} from './game-note-eligibility';
 import {isScopedMovieNote, scopedMovieProviderIds} from './movie-note-eligibility';
 import {isScopedTvPath, tvImportSeriesIdentity} from './tv-import-scope';
-import {conflictsWithTvTitle} from './list-add-tv';
+import {conflictsWithTvTitle} from './tv-title-conflict';
 import {sanitizeTvFileName} from './tv-render';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import {resolveFrontmatter} from './props';

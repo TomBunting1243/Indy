@@ -1,3 +1,4 @@
+const tmdbCreditSource = require("./tmdb-credit-source");
 const { searchProblem, addProblem } = require("./JackMediaServices");
 /*
  * Bundled Add TV picker for the confirmed TV folder. Keep the initial choice
@@ -64,8 +65,8 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
         const tmdbItem = (show) => ({
             title: show.name,
             year: String(show.first_air_date || "").slice(0, 4),
-            meta: [(show.genre_ids || []).map((id) => genreMap[id]).filter(Boolean).slice(0, 2).join(", "), show.vote_count >= 25 ? `★ ${Number(show.vote_average).toFixed(1)}` : ""].filter(Boolean).join(" · "),
-            metaShort: show.vote_count >= 25 ? `★ ${Number(show.vote_average).toFixed(1)}` : "",
+            meta: [show.creditLabel, (show.genre_ids || []).map((id) => genreMap[id]).filter(Boolean).slice(0, 2).join(", "), show.vote_count >= 25 ? `★ ${Number(show.vote_average).toFixed(1)}` : ""].filter(Boolean).join(" · "),
+            metaShort: show.creditLabel || (show.vote_count >= 25 ? `★ ${Number(show.vote_average).toFixed(1)}` : ""),
             cover: show.existing ? coverOf(show.existing.frontmatter.Cover) || (show.poster_path ? `https://image.tmdb.org/t/p/w342${show.poster_path}` : "") : (show.poster_path ? `https://image.tmdb.org/t/p/w342${show.poster_path}` : ""),
             icon: "tv",
             badge: show.existingStatus,
@@ -264,7 +265,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                 render(body) {
                     const field = form.section(body, "Title").createDiv({ cls: "jp-field" });
                     input = field.createEl("input", { cls: "jp-input", attr: { type: "text", "aria-label": "Title", autocomplete: "off" } });
-                    input.value = draftTitle ?? prefill(picker.input.value);
+                    input.value = draftTitle ?? prefill((picker.manualInput ?? picker.input.value));
                     if ("manualTitleMatches" in tp.user) {
                         matches = tp.user.manualTitleMatches?.({medium: "tv", folderPath: scoped.root, check: scoped.check})
                             ?.mount(body, {input, active: live, close: () => current.close(), refresh: update});
@@ -453,6 +454,9 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                     flags: ["new"],
                     placeholder: () => "Search TMDB",
                     preview,
+                    ...(ordinary && !options.enableBulkSelection && {
+                        creditSearch: tmdbCreditSource("tv", tp, scoped, () => sheet, annotate)
+                    }),
                     remote: {
                         delay: 260,
                         pageSize: 20,

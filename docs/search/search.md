@@ -39,6 +39,8 @@ Library uses the credits saved in your notes. It checks properties and can also 
 
 To narrow the results, try `kind:movie Gerwig`. For a specific property, `kind:movie cast:"Florence Pugh"` checks the **Starring** property. [Search syntax](syntax.md) lists the fields for each collection.
 
+To find titles you haven’t added, type the name in the [Add catalog search](../import/add.md#find-titles-by-a-person-or-studio) for movies, TV, books or games.
+
 ### Link a title while writing
 
 Type `@` followed by at least two characters in ordinary note text. Type `@Gerwig` to find films by that director, for example. Choose from up to eight results to replace the typed text with a link to the **title note**. The link uses the file path and displays the title. The creator’s name is a lookup term. Undo the insertion with the editor’s **Undo** command.
