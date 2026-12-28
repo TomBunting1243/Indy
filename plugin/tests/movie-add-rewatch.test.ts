@@ -419,7 +419,7 @@ describe.each(['wide', 'step'] as const)('scoped Movie Add with a queued title i
     const undo = () => button('.jp-toast button', 'Undo');
     const receipt = () => document.querySelector('.jp-toast')?.textContent;
 
-    async function begin(history: Fields, rewatch: boolean) {
+    async function begin(history: Fields, rewatch: boolean, prepare?: (f: Awaited<ReturnType<typeof open>>) => void) {
         const before = movieBytes(false).replace('---\n', () => '---\n' + obsidian.stringifyYaml(history).trimEnd() + '\n');
         const f = await open(chosen, false, before);
         expect(splitMediaFrontmatter(before).fm).toMatchObject({Status: 'Queue', 'Queue Position': 2, ...history});
@@ -464,6 +464,7 @@ describe.each(['wide', 'step'] as const)('scoped Movie Add with a queued title i
         expect(f.writes).toEqual([]);
         expect(f.texts).toEqual(f.before);
         expect(undo()).toBeUndefined();
+        prepare?.(f);
         action().click();
         return f;
     }
@@ -476,6 +477,60 @@ describe.each(['wide', 'step'] as const)('scoped Movie Add with a queued title i
         expect(f.getSecret).not.toHaveBeenCalled();
         expect(f.opened).toEqual([]);
     }
+
+    function sourceEditor(f: Awaited<ReturnType<typeof open>>, getValue: () => string) {
+        const view = Object.assign(new obsidian.MarkdownView({} as obsidian.WorkspaceLeaf), {
+            file: f.file, getMode: () => 'source', editor: {getValue},
+        });
+        Object.assign(f.app.workspace, {getLeavesOfType: () => [{view}]});
+    }
+
+    it('preserves a dirty Movie source editor at the initial write', async () => {
+        const f = await begin({plex_play_count: '0'}, false, fixture => {
+            sourceEditor(fixture, () => fixture.before.get(fixture.file.path)! + 'draft');
+        });
+        await vi.waitFor(() => expect(receipt()).toContain('unsaved changes'));
+        expect(f.writes).toHaveLength(0);
+        unchanged(f);
+    });
+
+    it.each(['before Undo', 'inside process', 'clean'])('checks the Movie source editor on receipt handoff (%s)', async timing => {
+        const f = await begin({plex_play_count: '0'}, false);
+        await vi.waitFor(() => expect(undo()).toBeDefined());
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        expect(undo()!.closest('.notice')).toBeTruthy();
+        const saved = new Map(f.texts);
+        let dirty = timing === 'before Undo';
+        sourceEditor(f, () => saved.get(f.file.path)! + (dirty ? 'draft' : ''));
+        const process = f.raw.vault.process;
+        const publication = vi.spyOn(f.raw.vault, 'process').mockImplementation((file, update) => {
+            if (timing === 'inside process') dirty = true;
+            return process(file, update);
+        });
+        undo()!.click();
+        await vi.waitFor(() => expect(receipt()).toContain(timing === 'clean' ? 'Undid ' : "Couldn't undo"));
+        expect(publication).toHaveBeenCalledTimes(timing === 'before Undo' ? 0 : 1);
+        expect(f.texts).toEqual(timing === 'clean' ? f.before : saved);
+        expect(f.writes).toHaveLength(timing === 'clean' ? 2 : 1);
+    });
+
+    it.each([true, false])('checks the Movie editor during rollback (dirty %s)', async dirty => {
+        const f = await begin({plex_play_count: '0'}, false, fixture => {
+            const {adapter} = fixture.raw.vault, read = adapter.read;
+            let failed = false;
+            vi.spyOn(adapter, 'read').mockImplementation(async path => {
+                if (!failed && path === fixture.file.path && fixture.writes.length) {
+                    failed = true;
+                    sourceEditor(fixture, () => fixture.writes[0].content! + (dirty ? 'draft' : ''));
+                    throw Error('Movie Add: verification failed');
+                }
+                return read(path);
+            });
+        });
+        await vi.waitFor(() => expect(receipt()).toContain(dirty ? 'Some changes may remain' : 'verification failed'));
+        expect(f.writes).toHaveLength(dirty ? 1 : 2);
+        expect(f.texts).toEqual(dirty ? new Map(f.before).set(f.file.path, f.writes[0].content!) : f.before);
+    });
 
     const dated: Array<[string, Fields]> = [
         ['Date Completed alone', {'Date Completed': first}],
