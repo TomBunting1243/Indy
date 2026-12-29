@@ -87,7 +87,7 @@ export class PresetSession {
             redraw();
         };
         const box=(text:string)=>{
-            const panel=root.createDiv({cls:'mc-box'});
+            const panel=root.createDiv({cls:'mc-box mc-preset mc-actions'});
             panel.createEl('h3',{text});
             return panel;
         };

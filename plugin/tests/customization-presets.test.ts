@@ -161,3 +161,70 @@ describe('Whole Library setup',()=>{
         expect(()=>validateCustomizationDraft(f.plugin,before,switched,switched)).not.toThrow();
     });
 });
+
+describe('Customize storage races',()=>{
+    it.each(['save','undo'])('refuses a folder switch inside the atomic %s callback',async phase=>{
+        const f=await fixture(),start=f.draft(),next={...example(),shelf:shelf()};
+        if(phase==='undo') await saveCustomizationDraft(f.plugin,start,next,f.review);
+        const external={...f.disk(),mediaFolders:{version:1,paths:{movie:'Other movies'}}};
+        const process=f.adapter.process.getMockImplementation()!;
+        f.adapter.process.mockImplementationOnce(async(path,change)=>{
+            f.modify(external);
+            return process(path,change);
+        });
+        const [before,after]=phase==='save'?[start,next]:[next,start];
+        await expect(saveCustomizationDraft(f.plugin,before,after,f.review)).rejects.toThrow();
+        expect(f.disk()).toEqual(external);
+        expect(f.draft()).toEqual(before);
+        expect(f.writes).toEqual([]);
+    });
+
+    it('rejects an editor closed after preflight but before publication',async()=>{
+        const f=await fixture(),start=f.draft(),next={...example(),shelf:shelf()};
+        let open=true;
+        const process=f.adapter.process.getMockImplementation()!;
+        f.adapter.process.mockImplementationOnce(async(path,change)=>{
+            open=false;
+            return process(path,change);
+        });
+        await expect(saveCustomizationDraft(f.plugin,start,next,f.review,undefined,()=>open)).rejects.toThrow();
+        expect(f.disk()).toEqual({});
+        expect(f.draft()).toEqual(start);
+    });
+
+    it('retains concurrent sorted marks across Save and Undo',async()=>{
+        const f=await fixture(),start=f.draft(),next={...example(),shelf:shelf()};
+        const sorted={'One.md':['date-unknown']};
+        const process=f.adapter.process.getMockImplementation()!;
+        f.adapter.process.mockImplementationOnce(async(path,change)=>{
+            f.modify({sorted});
+            return process(path,change);
+        });
+        await saveCustomizationDraft(f.plugin,start,next,f.review);
+        expect(f.disk()).toMatchObject({sorted,customizationPresets:next.shelf});
+        await saveCustomizationDraft(f.plugin,next,start,f.review);
+        expect(f.disk()).toEqual({sorted});
+    });
+
+    it.each(['before','after'])('preserves a queued preference when acknowledgement fails %s publication',async phase=>{
+        const f=await fixture({hoverCards:true}),start=f.draft(),next={...example(),shelf:shelf()};
+        const process=f.adapter.process.getMockImplementation()!;
+        let queued!:Promise<void>;
+        f.adapter.process.mockImplementationOnce(async(path,change)=>{
+            f.plugin.settings.hoverCards=false;
+            queued=f.plugin.saveSettings();
+            if(phase==='after') await process(path,change);
+            throw Error('interrupted');
+        });
+        await expect(saveCustomizationDraft(f.plugin,start,next,f.review)).rejects.toThrow();
+        await queued;
+        expect(f.plugin.onExternalSettingsChange).toHaveBeenCalledOnce();
+        expect(f.disk().hoverCards).toBe(false);
+        const recovered=await fixture(f.disk());
+        expect(recovered.draft()).toEqual(phase==='after'?next:start);
+        if(phase==='before') await saveCustomizationDraft(f.plugin,start,next,f.review);
+        await saveCustomizationDraft(f.plugin,next,start,f.review);
+        expect(f.disk()).toEqual({hoverCards:false});
+        expect(f.writes).toEqual([]);
+    });
+});

@@ -232,12 +232,32 @@ it('uses one shared TV status set and limits the confirmed reset to those names'
     expect(save).not.toHaveBeenCalled();
 });
 
+it('returns focus to Changed only when restoring Director hides the originating property', () => {
+    setup('properties');
+    click('property-director');
+    click('widget-link-director');
+    fill('director', 'hide');
+    click('area-properties');
+    click('changed-only');
+    expect(control('widget-link-director').closest('[hidden]')).toBeNull();
+    click('widget-link-director');
+    fill('director', 'default');
+    control('jump-back').focus();
+    click('jump-back');
+    expect(control('property-director').parentElement?.hidden).toBe(true);
+    expect(document.activeElement).toBe(control('changed-only'));
+});
+
 it('routes Movie facts to their existing owner while preserving separate Library and personal property choices', () => {
     setup('properties');
     click('property-director');
     expect(control('detail-director')).toBeNull();
     click('widget-link-director');
     expect(document.activeElement).toBe(control('director'));
+    control('jump-back').focus();
+    click('jump-back');
+    expect(document.activeElement).toBe(control('widget-link-director'));
+    click('widget-link-director');
     fill('director', 'hide');
     click('area-properties');
     click('changed-only');
@@ -404,7 +424,9 @@ it('keeps pending property keys and filters while searching and returns focus on
     expect(control('kind').value).toBe('book');
     expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement?.textContent).toContain('Current page');
+    control('jump-back').focus();
     click('jump-back');
+    expect(document.activeElement).toBe(control('find'));
     expect(control('new-key').value).toBe('Guest');
     expect(control('property-search').value).toBe('Genres');
     click('find');

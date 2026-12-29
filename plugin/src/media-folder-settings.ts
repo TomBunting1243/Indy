@@ -248,7 +248,7 @@ export class MediaFolderSettings {
         let observed = this.observed;
         let model = this.storage.settings();
         const request = SettingsEdit.take(model);
-        const original = request?.refresh === 'allow-identical' ? JSON.stringify(normalizeSettings(model)) : undefined;
+        const original = request?.source === 'customize' ? JSON.stringify(normalizeSettings(model)) : undefined;
         await this.storage.ready();
         // A request made while loading must use the restored model, never the initial defaults.
         let image = normalizeSettings(this.storage.settings());
@@ -319,6 +319,12 @@ export class MediaFolderSettings {
                         // Accept changes confined to the two independently owned fields.
                         const owners = (raw: Record<string, unknown>) => JSON.stringify([raw.mediaFolders, raw.sorted]);
                         if (owners(before) === owners(data) || JSON.stringify(ordinary(before)) !== JSON.stringify(ordinary(data))) changed();
+                    }
+                    // Customize reviews the folder choice too. Recheck the actual
+                    // preimage and the editor lifetime at the point of publication.
+                    if (request?.source === 'customize') {
+                        image = normalizeSettings(data);
+                        request.apply(image);
                     }
                     published = settingsDocumentText(editSettingsDocument(data, previous, ordinary(image)));
                     return published;

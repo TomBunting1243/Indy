@@ -164,7 +164,7 @@ export async function saveCustomizationDraft(plugin:LibraryPlugin,expected:Custo
             if(after.shelf) settings.customizationPresets=structuredClone(after.shelf);
             else delete settings.customizationPresets;
         }
-    },'allow-identical');
+    },'customize');
     try {
         await edit.save(plugin);
     } catch(error) {

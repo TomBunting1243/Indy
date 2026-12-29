@@ -140,10 +140,13 @@ it('pages search results, routes keyboard selection and refuses stale labels and
     expect(document.activeElement).toBe(buttons()[0]);
     input.value='book status queue';
     input.dispatchEvent(new Event('input'));
+    expect(root.querySelector('[role=status]')?.textContent).toBe('1 matching setting');
     draft.profiles.book.labels.Queue='Someday';
+    buttons()[0].focus();
     buttons()[0].click();
     expect(go).not.toHaveBeenCalled();
     expect(root.textContent).toContain('setting changed');
+    expect(document.activeElement).toBe(root.querySelector('[role=status]'));
     key('Enter');
     expect(go).toHaveBeenCalledWith({kind:'book',area:'status',focus:'label-Queue'});
     key('Escape');

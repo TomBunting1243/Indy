@@ -579,7 +579,7 @@ class MovieEditor extends MobileTaskModal {
         if (!this.narrow?.matches) this.workspace.querySelector<HTMLElement>('[data-fd-control="'+key+'"]')?.focus();
     }
 
-    private jump(destination:Destination) {
+    private jump(destination:Destination, origin?:string) {
         if (!this.checkForm()) return;
         const {kind,area,widget,context,layer}=destination;
         if (destination.presets) {this.openPanel('presets');return;}
@@ -593,6 +593,10 @@ class MovieEditor extends MobileTaskModal {
                 if (state) Object.assign(state,{query,changed,limit,expanded,personal,widget:original});
                 this.navigate(old,section);
                 this.editor.scrollTop=top??0;
+                const key=origin??(this.narrow?.matches?'compact-find':'find');
+                const target=this.workspace.querySelector<HTMLElement>('[data-fd-control="'+key+'"]');
+                if (origin && (!target || target.closest('[hidden]'))) this.editor.querySelector<HTMLElement>('[data-fd-control="changed-only"]')?.focus();
+                else target?.focus();
             };
         }
         const state=this.states.get(kind)??new EditorState();
@@ -1003,7 +1007,7 @@ class MovieEditor extends MobileTaskModal {
             });
         } else if (owned) {
             this.action(parent, 'link', 'Edit in Widget controls', 'widget-link-' + id, () => {
-                this.jump({kind:'movie',area:'widgets',widget:{movie:owned as Widget}});
+                this.jump({kind:'movie',area:'widgets',widget:{movie:owned as Widget}},'widget-link-'+id);
             }).setAttr('aria-label', 'Edit ' + label + ' in Widget controls');
         } else if (details) {
             const identity = factIdentity(id);
@@ -1219,9 +1223,9 @@ class MovieEditor extends MobileTaskModal {
         const status=this.source.image?.field(this.display,'status.value').value;
         if (typeof status==='string' && Object.hasOwn(this.draft.labels,status))
             sheet.createDiv({cls:'mc-title'}).createDiv({cls:'mc-badge',text:this.draft.labels[status]});
-        if (!result.facts.length) this.hint(sheet,'No added Details to show.');
+        const section = sheet.createDiv({cls:'mc-section'});
+        if (!result.facts.length) this.hint(section,'No added Details to show.');
         else {
-            const section = sheet.createDiv({cls:'mc-section'});
             section.createEl('h3',{text:'Details'});
             const list = section.createEl('dl');
             for (const fact of result.facts) {
@@ -1249,6 +1253,8 @@ class MovieEditor extends MobileTaskModal {
                 const {image} = this.source;
                 for (const hint of this.defaultHints.keys()) hint.hidden = true;
                 if (image) {
+                    const widget = this.sample.querySelector<HTMLElement>('.mc-widget-sample');
+                    if (widget) this.hint(widget,'This widget uses sample data.');
                     let rendered:ReturnType<TitlePreview['render']> | undefined;
                     try {
                         rendered = image.render(this.display,this.draftSet.options,this.draftSet.devices,this.layer);

@@ -60,7 +60,7 @@ export function paintCustomizationSearch(parent:HTMLElement,draft:CustomizationD
     const input=native??new TextComponent(root.createEl('label',{cls:'mc-field',text:'Find a setting'})).setValue(query).inputEl;
     input.dataset.fdControl='customization-search';
     input.setAttribute('role','searchbox');
-    const count=root.createDiv({cls:'mc-hint',attr:{role:'status'}});
+    const count=root.createDiv({cls:'mc-hint',attr:{role:'status',tabindex:'-1'}});
     const results=root.createDiv();
     let rows=customizationIndex(draft,kind),limit=12;
     const buttons:HTMLButtonElement[]=[];
@@ -72,13 +72,13 @@ export function paintCustomizationSearch(parent:HTMLElement,draft:CustomizationD
         results.empty();
         buttons.length=0;
         const matches=matchSettings(rows,input.value,kind);
-        count.textContent=!input.value?'':matches.length?matches.length+' matching settings':'No matching settings. Try another name.';
+        count.textContent=!input.value?'':matches.length===1?'1 matching setting':matches.length?matches.length+' matching settings':'No matching settings. Try another name.';
         const activate=(row:Result)=>{
             if(signal.aborted||live.aborted) return;
             rows=customizationIndex(read(),kind);
             const current=matchSettings(rows,input.value,kind).find(item=>item.path===row.path&&JSON.stringify(item.to)===JSON.stringify(row.to));
             if(current) go(current.to);
-            else {render();count.textContent='This setting changed. Choose a result again.';}
+            else {render();count.textContent='This setting changed. Choose a result again.';count.focus();}
         };
         for(const row of matches.slice(0,limit)) {
             buttons.push(button(results,{kind:'quiet',block:true,label:row.path,signal:live,onClick:()=>activate(row)}));
