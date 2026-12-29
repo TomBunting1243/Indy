@@ -1,4 +1,8 @@
+import {mountCustomize} from './widget-actions';
 import {displayDate, displayGrade} from './display-format';
+import {mediaStatusLabel} from './media-customization';
+import {eligibleStatusMedium} from './movie-status-display';
+import {widgetChoice, widgetEnabled} from './widget-settings';
 import {paintPosterSignals, paintRowGlyphs, posterSignals} from './poster-signals';
 import {Keymap, type App, type TFile} from 'obsidian';
 import {parse, run, serialize, stringValue, type Lens, type LensDirection} from './lens';
@@ -33,19 +37,23 @@ export async function savedLensText(app: App, sheet: string, name: string): Prom
 }
 
 /** Rows, matches and header text for a widget, from the medium's notes. */
-export function lensWidgetModel(args: LensWidgetArgs, files: Array<{file: TFile; fm: Frontmatter}>, lensText: string, savedTitle = ''): LensWidgetModel {
+export function lensWidgetModel(args: LensWidgetArgs, files: Array<{file: TFile; fm: Frontmatter}>, lensText: string, savedTitle = '', app?: App): LensWidgetModel {
     const {def} = lensWidgetMedium(args);
     const rows = def.rows(files.filter(({file}) => file.path.startsWith(def.folder)));
-    return modelFromRows(args, rows, lensText, savedTitle);
+    return modelFromRows(args, rows, lensText, savedTitle, app);
 }
 
-function modelFromRows(args: LensWidgetArgs, rows: MediaRow[], lensText: string, savedTitle: string): LensWidgetModel {
+function modelFromRows(args: LensWidgetArgs, rows: MediaRow[], lensText: string, savedTitle: string, app?: App): LensWidgetModel {
     const {key, def} = lensWidgetMedium(args);
-    const schema = librarySchema(key);
-    const lens: Lens = {...parse(lensText, schema), sort: args.sort ?? '', direction: (args.direction ?? '') as LensDirection};
+    const schema = librarySchema(key, app);
+    const custom = args.hubStatus===undefined;
+    const order = custom&&args.sort===undefined&&args.direction===undefined ? widgetChoice(app,'library','saved-search.sort') : 'auto';
+    const layout = args.layout ?? (custom ? widgetChoice(app,'library','saved-search.layout') : 'auto');
+    const limit = custom&&args.limit===undefined ? widgetChoice(app,'library','saved-search.limit') : 'auto';
+    const lens: Lens = {...parse(lensText, schema), sort: args.sort ?? (order==='auto'?'':order), direction: (args.direction ?? '') as LensDirection};
     const result = run<LibrarySchemaRow>(rows, lens, schema), items = result.items as MediaRow[];
     const title = args.title || savedTitle || serialize(lens, schema) || `All ${def.noun[1]}`;
-    return {medium: def, rows, items, title, limit: Number(args.limit ?? 12), layout: args.layout === 'list' ? 'list' : 'posters',
+    return {medium: def, rows, items, title, limit: Number(args.limit ?? (limit==='auto'?12:limit)), layout: layout === 'list' ? 'list' : 'posters',
         count: items.length === rows.length ? `${rows.length}` : `${items.length} of ${rows.length}`};
 }
 
@@ -109,13 +117,16 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
         else {
             // A missing name must not turn into an unfiltered query. Empty quotes
             // and whitespace also parse to a lens with no search terms.
-            const fallback = typeof args.lens === 'string' ? parse(lensText, librarySchema(key)) : undefined;
+            const fallback = typeof args.lens === 'string' ? parse(lensText, librarySchema(key, app)) : undefined;
             unavailable = !fallback?.text && !fallback?.tokens.length;
         }
     }
-    const model = unavailable ? null : 'rows' in deps ? modelFromRows(args, deps.rows(), lensText, savedTitle)
+    const model = unavailable ? null : 'rows' in deps ? modelFromRows(args, deps.rows(), lensText, savedTitle, app)
         : lensWidgetModel(args, app.vault.getMarkdownFiles().filter(file => file.path.startsWith(def.folder))
-            .map(file => ({file, fm: deps.frontmatter(file)})), lensText, savedTitle);
+            .map(file => ({file, fm: deps.frontmatter(file)})), lensText, savedTitle, app);
+    // Snapshot this instance after the saved query resolves. Focus may have
+    // moved to another editor while the store was loading.
+    const wasExpanded = !isStockShelf(args) && root.querySelector('.library-see-all[aria-expanded=true]');
     const previous = root.querySelector<HTMLElement>('.library-hub-shelf .media-lens-posters');
     const scroll = previous?.scrollLeft ?? 0;
     const focused = root.ownerDocument.activeElement;
@@ -167,6 +178,15 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
     }
     // Only generated status sections adapt. Count all matches before pagination.
     const generated = isStockShelf(args);
+    const tools=card.createDiv({cls:'media-lens-tools'});
+    if(args.hubStatus !== undefined) mountCustomize(app,tools,'hub-shelf',key==='tv'?'tv-show':key,live);
+    else mountCustomize(app,tools,'saved-search','library',live,()=>{
+        const overrides:Record<string,string>={};
+        if(args.layout!==undefined) overrides['saved-search.layout']=model.layout==='list'?'List':'Posters';
+        if(args.limit!==undefined) overrides['saved-search.limit']=String(model.limit);
+        if(args.sort!==undefined||args.direction!==undefined) overrides['saved-search.sort']='Embed order';
+        return {overrides};
+    });
     const compact = generated && model.items.length > 0 && model.items.length <= 2;
     const shelf = generated && model.items.length ? deps.shelf ?? {} : null;
     if (compact) card.addClass('library-hub-status-list');
@@ -178,6 +198,11 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
     if (!model.items.length) box.createDiv({cls: 'media-lens-empty', attr: {role: 'status'},
         text: pending ? `Indexing ${def.noun[1]}…` : `No ${def.noun[1]} match`});
 
+    const show=(option:string)=>args.hubStatus!==undefined||widgetEnabled(app,'library','saved-search.'+option);
+    // Generated collection rows have one secondary fact, the year. Keep
+    // status and grade signals independent of this shelf preference.
+    const year = args.hubStatus === undefined ? show('year') : widgetEnabled(app, key === 'tv' ? 'tv-show' : key, 'hub-shelf.details');
+    const grade=show('grade'),status=show('status');
     const choices: Array<{row: MediaRow; control: HTMLButtonElement; available(): boolean; inspect(): void}> = [];
     const select = (index: number, focus = false) => {
         const next = choices[index];
@@ -222,19 +247,24 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
         else glyph(cover, def.icon);
 
         const signals = posterSignals(fm, key), posters = layout === 'posters';
+        const medium=eligibleStatusMedium(key,fm,row.file.path);
+        if (!grade) signals.grade='';
+        if (!status) {signals.word='';signals.done=false;}
+        if (medium && signals.word) signals.word = mediaStatusLabel(app,medium,stringValue(fm.Status ?? ''),signals.word);
         if (posters) paintPosterSignals(cover, signals);
         const text = link.createDiv({cls: 'media-lens-text'});
         text.createDiv({cls: 'media-lens-title', text: row.title});
         const meta = text.createDiv({cls: 'media-lens-meta'});
         if (!posters) paintRowGlyphs(meta, signals);
-        const details = [row.year, compact ? signals.word : posters ? '' : stringValue(fm.Status ?? '')].filter(Boolean).join(' · ');
+        const rawStatus = stringValue(fm.Status ?? '');
+        const details = [year?row.year:'', compact ? signals.word : posters||!status ? '' : medium ? mediaStatusLabel(app, medium, rawStatus, rawStatus) : rawStatus].filter(Boolean).join(' · ');
         meta.append(details);
         if (compact && signals.grade) {
             if (details) meta.append(' · ');
             meta.createSpan({cls: 'library-cover-grade', text: displayGrade(signals.grade)});
         }
-        if (!shelf) return;
         identify(link, 'title', row.file);
+        if (!shelf) return;
         const identity = [row.title, row.year].filter(Boolean).join(', ');
         const quick = (parent: HTMLElement, full: boolean) => {
             if (!deps.quickSheet) return;
@@ -289,7 +319,7 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
             identify(title, 'detail-title', row.file);
             bindTarget(title);
             title.addEventListener('click', open);
-            const summary = [row.year, signals.word, signals.grade && displayGrade(signals.grade)].filter(Boolean).join(' · ');
+            const summary = [year ? row.year : '', signals.word, signals.grade && displayGrade(signals.grade)].filter(Boolean).join(' · ');
             if (summary) detail.createDiv({cls: 'library-hub-summary', text: summary});
             const facts = shelfFacts(key, row);
             if (facts.length) {
@@ -320,7 +350,7 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
             [...box.children].forEach((item, i) => {(item as HTMLElement).hidden = !open && i >= model.limit;});
             if (!open && (shelf?.position ?? 0) >= model.limit) select(model.limit - 1);
         });
-        if (shelf) identify(more, 'more');
+        identify(more, 'more');
         if (expanded) {
             box.addClass('is-open');
             more.setAttribute('aria-expanded', 'true');
@@ -336,11 +366,15 @@ export async function renderLensWidget(root: HTMLElement, args: LensWidgetArgs, 
         more.addEventListener('click', event => {
             if (!live() || (more.getAttribute('aria-expanded') !== 'true' && !model.items.every(inScope))) event.stopImmediatePropagation();
         }, {capture: true});
+        // Reuse the guarded disclosure. A reordered focused match may now
+        // lie beyond the initial page even if the list used to fit.
+        if (wasExpanded || (!shelf && restore?.file && !matches.title && model.items.some(row => row.file === restore.file))) more.click();
     }
     // Focus may already belong to another pane or to a sheet. Never carry a
     // Quick action to a neighbour, even when it occupies the old file's path.
-    if (shelf && restore && live() && root.isConnected && root.ownerDocument.activeElement === root.ownerDocument.body) {
-        const selection = shelf.position === undefined ? undefined : choices[shelf.position]?.control;
+    if (restore && live() && root.isConnected && root.ownerDocument.activeElement === root.ownerDocument.body) {
+        if (!shelf && restore.file && deps.canOpen?.(restore.file) === false) return;
+        const selection = shelf?.position === undefined ? undefined : choices[shelf.position]?.control;
         const target = [matches.exact, matches.title, selection]
             .find(el => el && card.contains(el) && el.checkVisibility?.() !== false);
         target?.focus({preventScroll: true});

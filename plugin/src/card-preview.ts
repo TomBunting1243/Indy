@@ -1,3 +1,4 @@
+import {widgetEnabled} from './widget-settings';
 
 
 
@@ -8,5 +9,5 @@ export const CARD_HOVER_INFO = {display: 'Library cards', defaultMod: true};
 
 /** Hovering `el` asks Page preview for `path`'s preview; Page preview applies the source's modifier setting. */
 export function cardPreview(app: App, el: HTMLElement, path: string, sourcePath = ''): void {
-    el.addEventListener('mouseover', event => app.workspace.trigger('hover-link', {event, source: CARD_HOVER_SOURCE, hoverParent: el, targetEl: el, linktext: path, sourcePath}));
+    el.addEventListener('mouseover', event => widgetEnabled(app,'library','link-suggestions.preview') && app.workspace.trigger('hover-link', {event, source: CARD_HOVER_SOURCE, hoverParent: el, targetEl: el, linktext: path, sourcePath}));
 }

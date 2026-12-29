@@ -142,7 +142,9 @@ body:not(.is-mobile) .library-season-meta>.library-season-status{flex:0 1 auto;m
 .library-lede blockquote{margin:0;padding:0;border:none;color:var(--text-normal);font-style:normal}
 .library-field-summary{white-space:normal}
 .library-lede p.is-plain>em{font-style:normal}
-.library-lede.is-folded>p,.library-lede.is-folded>blockquote>p{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.library-lede.is-folded>p,.library-lede.is-folded>blockquote>p{display:-webkit-box;-webkit-line-clamp:var(--library-summary-lines,5);-webkit-box-orient:vertical;overflow:hidden}
+.is-short-summary{--library-summary-lines:2}
+button.library-lede-more[hidden]{display:none!important}
 button.library-lede-more{all:unset;cursor:var(--cursor);color:var(--text-accent);font-size:var(--folio-type-13);margin-top:4px}
 button.library-lede-more:hover{text-decoration:underline}
 button.library-lede-more:focus-visible{outline:2px solid color-mix(in srgb,var(--interactive-accent) 70%,transparent);outline-offset:2px;border-radius:var(--folio-radius-s)}

@@ -14,6 +14,7 @@ import * as obsidian from 'obsidian';
 import {TFile} from 'obsidian';
 import {liveWidgets, refreshLiveWidgets} from './live-widgets';
 import {MediaNoteBodies} from './media-note-bodies';
+import {currentTitleKind} from './customization-routes';
 import {interactivePageKind} from './interactive-page-kind';
 import {captureTitleDisplay} from './scoped-title-display';
 import {EditorSurfaces, linkAtCursor} from './editor-surfaces';
@@ -88,6 +89,13 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         }
     });
     plugin.addCommand({id: 'recent-changes', name: 'Recent changes', icon: 'history', callback: () => plugin.openRecent()});
+    plugin.addCommand({id:'customize-movies', name:'Customize notes and widgets…', icon:'sliders-horizontal', checkCallback:checking=>{
+        if(!current() || !plugin.runtimeReady) return false;
+        if(!checking) void import('./movie-custom-editor').then(({openMovieCustomization})=>{
+            if(current() && plugin.runtimeReady) openMovieCustomization(plugin,'status',undefined,currentTitleKind(plugin));
+        }).catch(()=>{if(current()) new obsidian.Notice('Library couldn’t open customization settings.');});
+        return true;
+    }});
     let highlightRequest = 0, closeHighlight: (() => void) | undefined;
     plugin.register(() => {highlightRequest++; closeHighlight?.();});
     plugin.addCommand({id: 'add-book-highlight', name: 'Add book highlight', icon: 'highlighter', checkCallback: checking => {
@@ -447,9 +455,8 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         enabled: file => plugin.runtimeReady && plugin.settings.liveDecorations[obsidian.Platform.isMobile ? 'mobile' : 'desktop']
             && (!file || !plainMediaPage(plugin, file)),
         statusForPath: path => {
-            const file = plugin.app.vault.getFileByPath(path),
-                item = file ? linkedTitle(file) : null;
-            return item ? item.status : null;
+            const file = plugin.app.vault.getFileByPath(path);
+            return file ? linkedTitle(file) : null;
         },
         onIndexChanged: refresh => plugin.index.on('changed', () => refresh())
     });
@@ -533,7 +540,7 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         seasonOfEpisode: file => plugin.api?.pages.seasonOfEpisode(file) ?? null,
         showOf: file => plugin.api?.pages.showOf(file) ?? null
     }));
-    plugin.refreshNoteBodies = () => bodies.refresh();
+    plugin.refreshNoteBodies = kinds => bodies.refresh(kinds);
     plugin.register(() => {plugin.refreshNoteBodies = undefined;});
     const liveWidgetsExtension = liveWidgets({...widgetDeps, bodies});
     void plugin.readyPromise?.then(ok => {

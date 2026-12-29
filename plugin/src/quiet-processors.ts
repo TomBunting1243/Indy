@@ -8,6 +8,7 @@
 import {MarkdownView, type App, type MarkdownPostProcessor, type MarkdownPostProcessorContext, type Plugin, type TFile} from 'obsidian';
 import {editorViewOf, quietRenderer, readingContainer, rerenderReading} from './host-seams';
 import {refreshLiveEditor} from './live-widgets';
+import {sourceMode} from './plain-markdown';
 import {LIBRARY_RUN} from './library-run';
 import {reportError} from './error-report';
 import {hasTrackingSource, isTrackingNote} from './tracking-write-retired';
@@ -22,7 +23,10 @@ export function registerPostProcessorQuietly(plugin: Plugin, pp: MarkdownPostPro
     r.registerPostProcessor(pp);
     plugin.register(() => {r.unregisterPostProcessor(pp); refreshViewsThatNeedUs(plugin.app, needs, () => false, true);});
 }
-export function registerCodeBlockQuietly(plugin: Plugin, needs: Needs, language: string, handler: (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => Promise<unknown> | void): void {
+type ParkedBlock = (file: TFile, reading: HTMLElement) => boolean;
+const parkedBlocks = new WeakMap<Needs, ParkedBlock>();
+export function registerCodeBlockQuietly(plugin: Plugin, needs: Needs, language: string, handler: (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => Promise<unknown> | void, parked: ParkedBlock): void {
+    parkedBlocks.set(needs, parked);
     const r = quietRenderer();
     if (!r) {plugin.registerMarkdownCodeBlockProcessor(language, handler); return;}
     const pp = r.createCodeBlockPostProcessor(language, handler);
@@ -56,12 +60,13 @@ export function refreshViewsThatNeedUs(app: App, needs: Needs, isDisposed: () =>
             for (const [target, batch] of pending) {
                 const active = batch.filter(request => !request.isDisposed());
                 if (active.length) void refreshNow(target, (text, path) => active.some(request => !request.isDisposed() && request.needs(text, path)), () => active.every(request => request.isDisposed()), active.some(request => request.unloading),
-                    (file, text, reading) => active.some(request => !request.isDisposed() && request.missing?.(file, text, reading))).catch(error => {reportError('runtime', error);});
+                    (file, text, reading) => active.some(request => !request.isDisposed() && request.missing?.(file, text, reading)),
+                    (file, reading) => active.some(request => !request.unloading && !request.isDisposed() && parkedBlocks.get(request.needs)?.(file, reading))).catch(error => {reportError('runtime', error);});
             }
         });
     } catch {scheduled = false; refreshRequests.clear();}
 }
-async function refreshNow(app: App, needs: Needs, isDisposed: () => boolean, unloading: boolean, missing: MissingReading): Promise<void> {
+async function refreshNow(app: App, needs: Needs, isDisposed: () => boolean, unloading: boolean, missing: MissingReading, parked: ParkedBlock): Promise<void> {
     const openLeaves = () => typeof app.workspace?.getLeavesOfType === 'function' ? app.workspace.getLeavesOfType('markdown') : [];
     for (const leaf of openLeaves()) {
         if (isDisposed()) return;
@@ -95,6 +100,12 @@ async function refreshNow(app: App, needs: Needs, isDisposed: () => boolean, unl
             const el = reading, drawnByThisRun = el?.querySelector(`[data-library-section][data-library-run="${LIBRARY_RUN}"]`);
             const undrawn = path.startsWith('Library/') ? !drawnByThisRun : !el?.querySelector('.library-ui, [data-library-section]');
             if (unloading || !el || el.querySelector('pre > code.language-library') || undrawn) rerenderReading(view);
-        } else if (editor && editorViewOf(view) === editor) refreshLiveEditor(editor);
+        } else {
+            // A hidden Reading pane may still contain the previous plugin's controls.
+            // Never rebuild the active editor or a leaf without its own preview renderer.
+            const preview = readingContainer(view);
+            if (preview && typeof view.previewMode?.rerender === 'function' && !sourceMode(view) && parked(file, preview)) rerenderReading(view);
+            if (editor && editorViewOf(view) === editor) refreshLiveEditor(editor);
+        }
     }
 }

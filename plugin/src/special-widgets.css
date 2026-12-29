@@ -1,0 +1,46 @@
+/* Presentation overrides only touch generated widgets. */
+.library-excerpt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  & > summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding-block: var(--size-4-2);
+    color: var(--text-normal);
+  }
+  &[open] > summary > span + span { display: none; }
+}
+.library-ab-entry div > button.library-slotbox-control { margin-block-start: var(--size-4-2); }
+.library-season-grid.library-guide-grid,
+.library-guide-grid:has(> .fd-row) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)) !important;
+  column-gap: var(--size-4-4);
+  & > :is(h2, h3, small) { grid-column: 1 / -1; }
+}
+.library-season-grid.library-guide-list { grid-template-columns: minmax(0, 1fr) !important; }
+.library-season-card.library-guide-no-art,
+.library-ep-row.library-guide-no-art {
+  --guide-cover: 0px !important;
+  --guide-art: 0px !important;
+}
+.library-ep-row button.library-ep-more { min-width: 44px; min-height: 44px; }
+.library-calendar-wide .tvb-day:has(time) {
+  grid-template-columns: minmax(0, 7em) minmax(0, 1fr);
+  & time { overflow-wrap: anywhere; }
+}
+.library-calendar-compact .tvb-day {
+  & .fd-row { min-height: 44px; padding-block: var(--size-4-1); }
+  & time { padding-block-start: var(--size-4-1); }
+}
+.library-season-card.library-guide-no-art .library-season-poster { display: none; }
+.library-season-meta-year:has(+ .library-season-status)::after { content: " · "; }
+.library-ep-row .library-ep-summary.is-yours:has(.library-excerpt) {
+  max-height: none;
+  overflow: visible;
+}
+/* The standard guide hides the pen when the accompanying text fits. */
+.library-ep-row button.library-ep-review.library-review-icon {
+  min-width: 44px !important;
+  & svg { display: block !important; }
+}

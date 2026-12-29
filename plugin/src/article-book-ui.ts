@@ -1,5 +1,9 @@
+import {mountCustomize} from './widget-actions';
 import {isBookHighlightSource} from './article-book-lifetime';
 import {captureHighlightNote} from './highlight-note-transform';
+import {highlightPresentation, highlightRefresh} from './highlight-presentation';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {excerptHost} from './widget-excerpt';
 import {Notice, SearchComponent, setIcon, type App, type Component, type MarkdownView, type TFile} from 'obsidian';
 import {prepareArticleBookSource, articleBookStats, keptQuoteText} from './article-book-stats';
 import {highlightNoteFormatError, highlightNoteSpan} from './highlight-note-span';
@@ -135,6 +139,7 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
     const bookTarget = part !== 'stats' ? captureBookAnnotationTarget(deps.app, file) : undefined;
     let last: string | undefined, source: ReturnType<typeof prepareArticleBookSource> | undefined;
     let mode: 'notes' | 'all' = 'notes', query = '', expanded = false, initialized = false, alive = true;
+    let presentation = '';
     let controls: Array<() => void> = [];
     // In-memory only, owned by this file and pane. A filter or a mode change
     // can remove a passage while its save is still awaiting acknowledgement.
@@ -159,6 +164,7 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
         if (!source) return;
         if (part === 'stats') {
             root.empty();
+            if (!widgetEnabled(deps.app, 'book', 'highlight-actions.stats')) {root.hidden = true; return;}
             const rows = articleBookStats(file.path, true, source, deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, {status: 'idle', sources: []});
             root.hidden = rows.length === 0;
             root.toggleClass('library-ab-stats', rows.length > 0);
@@ -173,11 +179,13 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
         }
         if (!source.all.length && !source.notes.length && !drafts.size) {clearControls(); root.empty(); return;}
         if (!initialized) {mode = !fragment && source.notes.length ? 'notes' : 'all'; initialized = true;}
+        presentation = highlightPresentation(deps.app);
         clearControls(); root.empty(); root.addClass('library-ab-highlights');
         let search: SearchComponent | undefined;
         if (fragment) root.addClass('library-book-highlight');
         else {
             const heading = root.createEl('h2', {text: 'Highlights'}), segments = heading.createSpan({cls: 'library-ab-segments'});
+            mountCustomize(deps.app,root,['book-highlights','highlight-actions'],'book',()=>alive);
             for (const value of ['notes', 'all'] as const) {
                 const button = segments.createEl('button', {text: `${value === 'notes' ? 'Notes' : 'All'} ${(value === 'notes' ? source.notes.length : source.all.length + source.unmatchedNotes.length).toLocaleString('en-US')}`, attr: {type: 'button', 'aria-pressed': String(mode === value)}});
                 button.addEventListener('click', () => {
@@ -203,6 +211,11 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                 : [...source.all.map(row => ({notes: row.notes, quote: keptQuoteText(row.highlight.quote), highlight: row.highlight, line: row.highlight.lineStart})), ...source.unmatchedNotes.map(note => ({notes: [note], quote: '', line: note.line}))].sort((a,b)=>a.line-b.line);
             const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
             const filtered = rows.filter(row => words.every(word => row.quote.toLocaleLowerCase().includes(word) || row.notes.some(note => note.note.toLocaleLowerCase().includes(word))));
+            if (!fragment && widgetEnabled(deps.app, 'book', 'book-highlights.reverse')) filtered.reverse();
+            const showLocation = widgetEnabled(deps.app, 'book', 'book-highlights.location');
+            const showSource = widgetEnabled(deps.app, 'book', 'book-highlights.source');
+            const showNotes = widgetEnabled(deps.app, 'book', 'book-highlights.notes');
+            const excerpt = widgetChoice(deps.app, 'book', 'book-highlights.excerpt');
             for (const row of filtered.slice(0, expanded ? undefined : 6)) {
                 const entry = list.createDiv({cls: 'library-ab-entry'}), prose = entry.createDiv();
                 const drawQuote = () => {
@@ -210,7 +223,10 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                     const passage = row.highlight ? bookPassage(lines, row.highlight) : row.quote;
                     if (!passage) return;
                     const el = prose.createDiv({cls: 'library-ab-quote' + (row.notes.length ? '' : ' is-alone')});
-                    drawBookPassage(el, passage);
+                    const content = showLocation ? passage : passage.replace(/\s*\(Location\s+\d+\)(?=\s*(?:\(?\[View Highlight\]|$))/iu, '');
+                    const full = excerptHost(el, keptQuoteText(content), excerpt, 'Full passage');
+                    drawBookPassage(full, content);
+                    if (!showSource) full.querySelectorAll('a.library-view-highlight').forEach(link => link.remove());
                 };
                 drawQuote();
                 const bindEditor = (button: HTMLElement, host: HTMLElement, value: string, noteLine: number | null) => {
@@ -293,7 +309,9 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                         input.focus(); grow();
                     });
                 };
-                const notes = mode === 'all' && row.notes.length ? prose.createDiv({cls: 'library-ab-note-blocks'}) : prose;
+                const annotations = !showNotes && row.notes.length && !query ? prose.createEl('details') : prose;
+                if (annotations !== prose) annotations.createEl('summary', {text: 'Annotations (' + row.notes.length + ')'});
+                const notes = mode === 'all' && row.notes.length ? annotations.createDiv({cls: 'library-ab-note-blocks'}) : annotations;
                 for (const annotation of row.notes) {
                     const host = mode === 'all' ? notes.createDiv() : notes;
                     const editable = row.highlight && highlightNoteSpan(lines, annotation.line)?.closed;
@@ -312,7 +330,11 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
                         const button = prose.createEl('button', {cls: 'library-ab-add-note', attr: {type: 'button'}});
                         button.append('+ '); button.createSpan({text: 'Note'}); bindEditor(button, prose, '', null);
                     }
-                    const control = slotboxControl(deps.app, file, row.highlight, deps.slotbox, root.ownerDocument); entry.append(control.el); controls.push(control.destroy);}
+                    const control = slotboxControl(deps.app, file, row.highlight, deps.slotbox, root.ownerDocument);
+                    if (widgetEnabled(deps.app, 'book', 'highlight-actions.below')) prose.append(control.el);
+                    else entry.append(control.el);
+                    controls.push(control.destroy);
+                }
             }
             if (!filtered.length) list.createDiv({cls: 'library-ab-entry', text: 'Nothing matches'});
             if (filtered.length > 6) {
@@ -334,12 +356,18 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
     let pendingRefresh = false;
     const refresh = () => {
         if (!alive) return;
-        pendingRefresh = !!root.querySelector('textarea, :focus');
-        if (!pendingRefresh && deps.source()?.text !== last) paint();
+        pendingRefresh = drafts.size > 0 || !!root.querySelector('textarea, :focus');
+        if (!pendingRefresh && (deps.source()?.text !== last || presentation !== highlightPresentation(deps.app))) paint();
     };
-    if (part !== 'stats') scope.registerDomEvent(root, 'focusout', () => {
-        if (pendingRefresh) queueMicrotask(refresh);
-    });
+    if (part !== 'stats') {
+        highlightRefresh.set(root, () => {
+            if (presentation !== highlightPresentation(deps.app)) refresh();
+        });
+        scope.register(() => highlightRefresh.delete(root));
+        scope.registerDomEvent(root, 'focusout', () => {
+            if (pendingRefresh) queueMicrotask(refresh);
+        });
+    }
     paint();
     return refresh;
 }

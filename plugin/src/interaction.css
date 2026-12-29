@@ -659,3 +659,25 @@ body.is-mobile .prompt.library-prompt-short:is(.library-reference-picker, .libra
 .library-picker-facet-count{color:var(--text-faint);font-variant-numeric:tabular-nums}
 .library-add-facet-count{color:var(--text-muted);font-variant-numeric:tabular-nums}
 .library-nav-menu-count{color:inherit;font-variant-numeric:tabular-nums}
+
+/* Registered renderer controls stay outside selectable rows and editable text. */
+body button.library-customize.fd-btn {
+    display:inline-flex;
+    justify-content:center;
+    align-items:center;
+    flex:0 0 auto;
+    margin-inline-start:auto;
+    padding:4px;
+    min-width:28px;
+    min-height:28px;
+    color:var(--text-muted);
+    background:transparent;
+    box-shadow:none;
+    vertical-align:middle;
+}
+body button.library-customize.fd-btn:hover { background:var(--background-modifier-hover); color:var(--text-normal); }
+body button.library-customize.fd-btn:focus-visible { outline:2px solid var(--interactive-accent); outline-offset:2px; }
+body .library-customize .fd-icon { display:flex; --icon-size:16px; }
+body.is-mobile button.library-customize.fd-btn { min-height:44px; min-width:44px; }
+.library-season-grid > .library-customize { grid-column:1/-1; }
+.fp-hub-tools { display:flex; justify-content:flex-end; }

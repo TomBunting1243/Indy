@@ -2,6 +2,7 @@
 import {type App, DropdownComponent, Notice, Platform, Setting, SettingGroup, ToggleComponent, type ValueComponent, requireApiVersion, setIcon} from "obsidian";
 import type {AutoHeader} from "./auto-header";
 declare const LIBRARY_BUILD: string;
+import {currentTitleKind, type Destination} from "./customization-routes";
 import type LibraryPlugin from "./main";
 import {openMediaFolderEntry} from "./media-folder-entry";
 import {DEFAULT_LAYOUTS, KIND_LABELS, buildLine, type Block, type LibrarySettings, type PageKind} from "./settings";
@@ -253,6 +254,7 @@ export class SettingsPanel {
             this.pageControl(finishDate, "defaultFinishDate", dropdown, model => model.defaultFinishDate,
                 (model, value) => { model.defaultFinishDate = value === "release" ? "release" : "today"; });
         });
+        this.customizationEditors(containerEl);
         const appearance = this.plugin.folioAppearance;
         if (appearance) {
             const list = new SettingGroup(containerEl).setHeading("Appearance").listEl;
@@ -479,6 +481,57 @@ export class SettingsPanel {
                 });
             },
         });
+    }
+
+    private customizationEditors(parent: HTMLElement) {
+        const group = new SettingGroup(parent).setHeading("Customize").listEl;
+        const {signal} = this.templateControls!;
+        const ready = (el:HTMLElement) => !signal.aborted && !this.plugin.disposed && el.isConnected;
+        let opening = false;
+        const failed = () => new Notice("Library couldn’t open customization settings.");
+        const launch = (el:HTMLElement, destination:Destination) => {
+            if (opening || !ready(el)) return;
+            opening = true;
+            void import("./movie-custom-editor").then(({openMovieCustomization}) => {
+                if (ready(el)) openMovieCustomization(this.plugin,destination.area,el,destination.kind,destination);
+            }).catch(() => {if (ready(el)) failed();}).finally(() => {opening = false;});
+        };
+        const results = group.ownerDocument.createElement("div");
+        results.className="library-customization-results library-kit";
+        new Setting(group).setName("Find a setting").addText(text => {
+            const input = text.inputEl;
+            if (!input) return;
+            input.setAttribute("aria-label","Find a setting");
+            input.dataset.fdControl="customization-search";
+            let active:AbortController|undefined;
+            signal.addEventListener("abort",()=>active?.abort(),{once:true});
+            const load = () => {
+                if (!ready(input)) return;
+                active?.abort();
+                const session = active = new AbortController();
+                void Promise.all([import("./customization-search"),import("./media-customization")]).then(([search,model])=>{
+                    if (session.signal.aborted || !ready(input)) return;
+                    const read = () => model.customizationDraft(this.plugin.app);
+                    results.empty();
+                    search.paintCustomizationSearch(results,read(),currentTitleKind(this.plugin),session.signal,
+                        destination=>launch(input,destination),()=>{},input.value,input,read);
+                }).catch(()=>{if (!session.signal.aborted && ready(input)) failed();});
+            };
+            input.addEventListener("focus",load,{signal});
+        });
+        group.append(results);
+        for (const [area, name, description] of [
+            ["status", "Status names", "Choose the names Library shows for each collection. Stored values stay the same."],
+            ["properties", "Properties", "Find existing properties and choose which ones appear in Details."],
+            ["widgets", "Widget controls", "Adjust headers, reading logs, TV episodes, Home, Bases and more."],
+        ] as const) {
+            new Setting(group).setName(name).setDesc(description).addButton(edit => {
+                edit.setButtonText("Edit…");
+                edit.buttonEl?.setAttribute("data-fd-control", "customize-movie-" + area);
+                edit.buttonEl?.setAttribute("aria-label", "Edit " + name.toLowerCase());
+                edit.onClick(()=>launch(edit.buttonEl,{kind:currentTitleKind(this.plugin),area}));
+            });
+        }
     }
 
     private noteTemplates(parent: HTMLElement) {

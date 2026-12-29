@@ -1,3 +1,4 @@
+import {eligibleStatusMedium, statusChoiceText, watchMediaLabels} from './movie-status-display';
 import {gradeSnapshot, titleGrade} from './title-grade';
 import {mediaPage,pageGroups,type PageItem} from './note-page-actions';
 import {stringValue} from './lens';
@@ -11,7 +12,7 @@ import {NotePicker,type PickerRow} from './note-picker';
 
 
 import {MarkdownView,Notice,Platform,type App,type Plugin,type TFile} from 'obsidian';
-import {displayGrade,displayStatus,gradeOffered} from './display-format';
+import {displayGrade,gradeOffered} from './display-format';
 import {editorMedia,type EditorMedia} from './editor-media';
 import {GRADES} from './media-lens-schemas';
 import {resolveFrontmatter, resolveProperty} from './props';
@@ -60,12 +61,12 @@ function displayedGrade(note:NoteContext):string{
 const frontmatter=(app:App,file:TFile):Record<string,unknown>=>app.metadataCache.getFileCache(file)?.frontmatter??{};
 const title=(note:NoteContext)=>note.media?.title??note.file.basename;
 const statusChoices=(note:NoteContext)=>{const status=note.media?.status??'';return headerStatusChoices(note.kind,status,note.kind==='game'&&status==='In Progress',note.actions,note.app);};
-function picker(note:NoteContext,placeholder:string,rows:PickerRow[],write:(value:string|undefined)=>Promise<unknown>):void{
+function picker(note:NoteContext,placeholder:string,rows:PickerRow[],write:(value:string|undefined)=>Promise<unknown>,medium?:string):void{
  new NotePicker(note.app,placeholder,rows,row=>{
   if(row.on)return;
   if(!note.active()){new Notice('That note moved');return;}
   void Promise.resolve().then(()=>note.active()?write(row.value):undefined).catch(fail);
- }).open();
+ },medium?update=>watchMediaLabels(note.app,update,medium):undefined).open();
 }
 
 // One toggle at a time per note, each from the note as it then stands: the bridge compares against the metadata cache, so a second press on a stale cache would be lost.
@@ -228,14 +229,14 @@ async function openPagePicker(note:NoteContext){
 
 export const NOTE_COMMANDS:readonly NoteCommand[]=[
  {id:'note-grade',name:'Grade…',icon:'star',applies:note=>can(note,'rate')&&gradeOffered(note.kind,note.media?.status??stringValue(note.fm.Status??note.fm.status??''),displayedGrade(note),note.media?.fm??note.fm),run:note=>{const grade=displayedGrade(note),expected=gradeSnapshot(note.app,note.file,note.kind),rows:PickerRow[]=GRADES.map(value=>({value,label:displayGrade(value),on:value===grade}));if(grade)rows.push({value:undefined,label:'Clear grade',on:false});picker(note,`Grade ${title(note)}`,rows,value=>note.actions.rate(note.file,value,grade,expected));}},
- {id:'note-set-status',name:'Set status…',icon:'circle-dot',applies:note=>can(note,'setStatus')&&statusChoices(note).length>0,run:note=>{const status=note.media?.status??'';picker(note,`Set status of ${title(note)}`,statusChoices(note).map(value=>({value,label:displayStatus(value,note.media?.medium),on:value===status})),value=>{
+ {id:'note-set-status',name:'Set status…',icon:'circle-dot',applies:note=>can(note,'setStatus')&&statusChoices(note).length>0,run:note=>{const status=note.media?.status??'',medium=eligibleStatusMedium(note.kind,note.fm,note.file.path);picker(note,`Set status of ${title(note)}`,statusChoices(note).map(value=>({value,get label(){return statusChoiceText(value,medium,note.app,status);},on:value===status})),value=>{
   if(note.kind==='game'||value==='Wishlist'){
    assertWishlistDestination(note.app,note.kind,value!,status);
    const fresh=note.refresh();
    if(!fresh||fresh.file!==note.file||fresh.kind!==note.kind||fresh.media?.status!==status||!can(fresh,'setStatus')||!statusChoices(fresh).includes(value!))throw Error('The title or available statuses changed. Reopen the menu.');
   }
   return chooseMediaStatus(note.actions,note.file,note.kind,status,value!,note.app);
- });}},
+ },medium);}},
  {id:'note-toggle-favourite',name:'Toggle favourite',icon:'heart',applies:note=>can(note,'favorite'),run:toggleFavourite},
  {id:'note-quick-note',name:'Quick note…',icon:'sticky-note',applies:note=>can(note,'note:note'),run:note=>note.actions.noteControls(note.file,'note')},
  {id:'note-add-to-playlist',name:'Add to playlist…',icon:'list-plus',applies:note=>can(note,'playlist'),run:note=>note.actions.addToPlaylist(note.file)},

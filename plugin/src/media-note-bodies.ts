@@ -163,9 +163,11 @@ export class MediaNoteBodies extends Component {
             else if (slot.pending) slot.pending.add(file);
         }
     }
-    refresh(): void {
-        for (const slot of this.slots.values()) this.dirty.add(slot);
-        this.schedule();
+    refresh(kinds?: ReadonlySet<string>): void {
+        for (const slot of this.slots.values()) {
+            if (!kinds || kinds.has(slot.placement ? this.kind(slot.file, true) : slot.kind)) this.dirty.add(slot);
+        }
+        if (!kinds || this.dirty.size) this.schedule();
     }
     private schedule(slot?: Slot): void {
         if (!this.active) return;

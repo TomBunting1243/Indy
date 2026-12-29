@@ -1,3 +1,6 @@
+import {mountCustomize,requestWidgetEditor} from './widget-actions';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {collectionPosterSignals} from './movie-status-display';
 import {PEOPLE, personAt} from './person-paths';
 
 
@@ -6,7 +9,7 @@ import {Menu, Notice, setIcon, type App, type TFile} from 'obsidian';
 import {NativePrompt} from './native-prompt';
 import {stringValue} from './lens';
 import {displayDate} from './display-format';
-import {paintPosterSignals, posterSignals} from './poster-signals';
+import {paintPosterSignals} from './poster-signals';
 import {addReferenceAlias, type ReferenceKind} from './reference-page';
 import {isPublicReferenceFile, type ReferenceHeaderGuard} from './reference-eligibility';
 import {referenceTally} from './reference-tally';
@@ -16,7 +19,8 @@ import {undoNotice} from './production-edits';
 
 const MEDIA = ['movie', 'tv-show', 'book', 'game'] as const;
 const SIGNAL = {movie: 'movie', 'tv-show': 'tv', book: 'book', game: 'game'} as const;
-const SHELF_LIMIT = 40, ROWS = 5;
+const ROWS = 5;
+const expandedShelves = new WeakMap<HTMLElement, TFile>();
 
 export function kindOfPage(path: string, fm: Record<string, unknown>): ReferenceKind {
     const type = stringValue(fm.Type ?? fm.type ?? '').toLowerCase();
@@ -99,7 +103,7 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
     text.createEl('h1', {cls: 'library-header-title' + (title.length > 32 ? ' is-long' : ''), text: title});
     const line = stringValue(fm.Description ?? fm.KnownFor ?? '').trim();
     const titles = shelf.length ? count(shelf.length, 'title') : '';
-    const facts = [line, titles].filter(Boolean);
+    const facts = [widgetEnabled(app, 'library', 'person-profile.description') ? line : '', titles].filter(Boolean);
     if (facts.length) {const el = text.createDiv({cls: 'library-header-facts'}); facts.forEach((fact, i) => {if (i) el.appendText(' '); el.createSpan({cls: 'lh-fact' + (fact.length > 32 ? ' is-long' : ''), text: fact});});}
     const wiki = stringValue(fm.Wikipedia ?? fm['Wikipedia URL'] ?? ''), links: Array<[string, string]> = [];
     if (/^https:\/\/en\.wikipedia\.org\/wiki\//u.test(wiki)) links.push(['Wikipedia', wiki]);
@@ -125,6 +129,7 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
     const checked = (run: () => void) => () => {if (current()) run(); else pageChanged();};
     more.addEventListener('click', () => {
         const menu = new Menu();
+        menu.addItem(i=>i.setTitle('Customize profile…').setIcon('sliders-horizontal').onClick(()=>requestWidgetEditor(app,more,'person-profile','library',current)));
         menu.addItem(i => i.setTitle('Also known as…').setIcon('at-sign').onClick(checked(() => new AliasPicker(app, file, current).open())));
         const profile = wiki || line || cache?.headings?.some(h => h.level === 2 && h.heading === 'Profile');
         menu.addItem(i => i.setTitle(profile ? 'Refresh from Wikipedia' : 'Add from Wikipedia').setIcon('refresh-cw').onClick(checked(() => void fillFromWikipedia(app, file, title, kind, path, current).catch(() => {}))));
@@ -135,17 +140,20 @@ export function mountReferenceHeader(root: HTMLElement, file: TFile, deps: Refer
     });
     if (shelf.length) {
         const section = root.createDiv({cls: 'library-reference-shelf'}); section.createEl('h2', {text: 'In your library'});
+        mountCustomize(app,section,'person-shelf','library',current);
         const row = section.createDiv({cls: 'library-poster-row'});
         const draw = (files: TFile[]) => {for (const note of files) {
             const nf = app.metadataCache.getFileCache(note)?.frontmatter ?? {}, name = stringValue(nf.Title ?? note.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
-            const link = row.createEl('a', {cls: 'library-poster', href: note.path}); link.addEventListener('click', e => {e.preventDefault(); void app.workspace.getLeaf(false).openFile(note);});
+            const link = row.createEl('a', {cls: 'library-poster', attr: {href: note.path}}); link.addEventListener('click', e => {e.preventDefault(); void app.workspace.getLeaf(false).openFile(note);});
             const cover = link.createDiv({cls: 'library-poster-cover'}), art = deps.images.display(nf.display_cover ?? nf.Cover ?? nf.cover ?? nf.poster_url, 'cover', note.path);
             if (art) cover.createEl('img', {attr: {src: art, alt: '', loading: 'lazy', decoding: 'async'}}); else {cover.addClass('is-typographic'); cover.createSpan({cls: 'library-poster-typo', text: name});}
-            const kindName = deps.kindOf(note) as keyof typeof SIGNAL; if (SIGNAL[kindName]) paintPosterSignals(cover, posterSignals(nf, SIGNAL[kindName]));
+            const kindName = deps.kindOf(note) as keyof typeof SIGNAL; if (SIGNAL[kindName]) paintPosterSignals(cover, collectionPosterSignals(app, nf, SIGNAL[kindName]));
             link.createDiv({cls: 'library-poster-title', text: name});
         }};
-        draw(shelf.slice(0, SHELF_LIMIT));
-        if (shelf.length > SHELF_LIMIT) {const all = row.createEl('button', {cls: 'library-reference-all', text: `Show all ${shelf.length}`, attr: {type: 'button'}}); all.addEventListener('click', () => {all.remove(); draw(shelf.slice(SHELF_LIMIT));});}
+        const host = root.closest<HTMLElement>('.library-auto-header') ?? root;
+        const limit = expandedShelves.get(host) === file ? shelf.length : Number(widgetChoice(app, 'library', 'person-shelf.limit'));
+        draw(shelf.slice(0, limit));
+        if (shelf.length > limit) {const all = row.createEl('button', {cls: 'library-reference-all', text: `Show all ${shelf.length}`, attr: {type: 'button'}}); all.addEventListener('click', () => {expandedShelves.set(host, file); all.remove(); draw(shelf.slice(limit));});}
     }
 
 }

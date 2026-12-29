@@ -1,3 +1,7 @@
+import {mountCustomize} from './widget-actions';
+import {excerptHost} from './widget-excerpt';
+import {titleKind} from './media-customization';
+import {widgetChoice,widgetEnabled} from './widget-settings';
 import {bindMovieReview} from './review-history';
 
 
@@ -38,7 +42,7 @@ export function reviewFacts(fm: FM, kind: string, lines: readonly string[] = [])
 /** The grade's lens: every title in this medium with the same grade (Library search's lens language). */
 export const gradeQuery = (medium: string, grade: string): string => `kind:${medium} grade:"${grade}"`;
 
-export function renderReviewLine(host: HTMLElement, facts: ReviewFacts | null, openLens: (query: string) => void): void {
+export function renderReviewLine(host: HTMLElement, facts: ReviewFacts | null, openLens: (query: string) => void, app?:App, kind = ''): void {
     host.empty();
     host.toggleClass('is-empty', !facts);
     if (!facts) return;
@@ -47,15 +51,21 @@ export function renderReviewLine(host: HTMLElement, facts: ReviewFacts | null, o
     if (facts.date) bits.push(`${facts.verb} ${facts.date}`);
     if (facts.where) bits.push(facts.where);
     for (const [i, bit] of bits.entries()) {if (i) line.append(' · '); line.append(bit);}
-    if (facts.grade) {
+    const showGrade = facts.grade && (!app || !titleKind(kind) || widgetEnabled(app,kind,'review.grade'));
+    if (showGrade) {
         if (bits.length) line.append(' · ');
         const grade = line.createEl('button', {cls: 'library-review-grade', text: facts.grade.replace('-', '−'), attr: {type: 'button'}});
         grade.createSpan({cls: 'library-visually-hidden', text: ` · every ${facts.medium === 'tv' ? 'show' : facts.medium} graded ${facts.grade}`});
         grade.addEventListener('click', () => openLens(gradeQuery(facts.medium, facts.grade)));
     }
-    if (facts.rewatches.length) line.createSpan({cls: 'library-review-rewatches', text: `${bits.length || facts.grade ? ' · ' : ''}rewatched ${facts.rewatches.join(', ')}`});
+    if (facts.rewatches.length) line.createSpan({cls: 'library-review-rewatches', text: `${bits.length || showGrade ? ' · ' : ''}rewatched ${facts.rewatches.join(', ')}`});
     if (!line.hasChildNodes()) line.remove();
-    if (facts.notes) host.createEl('p', {cls: 'library-review-notes', text: facts.notes});
+    if (facts.notes) {
+        const length = app && kind==='movie' ? widgetChoice(app,kind,'viewing-notes.excerpt') : 'all';
+        excerptHost(host,facts.notes,length,'Full notes').createEl('p', {cls: 'library-review-notes', text: facts.notes});
+    }
+    if (app && titleKind(kind) && host.hasChildNodes()) mountCustomize(app,host,kind==='movie'&&facts.notes?['review','viewing-notes']:'review',kind);
+    host.toggleClass('is-empty',!host.hasChildNodes());
 }
 
 /** Mounts the line under a Review heading and keeps it in step with the note's properties. */
@@ -65,7 +75,7 @@ export function mountReviewLine(heading: HTMLElement, app: App, file: TFile, kin
     heading.after(host);
     const child = new MarkdownRenderChild(host);
     const facts = () => reviewFacts(app.metadataCache.getFileCache(file)?.frontmatter ?? {}, kind, lines());
-    const draw = (value: ReviewFacts | null) => renderReviewLine(host, value, openLens);
+    const draw = (value: ReviewFacts | null) => renderReviewLine(host, value, openLens, app, kind);
     const paint = kind === 'movie' ? bindMovieReview(host, file, child, facts, draw) : () => draw(facts());
     if (kind !== 'movie') paint();
     child.registerEvent(app.metadataCache.on('changed', changed => {if (changed.path === file.path) paint();}));

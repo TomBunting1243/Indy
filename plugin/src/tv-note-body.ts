@@ -1,61 +1,24 @@
+import {mountCustomize} from './widget-actions';
+import {addTitleFacts, conflictingTitleFacts, historyLimit, selectedTitleFacts, titleAdditions} from './title-widget-facts';
+import {titleKind, titleProfile} from './media-customization';
+import {watchMediaLabels} from './movie-status-display';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {excerptHost} from './widget-excerpt';
 import type {DocumentBlock} from './document-derived';
 import {Keymap, type TFile} from 'obsidian';
 import {displayDate} from './display-format';
 import {openEpisodeDetail} from './episode-detail';
 import {button} from './kit/button';
 import {row} from './kit/row';
+import {icon} from './kit/icon';
 import {resolveFrontmatter} from './props';
-import {tvIdentity} from './tv-schema';
 import {tvToday} from './tv-writer-core';
 import {
-    authoredSections, count, countLabel, join, labelOf, localContext, names, shownDate, tvContext, words,
+    authoredSections, count, countLabel, join, labelOf, localContext, names, tvBodyFacts, tvContext, words,
     type Entry, type TvContext, type TvNoteOptions
 } from './tv-note-body-model';
 
-type Facts = [string, string][];
 const mounts = new WeakMap<HTMLElement, AbortController>();
-
-function facts(options: TvNoteOptions, data: TvContext): Facts {
-    const {kind, fm, file} = options, {guides, me, series, show} = data;
-    const list: Facts = [];
-    const add = (label: string, value: string) => {if (value) list.push([label, value]);};
-    const id = tvIdentity(fm, file.path);
-    const guide = guides[0];
-    if (kind === 'tv-show') {
-        const first = guides.find(g => g.number === 1)?.entries.find(e => e.n === 1);
-        add('First aired', shownDate(fm['First Aired']) || shownDate(fm['Release Date']) || shownDate(first?.aired));
-        add('Last aired', shownDate(fm['Last Aired']));
-        add('Airing status', words(fm['Airing Status']));
-        const episodes = guides.every(g => g.total) ? guides.reduce((sum, g) => sum + g.total, 0) : 0;
-        if (guides.length) add('In this guide', join(countLabel(guides.length, 'season'), countLabel(episodes, 'episode')));
-        else add('Series', join(countLabel(count(fm['Total Seasons']), 'season'), countLabel(count(fm['Total Episodes']), 'episode')));
-    } else {
-        if (show) add('Series', words(series.Title) || show.basename);
-        const season = id.seasonNumber === null ? '' : 'Season ' + id.seasonNumber;
-        if (me) {
-            const total = me.n && guide?.total >= me.n ? ' of ' + guide.total : '';
-            add('Position', join(season, me.n ? 'Episode ' + me.n + total : ''));
-            add('Air date', shownDate(me.aired || fm['Date Aired'] || fm.Aired));
-            add('Runtime', me.runtime);
-        } else {
-            const total = count(fm.Episodes) || guide?.total;
-            if (total) add(season || 'Episodes', countLabel(total, 'episode'));
-            else if (season) add('Season', String(id.seasonNumber));
-            const dates = data.rows.map(e => e.aired).filter(Boolean).sort();
-            if (dates.length > 1 && dates.length === total && dates[0] !== dates.at(-1)) {
-                add('Original run', displayDate(dates[0]) + ' – ' + displayDate(dates.at(-1)));
-            } else add('First aired', shownDate(fm['Date Aired'] ?? fm.Aired) || shownDate(data.rows.find(e => e.n === 1)?.aired));
-        }
-    }
-    if (!me) {
-        add('Started', shownDate(fm['Date Started'] ?? fm['season-started'] ?? fm.SeriesStarted));
-        add('Finished', shownDate(fm['Date Completed']));
-    }
-    for (const [key, label] of [['Network', 'Network'], ['Created By', 'Created by'], ['Genres', 'Genres']]) {
-        add(label, names(Object.hasOwn(fm, key) ? fm[key] : series[key]).map(labelOf).join(', '));
-    }
-    return list;
-}
 
 function credits(options: TvNoteOptions, data: TvContext) {
     const result: {role: string; name: string; episodes: number[]; source: TFile}[] = [];
@@ -104,9 +67,10 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
     if (!current()) return;
     const {fm} = options, {guides, rows, me, next} = data;
     const has = authoredSections(input.text);
-    const section = (label: string, record = false) => {
+    const section = (label: string, record = false, id?:string) => {
         const el = body.createEl('section', {cls: record ? 'tvb-record' : 'tvb-section'});
         el.createEl('h2', {text: label});
+        if (id && titleKind(kind)) mountCustomize(app,el,id,kind,current);
         return el.createDiv({cls: 'tvb-content'});
     };
     const pinned = (target: TFile) => {
@@ -134,15 +98,23 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
             }
         };
     };
-    const guideRow = (parent: HTMLElement, item: Entry, meta: string, adjacent = false, lifetime = signal) => {
-        const el = row(parent, {title: item.title || item.code, meta, signal: lifetime, onClick: action(item)});
-        if (adjacent) {
+    const guideRow = (parent: HTMLElement, item: Entry, meta: string,
+        {thumbnail, direction = '', named = true, calendar}: {thumbnail?: boolean; direction?: string; named?: boolean; calendar?: AbortSignal}) => {
+        // The model supplies “Episode N” for missing titles and spaces the guide code.
+        const title = named ? item.title : '';
+        const hasDistinctTitle = title && (!item.code || (title !== 'Episode ' + item.n
+            && title.replace(/^S0*(\d+)\s*E0*(\d+)$/iu, 'S$1 E$2') !== item.code));
+        const code = hasDistinctTitle ? item.code : '';
+        const el = row(parent, {title: hasDistinctTitle ? title : item.code, meta: join(direction, calendar ? '' : code, meta),
+            signal: calendar ?? signal, onClick: action(item)});
+        if (calendar && code) el.prepend(el.createSpan({cls: 'tvb-code', text: code}));
+        if (thumbnail) {
             el.addClass('tvb-adjacent');
             const thumb = el.createSpan({cls: 'tvb-thumb', attr: {'aria-hidden': 'true'}});
             const src = item.ep?.still ?? '';
             if (/^(?:app:\/\/local\/|capacitor:\/\/localhost\/|data:image\/(?:png|jpe?g|webp|avif);base64,)/iu.test(src)) {
                 thumb.createEl('img', {attr: {src, alt: ''}});
-            } else thumb.setText(item.code);
+            } else icon(thumb, 'tv');
             el.prepend(thumb);
         }
         return el;
@@ -152,8 +124,9 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
     const summary = words(fm.Summary) || words(me?.ep?.summary);
     const overviewMissing = !has('Summary', 'Synopsis', 'Overview', 'Season overview');
     if (includes('summary') && summary && overviewMissing) {
-        const content = section(kind === 'tv-season' ? 'Season overview' : 'Summary');
-        content.createEl('p', {text: summary});
+        const content = section(kind === 'tv-season' ? 'Season overview' : 'Summary', false, 'summary');
+        const short = titleKind(kind) && widgetChoice(app,kind,'summary.length') === 'short';
+        excerptHost(content,summary,short ? '250' : 'all','Full summary').createEl('p', {text: summary});
     }
 
     if (includes('summary') && kind === 'tv-season' && !summary && overviewMissing && rows.length && rows.length === count(fm.Episodes)
@@ -165,34 +138,47 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
         section('Season overview').createEl('p', {text: opening + displayDate(first) + '.' + interval});
     }
     if (includes('in-season') && me && guide && !has('In this season', 'Nearby episodes', 'Episode guide', 'Episodes')) {
-        const context = section('In this season');
+        const context = section('In this season', false, 'in-season');
         for (const step of [-1, 1]) {
-            const target = rows.find(e => e.n === me.n + step);
-            if (target) guideRow(context, target, join(step < 0 ? 'Previous episode' : 'Next episode', target.code, target === next ? 'Up next' : ''), true);
+            if (!widgetEnabled(app, 'tv-episode', step < 0 ? 'in-season.previous' : 'in-season.next')) continue;
+            const neighbors = Number(widgetChoice(app, 'tv-episode', 'in-season.count'));
+            const named = widgetEnabled(app, 'tv-episode', 'in-season.names');
+            for (let i = 1; i <= neighbors; i++) {
+                const target = guide.entries.find(e => e.n === me.n + step * i);
+                if (!target) break;
+                const direction = step < 0 ? 'Previous episode' : 'Next episode';
+                guideRow(context, target, target === next ? 'Up next' : '', {thumbnail: true, direction: i === 1 ? direction : '', named});
+            }
         }
         button(context, {kind: 'link', label: join('Season ' + guide.number, countLabel(guide.total, 'episode')),
             icon: 'list', signal, onClick: e => {if (linked(guide.file)) open(guide.file, e);}});
     }
     // An authored guide keeps its own watch, grade, favourite and review controls.
     if (includes('seasons') && kind === 'tv-show' && guides.length && !has('Seasons', 'Season guide')) {
-        const seasons = section('Seasons');
-        for (const g of guides) row(seasons, {title: 'Season ' + g.number, meta: countLabel(g.total, 'episode'), signal,
+        const seasons = section('Seasons', false, 'tv-seasons');
+        const showCount = widgetEnabled(app, 'tv-show', 'tv-seasons.count');
+        if (widgetChoice(app, 'tv-show', 'tv-seasons.layout') === 'grid') seasons.addClass('library-guide-grid');
+        for (const g of guides) row(seasons, {title: 'Season ' + g.number,
+            meta: join(showCount ? countLabel(g.total, 'episode') : '', next?.season === g.file && widgetEnabled(app, 'tv-show', 'tv-seasons.next') ? 'Up next · ' + next.code : ''), signal,
             onClick: e => {if (linked(g.file)) open(g.file, e);}});
     }
     if (includes('episodes') && kind === 'tv-season' && rows.length && !has('Episodes', 'Episode guide')) {
-        const entries = section('Episodes');
-        for (const item of rows) guideRow(entries, item, join(item.code, displayDate(item.aired), item.runtime, item === next ? 'Up next' : ''), true);
+        const entries = section('Episodes', false, 'tv-episodes');
+        const show = (key: string) => widgetEnabled(app, 'tv-season', 'tv-episodes.' + key);
+        for (const item of rows) guideRow(entries, item, join(show('date') ? displayDate(item.aired) : '',
+            show('runtime') ? item.runtime : '', item === next ? 'Up next' : ''), {thumbnail: show('art')});
     }
     const review = words(fm.Review) || words(me?.ep?.legacyText);
     if (includes('review') && me && review && !has('Review', 'Episode review', 'Series review', 'Season review')) {
-        section('Review').createEl('p', {text: review});
+        excerptHost(section('Review', false, 'episode-review'), review, widgetChoice(app, 'tv-episode', 'episode-review.excerpt'), 'Full review').createEl('p', {text: review});
     }
 
     const history = (me ? [me] : rows).filter(item => item.date).sort((a, b) => b.date.localeCompare(a.date) || b.n - a.n);
-    if (includes('history') && history.length && !has('History', 'Watch history', 'Viewing history', 'Watched', 'Rewatches', 'Completion history')) {
-        const table = section('History', true).createEl('table');
+    if (titleKind(kind) && includes('history') && history.length && !has('History', 'Watch history', 'Viewing history', 'Watched', 'Rewatches', 'Completion history')) {
+        const table = section('History', true, 'history').createEl('table');
         const head = table.createEl('thead').createEl('tr'), log = table.createEl('tbody');
-        const grades = history.some(item => item.grade);
+        const grades = widgetEnabled(app,kind,'history.grade') && history.some(item => item.grade);
+        if (widgetEnabled(app,kind,'history.reverse')) history.reverse();
         head.createEl('th', {text: 'Watched', attr: {scope: 'col'}});
         head.createEl('th', {text: 'Episode', attr: {scope: 'col'}});
         if (grades) head.createEl('th', {text: 'Grade', attr: {scope: 'col'}});
@@ -204,22 +190,45 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
             else title.setText(label || file.basename);
             if (grades) tr.createEl('td', {text: item.grade});
         }
+        historyLimit(table,app,kind);
     }
-    const details = facts(options, data);
-    if (includes('details') && details.length && !has('Details', 'Facts', 'Episode details', 'Season details', 'Series details')) {
-        const dl = section('Details', true).createEl('dl', {cls: 'tvb-facts'});
-        for (const [label, text] of details) {
+    let details:ReturnType<typeof tvBodyFacts> = [];
+    if (titleKind(kind) && includes('details') && !has('Details', 'Facts', 'Episode details', 'Season details', 'Series details')) {
+        const profile = titleProfile(app,kind);
+        const extra = selectedTitleFacts(profile,input.fm,widgetEnabled(app,kind,'details.keys'));
+        const stock = tvBodyFacts(options,data,conflictingTitleFacts(profile,input.fm),extra);
+        details = addTitleFacts(stock,extra,widgetEnabled(app,kind,'details.first'));
+    }
+    if (details.length) {
+        const dl = section('Details', true, 'details').createEl('dl', {cls: 'tvb-facts'});
+        for (const {label, value:text, fieldId} of details) {
             const pair = dl.createDiv();
             pair.createEl('dt', {text: label});
-            pair.createEl('dd', {text});
+            const value = pair.createEl('dd', {text});
+            if (fieldId === 'status.label' && titleKind(kind)) {
+                // The current guide can have a reader-selected month and expanded
+                // History. Repaint just this word after the settings snapshot settles.
+                const release = watchMediaLabels(app, () => queueMicrotask(() => {
+                    if (!current()) return;
+                    const next = titleAdditions(app, kind, input.fm).find(row => row.fieldId === fieldId);
+                    if (next && next.value !== value.textContent) value.setText(next.value);
+                }), kind);
+                signal.addEventListener('abort', release, {once: true});
+            }
         }
     }
 
-    const dated = rows.filter(e => e.aired && (e.title || e.code)).sort((a, b) => a.aired.localeCompare(b.aired) || a.n - b.n);
+    const calendarScope = kind === 'tv-show' || kind === 'tv-season' ? kind : 'tv-episode';
+    const range = widgetChoice(app, calendarScope, 'air-dates.range');
+    const dated = rows.filter(e => e.aired && (e.title || e.code)
+        && (range === 'all' || (range === 'future' ? e.aired > today : e.aired <= today))).sort((a, b) => a.aired.localeCompare(b.aired) || a.n - b.n);
     if (includes('air-dates') && dated.length && !has('Air dates', 'Air date', 'Calendar', 'Air calendar', 'Airing schedule', 'Original air dates')) {
-        const calendar = section('Air dates', true);
+        const calendar = section('Air dates', true, 'air-dates');
+        const style = widgetChoice(app, calendarScope, 'air-dates.style');
+        if (widgetEnabled(app, calendarScope, 'air-dates.compact')) calendar.addClass('library-calendar-compact');
+        if (style !== 'auto') calendar.addClass('library-calendar-wide');
         const months = [...new Set(dated.map(e => e.aired.slice(0, 7)))];
-        const monthLabel = (month: string) => new Date(month + '-01T00:00:00Z').toLocaleDateString('en-US', {timeZone: 'UTC', month: 'long', year: 'numeric'});
+        const monthLabel = (month: string) => new Date(month + '-01T00:00:00Z').toLocaleDateString(style === 'local' ? undefined : 'en-US', {timeZone: 'UTC', month: 'long', year: 'numeric'});
         let rendered = new Controller();
         signal.addEventListener('abort', () => rendered.abort(), {once: true});
         const showMonth = (index: number, focus = false) => {
@@ -246,15 +255,14 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
                 if (!item.aired.startsWith(months[index])) continue;
                 if (previous !== item.aired) {
                     const group = calendar.createDiv({cls: 'tvb-day'});
-                    group.createEl('time', {text: displayDate(item.aired, false), attr: {datetime: item.aired}});
+                    const day = style === 'iso' ? item.aired : style === 'local'
+                        ? new Date(item.aired + 'T00:00:00Z').toLocaleDateString(undefined, {timeZone: 'UTC'}) : displayDate(item.aired, false);
+                    group.createEl('time', {text: day, attr: {datetime: item.aired}});
                     list = group.createDiv();
                     previous = item.aired;
                 }
-                const el = guideRow(list!, item, join(item.runtime, item === next ? 'Up next' : item.watched ? 'Watched' : ''), false, rendered.signal);
-                if (item.code) {
-                    const code = el.createSpan({cls: 'tvb-code', text: item.code});
-                    el.prepend(code);
-                }
+                const el = guideRow(list!, item, join(item.runtime, item === next ? 'Up next' : item.watched ? 'Watched' : ''),
+                    {calendar: rendered.signal});
                 if (item === me) el.setAttribute('aria-current', 'page');
             }
             if (focus) label.focus({preventScroll: true});
@@ -265,12 +273,23 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
 
     const people = credits(options, data);
     if (includes('credits') && people.length && !has('Credits', 'Cast and crew', 'Cast & crew', 'Cast', 'Crew', 'Production', 'Episode credits')) {
-        const dl = section('Credits').createEl('dl', {cls: 'tvb-credits'});
-        let last = '';
-        for (const {role, name, episodes, source} of people) {
+        const content = section('Credits');
+        const list = (parent: HTMLElement) => parent.createEl('dl', {cls: 'tvb-credits'});
+        const roles = kind !== 'tv-show' || widgetEnabled(app, kind, 'credits.roles');
+        const limit = kind === 'tv-show' && Number(widgetChoice(app, kind, 'credits.names')) || people.length;
+        const cast = people.filter(person => person.role === 'Series cast').length;
+        if(cast && kind==='tv-show') mountCustomize(app,content.parentElement!,'credits',kind,current);
+        // Series cast precedes the crew. Never collapse a crew credit or its episode references.
+        let dl = list(content), last = '';
+        for (const [i, {role, name, episodes, source}] of people.entries()) {
+            if (cast > limit && i === limit) {
+                const more = content.createEl('details');
+                more.createEl('summary', {text: 'More cast (' + (cast - limit) + ')'});
+                dl = list(more);
+            } else if (cast > limit && i === cast) dl = list(content);
             const pair = dl.createDiv();
             const title = pair.createEl('dt', {text: role});
-            if (role === last) title.addClass('library-visually-hidden');
+            if (role === last || (!roles && role === 'Series cast')) title.addClass('library-visually-hidden');
             last = role;
             const value = pair.createEl('dd'), label = labelOf(name);
             const target = /^\[\[([^#|\]]+)(?:\|[^\]]+)?\]\]$/u.exec(name)?.[1];

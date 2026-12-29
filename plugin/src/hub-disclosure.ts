@@ -1,3 +1,4 @@
+import {mountCustomize} from './widget-actions';
 import type {App} from 'obsidian';
 import {glyph} from './dashboard-ui';
 
@@ -28,6 +29,10 @@ export function hubDisclosures(app: App, root: HTMLElement, path: string, medium
             type: 'button', 'data-hub-section': section, 'aria-controls': ids.join(' '),
         }});
         before.before(toggle);
+        const tools=before.parentElement!.createDiv({cls:'fp-hub-tools'});
+        before.before(tools);
+        mountCustomize(app,tools,section==='now'?['hub-shelf','hub-progress']:section==='attention'?'hub-waiting':'hub-'+section,
+            medium==='tv'?'tv-show':medium as 'movie'|'book'|'game',()=>root.contains(toggle));
         if (section === 'now') toggle.addClass('fp-hub-now-head');
         if (section === 'lengths') toggle.addClass('fp-hub-length-heading');
         toggle.createSpan({cls: section === 'now' ? 'fp-card-title' : 'fp-hub-disclosure-title', text: title});

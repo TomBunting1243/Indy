@@ -1054,12 +1054,12 @@ it.each([true,false])('keeps Credits and leaves old diagnostic data alone in a p
     const plugin = {manifest: {id: 'jack-library', version: '1.0.0'}, settings: structuredClone(DEFAULT_SETTINGS),
         ...(previous ? {fallbacks: {snapshot}} : {})};
     const panel = new SettingsPanel(app as never, plugin as never, {containerEl: parent});
-    Object.assign(panel, {mediaFolders() {}, pagePreference() {}, headerLinks() {}, connections() {}, noteTemplates() {}, layout() {}, behaviour() {}});
+    Object.assign(panel, {mediaFolders() {}, pagePreference() {}, headerLinks() {}, connections() {}, noteTemplates() {}, templateControls:new AbortController(), layout() {}, behaviour() {}});
     const names = vi.spyOn(Setting.prototype, 'setName');
     try {
         panel.display();
         expect(parent.querySelector('.library-provider-credits')?.ownerDocument).toBe(realm.document);
-        expect(names.mock.calls.map(([name]) => name)).toEqual(['Wishlist for books and games', 'Collection section commands', 'Checkup', 'Default finish date', 'Version', 'Credits']);
+        expect(names.mock.calls.map(([name]) => name)).toEqual(['Wishlist for books and games', 'Collection section commands', 'Checkup', 'Default finish date', 'Find a setting', 'Status names', 'Properties', 'Widget controls', 'Version', 'Credits']);
         expect(parent.querySelector('details, .library-compatibility-warning, [aria-label="Compatibility details"]')).toBeNull();
         expect(snapshot).not.toHaveBeenCalled();
         expect(loadLocalStorage).not.toHaveBeenCalled();

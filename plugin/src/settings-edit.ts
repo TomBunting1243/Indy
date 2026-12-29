@@ -8,7 +8,9 @@ const requests = new WeakMap<LibrarySettings, SettingsEdit>();
 export class SettingsEdit {
     confirmed = false;
 
-    constructor(readonly apply: (settings: LibrarySettings) => void, readonly source?: 'mobile-cache') {}
+    constructor(readonly apply: (settings: LibrarySettings) => void, readonly source?: 'mobile-cache' | 'allow-identical') {}
+
+    get refresh() {return this.source;}
 
     static take(settings: LibrarySettings) {
         const request = requests.get(settings);

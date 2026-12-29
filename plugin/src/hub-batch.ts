@@ -1,3 +1,5 @@
+import {sharedStatusMedium, statusText, watchMediaLabels} from './movie-status-display';
+import {mediaStatusLabel} from './media-customization';
 import {assertWishlistDestination, wishlistChoices, WishlistDisabledError, watchWishlist} from './wishlist';
 import {playlistDirectory} from './playlist-source';
 import {libraryMotionReduced, onLibraryMotionChange} from './motion-preference';
@@ -6,7 +8,6 @@ import {copyList, copySource, countWords} from './copy-list';
 import {confirmAction} from './confirm-action';
 import {menuFrom, type MenuEntry} from './dashboard-ui';
 import {editorMedia, quickSheetMedia, type EditorMedia} from './editor-media';
-import {displayStatus} from './display-format';
 import type {HubSelection} from './hub-selection';
 import {mediaStatuses, type Medium} from './media-lens-schemas';
 import {bindOwnedRoot} from './mobile-sheet';
@@ -256,7 +257,6 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
         } finally {busy = false;}
     };
     // Done reads "Watched" only when every chosen title is a film; a mixed choice says "Finished".
-    const filmsOnly = (media: readonly EditorMedia[]) => media.length && media.every(item => item.medium === 'movie') ? 'movie' : '';
     const statusWrite = (media: readonly EditorMedia[], value: string) => scopedWrite(media,
         (journal, targets, books) => journal.setStatuses(targets.map(target => ({...target, status: value})), books, true));
     const setStatus = (media: EditorMedia[], value: string, owned: ReturnType<typeof capture>, edit?: ScopedWrite) => {
@@ -267,9 +267,9 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
         }
         const items = edit ? [] : statusItems(app, media, value);
         const watching = value === 'Watching' ? media.filter(item => item.medium === 'tv' && item.status !== value) : [];
-        const count = countOf(media, edit?.count ?? items.length);
-        return run(items, `${count} → ${displayStatus(value, filmsOnly(media))}`, `Sets ${count} to ${displayStatus(value, filmsOnly(media))}.`,
-            `Already ${displayStatus(value, filmsOnly(media))}`, owned, () => {for (const item of watching) deps.resumed(item.file);}, edit);
+        const count = countOf(media, edit?.count ?? items.length), label = statusText(value, sharedStatusMedium(media), app);
+        return run(items, `${count} → ${label}`, `Sets ${count} to ${label}.`,
+            `Already ${label}`, owned, () => {for (const item of watching) deps.resumed(item.file);}, edit);
     };
     // Obsidian can remove its menu in an earlier window capture listener. Retain
     // ownership through the whole dispatch, including any intervening microtasks.
@@ -289,9 +289,10 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
     });
     const statusButton = button(actions, 'Set status', 'circle-dot', el => {
         const media = chosen(), owned = capture(media);
+        const medium = sharedStatusMedium(media);
         const entries: MenuEntry[] = statusRows(media, app).map(({value, blocked}) => {
-            const edit = statusWrite(media, value);
-            return {label: blocked ? `${displayStatus(value, filmsOnly(media))} · one at a time` : displayStatus(value, filmsOnly(media)),
+            const edit = statusWrite(media, value), label = statusText(value, medium, app);
+            return {label: blocked ? `${label} · one at a time` : label,
                 disabled: blocked, run: () => setStatus(media, value, owned, edit)};
         });
         actionMenu(el, entries, true);
@@ -299,7 +300,8 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
     const queueButton = button(actions, 'Add to queue', 'list-plus', () => {
         const media = chosen(), edit = statusWrite(media, 'Queue'), items = edit ? [] : statusItems(app, media, 'Queue');
         const count = countOf(media, edit?.count ?? items.length);
-        void run(items, `${count} → Queue`, `Adds ${count} to the end of the queue.`, 'Already in the queue', capture(media), undefined, edit);
+        const destination = statusText('Queue', sharedStatusMedium(media), app);
+        void run(items, `${count} → ${destination}`, `Adds ${count} to the end of ${destination === 'Queue' ? 'the queue' : destination}.`, destination === 'Queue' ? 'Already in the queue' : 'Already in ' + destination, capture(media), undefined, edit);
     });
     const playlistButton = button(actions, 'Add to playlist', 'list-music', () => {
         const media = chosen(), medium = playlistMedium(media), owned = capture(media);
@@ -379,6 +381,8 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
         if (!note) note = notePath(leafOf(app, host));
         const media = chosen();
         const stale = media.length !== selection.size || !selection.current();
+        const queueLabel = mediaStatusLabel(app, sharedStatusMedium(media), 'Queue', 'queue');
+        if (queueButton.lastElementChild) queueButton.lastElementChild.textContent = 'Add to ' + queueLabel;
         count.textContent = stale ? 'The selection changed. Review the notes and try again.' : media.length ? `${media.length.toLocaleString()} selected` : 'Select titles';
         for (const el of buttons) el.disabled = stale || !media.length;
         // TV has no playlists: its hub never draws the button, so the bar keeps one shape as titles are chosen.
@@ -386,6 +390,10 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
         favouriteButton.setAttribute('aria-pressed', String(allFavourites(media)));
         fit();
     };
+    const stopLabels = watchMediaLabels(app, () => {
+        if (statusOpen) openMenu?.hide();
+        if (selection.active) draw();
+    });
     const off = selection.subscribe(() => {generation++; draw();});
     const unwatch = deps.watchSelection?.(() => {if (selection.active) draw();});
     // A native menu can disappear before this same keydown bubbles back to the window.
@@ -415,6 +423,7 @@ function mountMediaSelectionBar(selection: HubSelection, deps: SelectionBarDeps)
         off();
         unwatch?.();
         stopWishlist();
+        stopLabels();
         if (selection.overlayOwnsEscape === overlayOwnsEscape) delete selection.overlayOwnsEscape;
         openMenu = undefined;
         win.removeEventListener('keydown', captureEscape, true);

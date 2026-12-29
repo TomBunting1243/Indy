@@ -16,3 +16,16 @@ export function linkedArticle(fm: Record<string, unknown>): string | null {
     for (const key of ['Wikipedia', 'Wikipedia URL', 'wikipedia_url', 'wikipedia']) {const title = articleIdentity(fm[key]); if (title) return title;}
     return null;
 }
+
+export function articleFromLinks(fm: Record<string, unknown>, body: string): string | null {
+    const saved = linkedArticle(fm);
+    if (saved) return saved;
+    const text = body.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '');
+    for (const match of text.matchAll(/https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>\]]+/gu)) {
+        // A Markdown link's final parenthesis isn't part of the URL; balanced title parentheses are.
+        let url = match[0];
+        while (url.endsWith(')') && (url.match(/\)/gu)?.length ?? 0) > (url.match(/\(/gu)?.length ?? 0)) url = url.slice(0, -1);
+        const title = articleIdentity(url); if (title) return title;
+    }
+    return null;
+}

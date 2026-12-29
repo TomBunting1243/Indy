@@ -155,7 +155,7 @@ export class TemplaterCompat {
         let pastes: PasteHandlers | undefined;
         if (bundled) {
             const {bundledAddScripts, bundledAddWriters, createBundledAddServices,
-                createTvAddHost, scopedTvAddLens} = await import('./bundled-add-media');
+                createTvAddHost, scopedTvAddLens, movieAddFields, addStatusLabels} = await import('./bundled-add-media');
             if (this.addDisposed) throw new Error('Library: Add Media closed');
             const ui = bundledAddScripts.mediaModalUIV2 as {retainLibraryUI(): () => void};
             this.releaseAddUI ??= ui.retainLibraryUI();
@@ -193,12 +193,13 @@ export class TemplaterCompat {
                             paste: (sheet: object, text: string) => handlers.get(sheet)?.(text)});
                     };
                 }
+                // Command contexts proxy tp.app. Read settings against their original App at sheet open.
                 const movieAdd = user.movieAddLens;
                 if (this.readMovieFolderRevision && typeof movieAdd === 'function') {
                     const {createMovieAddCreationHost} = await import('./movie-add-creation');
                     if (this.addDisposed) throw new Error('Library: Add Media closed');
                     const host = this.movieCreation ??= createMovieAddCreationHost(this.app, this.readMovieFolderRevision);
-                    user.movieAddLens = (tp: unknown, options: unknown) => movieAdd(tp, options, () => host.open());
+                    user.movieAddLens = (tp: unknown, options: unknown) => movieAdd(tp, options, () => host.open(), undefined, () => movieAddFields(this.app));
                 }
                 const bookAdd = user.bookAddLens;
                 if (this.readBookFolderRevision && typeof bookAdd === 'function') {
@@ -213,7 +214,7 @@ export class TemplaterCompat {
                         if (options?.playlist && options.target !== 'preview' && !options.playlist.bookScope) {
                             throw new Error('Library: reopen Add titles to confirm the Books folder');
                         }
-                        return bookAdd(tp, options, (pinned?: BookFolderScope) => host.open(pinned));
+                        return bookAdd(tp, options, (pinned?: BookFolderScope) => host.open(pinned), undefined, addStatusLabels(this.app, 'book'));
                     };
                 }
                 const readTvFolderRevision = this.readTvFolderRevision;
@@ -238,7 +239,7 @@ export class TemplaterCompat {
                             throw new Error('Library: TV import context changed');
                         }
                         const tp = input as TemplaterContext;
-                        return scopedTvAddLens(tp, options, () => createTvAddHost(this.app, tp.app, readTvFolderRevision, active), tvImport);
+                        return scopedTvAddLens(tp, options, () => createTvAddHost(this.app, tp.app, readTvFolderRevision, active), tvImport, addStatusLabels(this.app, 'tv'));
                     };
                     // The scoped list has its own confirmed import port. Unscoped callers
                     // and the separate Completed modal have no TV write grant.
@@ -253,11 +254,12 @@ export class TemplaterCompat {
                     const readSelection = this.readGameFolderRevision;
                     user.gameAddLens = (tp: unknown, options: unknown) => {
                         const handoff = options as {playlist?: {active?(): boolean; gameScope?: import('./media-folders').GameCreationScope}} | undefined;
-                        if (!handoff?.playlist) return gameAdd(tp, options, () => host.open());
+                        const labels = addStatusLabels(this.app, 'game');
+                        if (!handoff?.playlist) return gameAdd(tp, options, () => host.open(), undefined, labels);
                         const pinned = handoff.playlist.gameScope;
-                        if (pinned !== undefined) return gameAdd(tp, options, () => host.open(pinned));
+                        if (pinned !== undefined) return gameAdd(tp, options, () => host.open(pinned), undefined, labels);
                         const opening = readSelection();
-                        if (opening.selection) return gameAdd(tp, options, () => host.open());
+                        if (opening.selection) return gameAdd(tp, options, () => host.open(), undefined, labels);
                         const owns = () => {
                             if (this.addDisposed || handoff.playlist?.active?.() === false) return false;
                             try {
@@ -268,7 +270,7 @@ export class TemplaterCompat {
                         return gameAdd(tp, {...handoff, playlist: {...handoff.playlist, active: owns,
                             wishlistEnabled: () => wishlistEnabled(this.app),
                             watchWishlist: (refresh: () => void) => watchWishlist(this.app, refresh),
-                            checkDestination: (status: string) => assertWishlistDestination(this.app, 'game', status)}});
+                            checkDestination: (status: string) => assertWishlistDestination(this.app, 'game', status)}}, undefined, undefined, labels);
                     };
                 }
             } else {

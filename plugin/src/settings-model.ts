@@ -1,4 +1,7 @@
+import {validateShelf,type PresetShelf} from './customization-presets';
+import {readMediaCustomization} from './media-customization';
 import {readDocumentDefaults} from './document-defaults';
+import {readMovieCustomization, storedMovieCustomization} from './movie-customization';
 import {BLOCKS, DEFAULT_SETTINGS, type Block, LibrarySettings, PageKind} from './settings';
 import {serverUrl} from './services';
 import {storedMediaFolders} from './media-folders';
@@ -7,6 +10,23 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 /** Only supported settings enter the runtime. Opaque fields belong to the disk document alone. */
 export function normalizeSettings(value: unknown): LibrarySettings {
     const saved = record(value), result = structuredClone(DEFAULT_SETTINGS);
+    if (Object.hasOwn(saved, 'movieCustomization')) {
+        const movie = readMovieCustomization(saved.movieCustomization);
+        if (movie) result.movieCustomization = movie;
+        else result.movieCustomizationInvalid = true;
+    } else if (saved.movieCustomizationInvalid === true) result.movieCustomizationInvalid = true;
+    if (Object.hasOwn(saved, 'mediaCustomization')) {
+        const media = readMediaCustomization(saved.mediaCustomization, result.movieCustomization);
+        if (media) result.mediaCustomization = media;
+        else result.mediaCustomizationInvalid = true;
+    } else if (saved.mediaCustomizationInvalid === true) result.mediaCustomizationInvalid = true;
+    if (Object.hasOwn(saved, 'customizationPresets')) {
+        try {
+            const shelf = saved.customizationPresets as PresetShelf;
+            validateShelf(shelf);
+            result.customizationPresets = structuredClone(shelf);
+        } catch {result.customizationPresetsInvalid = true;}
+    } else if (saved.customizationPresetsInvalid === true) result.customizationPresetsInvalid = true;
     const templates = readDocumentDefaults(saved.documentTemplates);
     if (templates) result.documentTemplates = templates;
     if (Object.hasOwn(saved, 'mediaFolders')) result.mediaFolders = storedMediaFolders(saved.mediaFolders);
@@ -51,6 +71,9 @@ export function normalizeSettings(value: unknown): LibrarySettings {
 /** What goes to disk: an empty `hidden` or `sorted` is left out, so a mark and its Undo leave data.json byte for byte as it was. */
 export function persistedSettings(settings: LibrarySettings): Partial<LibrarySettings> {
     const result: Partial<LibrarySettings> = normalizeSettings(settings);
+    delete result.customizationPresetsInvalid;
+    delete result.movieCustomizationInvalid;
+    delete result.mediaCustomizationInvalid;
     // Existing documents without an opt-in stay compatible across unrelated saves.
     if (!result.checkTvEpisodes) delete result.checkTvEpisodes;
     if (!result.wishlistEnabled) delete result.wishlistEnabled;
@@ -100,6 +123,30 @@ export function editSettingsDocument(raw: unknown, before: unknown, after: unkno
         // Defaults belong to the runtime. Even a whole-model save only owns
         // changed values, including when a nested key was absent on disk.
         if (JSON.stringify(from) === JSON.stringify(to)) continue;
+        if (key === 'movieCustomizationInvalid' || key === 'mediaCustomizationInvalid' || key === 'customizationPresetsInvalid') continue;
+        if (key === 'customizationPresets') {
+            if (value !== undefined) validateShelf(value as PresetShelf);
+            if (to === undefined) delete result[key];
+            else {
+                validateShelf(to as PresetShelf);
+                result[key] = structuredClone(to);
+            }
+            continue;
+        }
+        if (key === 'mediaCustomization') {
+            if (to === undefined) delete result[key];
+            else {
+                const media = readMediaCustomization(to, readMovieCustomization(next.movieCustomization));
+                if (!media) throw new Error('Invalid Library customization settings');
+                result[key] = media;
+            }
+            continue;
+        }
+        if (key === 'movieCustomization') {
+            if (to === undefined) delete result[key];
+            else result[key] = storedMovieCustomization(to);
+            continue;
+        }
         if (Array.isArray(value) && Array.isArray(to) && to.length && typeof to[0] === 'object') {
             result[key] = editLayout(value, to as Block[]);
         } else if (typeof (to ?? from) === 'object' && !Array.isArray(to ?? from)) {
@@ -146,8 +193,14 @@ export function settingsDocumentText(data: Record<string, unknown>, owner: 'pref
         filtered = true;
         return undefined;
     }, 2);
-    if (filtered && JSON.stringify(normalizeSettings(JSON.parse(text))) !== JSON.stringify(normalizeSettings(data))) {
-        throw new Error('Library cannot safely save these settings');
+    if (filtered) {
+        const clean = JSON.parse(text) as Record<string, unknown>;
+        // Unknown versions both normalize to Invalid. The normalized flag
+        // cannot prove that filtering left their actual data intact.
+        if (['movieCustomization', 'mediaCustomization', 'customizationPresets'].some(k => JSON.stringify(data[k]) !== JSON.stringify(clean[k]))
+            || JSON.stringify(normalizeSettings(clean)) !== JSON.stringify(normalizeSettings(data))) {
+            throw new Error('Library cannot safely save these settings');
+        }
     }
     return text;
 }

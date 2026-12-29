@@ -547,7 +547,7 @@ it('groups controls by task and keeps the whole panel bound to appearance and mo
     const h = render();
     const {containerEl, plugin, panel} = h;
     expect([...containerEl.children].map(row => row.getAttribute('data-group') ?? row.querySelector('.library-disclosure-title')?.textContent))
-        .toEqual(['Collections', 'Metadata services', 'Notes and logging', 'Appearance', 'Media pages', 'Header links', 'Jump to section', 'About']);
+        .toEqual(['Collections', 'Metadata services', 'Notes and logging', 'Customize', 'Appearance', 'Media pages', 'Header links', 'Jump to section', 'About']);
     const names = (group: string) => [...containerEl.querySelectorAll<HTMLElement>('[data-group="' + group + '"] [data-row]')].map(row => row.dataset.row);
     expect(names('Collections')).toEqual(['Media folders', 'Wishlist for books and games', 'Collection section commands', 'Checkup']);
     expect(names('Notes and logging')).toEqual(['Note templates', 'Markdown only for new media notes', 'Write letter grade in Markdown', 'Default finish date']);

@@ -5,7 +5,7 @@ import {NoteFeedback} from './undo-feedback';
 import {writeTitleGrade} from './title-grade-write';
 import {needsLocatedMovieRow} from './movie-viewing-note';
 import {completionMonth,completionMonthDraft,completionMonthDate,type CompletionMonth} from './completion-month';
-import {statusLine} from './display-format';
+import {statusText} from './movie-status-display';
 import {addProductionPlaylist} from './production-playlists';
 import {withTheaterNoteLocks,theaterLinkPath} from './theater-transaction';
 import {rememberWatchService} from './watch-services';
@@ -232,7 +232,7 @@ export class MovieProductionBridge implements ProductionBridge {
                     scope.check(current);
                     return this.logWatch(file, current, scope);
                 }
-                return edits.edit(file, statusPatch(fm, value), statusLine(this.title(file), value, 'movie'));
+                return edits.edit(file, statusPatch(fm, value), this.title(file) + ' → ' + statusText(value, 'movie', this.deps.app));
             },
             rate: (file, grade, shown, expected) => {
                 const check = movie(file).check;

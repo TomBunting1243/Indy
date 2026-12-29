@@ -1,3 +1,7 @@
+import {mountCustomize} from './widget-actions';
+import {widgetEnabled} from './widget-settings';
+import {mediaStatusLabel} from './media-customization';
+import {eligibleStatusMedium} from './movie-status-display';
 import {capturePlaylistWrite, isCustomPlaylist} from './playlist-write-scope';
 import {playlistSourceRoot, playlistSourceIssue, playlistSourceChanged, playlistSourceUnclear} from './playlist-source';
 import type {Medium} from './media-lens-schemas';
@@ -29,6 +33,7 @@ export interface PlaylistGameCreation {file: TFile; path: string; text: string;}
 export interface PlaylistAddHandoff {
     title: string;
     pick: {source: 'tmdb' | 'igdb' | 'openlibrary' | 'googlebooks'; reviewedGoogle?: import('./list-add-books').GoogleListRow; isbn10?: string; isbn13?: string; medium: string; id: string; title?: string; authors?: string[]; year?: string; isbn?: string; cover?: string; categories?: string[]};
+    pendingPlaylist?: string;
     bookScope?: BookFolderScope;
     gameScope?: GameCreationScope;
     active?(): boolean;
@@ -624,6 +629,7 @@ export function mountPlaylistList(root: HTMLElement, state: PlaylistState, scope
     const page = bindPlaylistPage(state.file, deps);
     const host = root.createDiv({cls: 'library-playlist'}), head = host.createDiv({cls: 'library-playlist-count'});
     const count = head.createSpan({cls: 'lhm-count'});
+    scope.register(mountCustomize(app,head,'playlist-members','playlist',()=>!playlistPageIssue(state.file,page)));
     const order = state.total > 1 ? currentPlaylistOrder(state, playlistSorts(app, state)) : undefined;
     const orderLabel = order === 'custom' ? 'Manual order' : order ? playlistOrderLabel(state, order) : '';
     const list = host.createDiv({cls: 'library-playlist-rows'});
@@ -734,6 +740,7 @@ export function mountPlaylistList(root: HTMLElement, state: PlaylistState, scope
         const nextIndex = state.entries.findIndex(e => e.file === state.next), start = expanded || state.total <= 30 ? 0 : Math.max(0, Math.min(state.total - 30, nextIndex - 2));
         const gameFolder = configuredGamePlaylistFolder(state.file, deps);
         const entries = expanded ? state.entries : state.entries.slice(start, start + 30);
+        const showYear = widgetEnabled(app, 'playlist', 'playlist-members.year'), showRuntime = widgetEnabled(app, 'playlist', 'playlist-members.runtime');
         const range = entries.length < state.total ? `${start + 1}–${start + entries.length} of ${state.total}`
             : `${state.total} ${state.total === 1 ? 'title' : 'titles'}`;
         count.setText(orderLabel ? `${range} · ${orderLabel}` : range);
@@ -754,15 +761,18 @@ export function mountPlaylistList(root: HTMLElement, state: PlaylistState, scope
             const cover = link.createDiv({cls: 'library-playlist-cover'}), fallback = () => {cover.empty(); setIcon(cover, medium === 'movie' ? 'film' : medium === 'tv' ? 'tv' : medium === 'book' ? 'book-open' : 'gamepad-2');}, src = deps.cover(file);
             if (src) cover.createEl('img', {attr: {src, alt: '', loading: 'lazy', decoding: 'async'}}).addEventListener('error', fallback, {once: true}); else fallback();
             const copy = link.createDiv({cls: 'library-playlist-copy'}), name = copy.createDiv({cls: 'library-playlist-title', text: title}), year = String(fm.Year ?? fm['Publish Year'] ?? fm['Release Year'] ?? '');
-            if (year) name.createSpan({cls: 'library-playlist-year', text: ' ' + year});
+            if (showYear && year) name.createSpan({cls: 'library-playlist-year', text: ' ' + year});
             const meta = copy.createDiv({cls: 'library-playlist-meta'}), signals = posterSignals(fm, medium); paintRowGlyphs(meta, signals);
-            const runtime = deps.runtime(fm.Runtime);
+            const runtime = showRuntime ? deps.runtime(fm.Runtime) : '';
             if (file === state.next) {meta.createSpan({cls: 'library-playlist-next', text: 'Next'}); if (runtime) meta.appendText(' · ');}
             meta.appendText(runtime);
             const word = entry.done ? signals.grade ? displayGrade(signals.grade) : medium === 'movie' || medium === 'tv' ? 'Watched' : medium === 'book' ? 'Read' : 'Finished' : signals.word;
             if (entry.done || ['Queue', 'Backlog', 'Watching', 'Reading', 'Playing'].includes(word)) {
                 const pill = row.createSpan({cls: 'library-status library-status-' + (entry.done ? 'green' : signals.tone)});
-                if (entry.done) setIcon(pill.createSpan({cls: 'library-playlist-check'}), 'check'); pill.createSpan({text: word});
+                if (entry.done) setIcon(pill.createSpan({cls: 'library-playlist-check'}), 'check');
+                const kind = eligibleStatusMedium(medium, fm, path);
+                const raw: unknown = fm.Status ?? fm.status, status = typeof raw === 'string' ? raw.trim() : '';
+                pill.createSpan({text: kind && !(entry.done && signals.grade) ? mediaStatusLabel(app, kind, status, word) : word});
             }
             if (!editablePlaylist(page)) continue;
             const movie = page.moviePage && memberships(app, file, fm).includes(state.file) ? page.moviePage.offer(file) : undefined;

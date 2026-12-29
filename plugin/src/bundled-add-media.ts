@@ -19,6 +19,7 @@ import {
 import {keepBom, sameNoteText, withoutBom} from './note-bom';
 import {ProductionEdits, productionTarget} from './production-edits';
 
+export {addStatusLabels, movieAddFields} from './movie-add-fields';
 export {createTvAddHost} from './tv-add-host';
 export {default as scopedTvAddLens} from '../vendor/add-media/scopedTvAddLens.js';
 

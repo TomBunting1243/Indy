@@ -1,3 +1,8 @@
+import {mountCustomize,mountDetails} from './widget-actions';
+import {titleProfile} from './media-customization';
+import {historyLimit, titleAdditions} from './title-widget-facts';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {customMovieDetails} from './movie-widget-details';
 import {registerWatch} from './review-history';
 import type {DocumentBlock} from './document-derived';
 import type {App, Component, TFile} from 'obsidian';
@@ -30,13 +35,13 @@ function date(parent: HTMLElement, value: string) {
     parent.createEl('time', {text: displayDate(value), attr: {datetime: value}});
 }
 
-function watches(host: HTMLElement, events: TitleEvent[]) {
-    const graded = events.some(row => row.grade);
+function watches(host: HTMLElement, events: TitleEvent[], app:App) {
+    const graded = widgetEnabled(app,'movie','history.grade') && events.some(row => row.grade);
     const table = host.createEl('table');
     const head = table.createEl('thead').createEl('tr');
     for (const text of graded ? ['Date', 'Activity', 'Grade'] : ['Date', 'Activity']) head.createEl('th', {text, attr: {scope: 'col'}});
     const body = table.createEl('tbody');
-    for (const row of events) {
+    for (const row of widgetEnabled(app,'movie','history.reverse') ? [...events].reverse() : events) {
         const tr = body.createEl('tr');
         date(tr.createEl('td'), row.date);
         const activity = tr.createEl('td', {text: row.label});
@@ -44,16 +49,25 @@ function watches(host: HTMLElement, events: TitleEvent[]) {
         if (row.note) activity.createDiv({cls: 'title-viewing-note', text: row.note});
         if (graded) tr.createEl('td', {text: displayGrade(row.grade ?? '')});
     }
+    historyLimit(table,app,'movie');
 }
 
-function readings(host: HTMLElement, events: TitleEvent[]) {
-    for (const event of events) {
-        const row = host.createDiv({cls: 'title-reading'});
+function readings(host: HTMLElement, events: TitleEvent[], app: App) {
+    const limit = Number(widgetChoice(app, 'book', 'reading-log.rows')) || events.length;
+    const rows = widgetEnabled(app, 'book', 'reading-log.newest') ? events : [...events].reverse();
+    const dates = widgetEnabled(app, 'book', 'reading-log.date'), grades = widgetEnabled(app, 'book', 'reading-log.grade');
+    let parent = host;
+    for (const [i, event] of rows.entries()) {
+        if (i === limit) {
+            parent = host.createEl('details');
+            parent.createEl('summary', {text: 'More entries (' + (rows.length - limit) + ')'});
+        }
+        const row = parent.createDiv({cls: 'title-reading'});
         const label = row.createSpan();
         if (event.label === 'Started') icon(label, 'book-open');
         label.append(event.label);
-        if (event.grade) label.append(' · ' + displayGrade(event.grade));
-        date(row, event.date);
+        if (grades && event.grade) label.append(' · ' + displayGrade(event.grade));
+        if (dates) date(row, event.date);
     }
 }
 
@@ -64,7 +78,7 @@ function details(host: HTMLElement, facts: TitleFact[], options: TitleNoteOption
         item.createEl('dt', {text: fact.label});
         if (Array.isArray(fact.value)) {
             item.className = 'title-genres';
-            const open = options.movieGenre?.(options.file);
+            const open = widgetEnabled(options.app,'movie','linked-facts.genres') && options.movieGenre?.(options.file);
             for (const genre of fact.value) {
                 const value = item.createEl('dd', {text: genre});
                 if (!open || genre.includes(',')) continue;
@@ -92,7 +106,11 @@ const mounted = new WeakMap<HTMLElement, HTMLElement>();
 export function mountTitleNoteBody(root: HTMLElement, options: TitleNoteOptions): void {
     const {kind, text, fm, file, current, scope, includes = () => true} = options;
     if ((kind !== 'movie' && kind !== 'book') || !current()) return;
-    const model = titleNoteBody(kind, text, fm, file.path, options.explicitPlacement);
+    const model = titleNoteBody(kind, text, fm, file.path, options.explicitPlacement, kind === 'movie' ? customMovieDetails(options.app) : undefined,
+        kind === 'book' && widgetEnabled(options.app, 'book', 'reading-log.progress'),
+        kind === 'book' && includes('details') ? titleAdditions(options.app,kind,fm) : undefined,
+        widgetEnabled(options.app,kind,'details.first'), widgetEnabled(options.app,kind,'review.grade'),
+        kind==='book'?titleProfile(options.app,kind):undefined);
     const showEvents = model.events.length && includes(kind === 'movie' ? 'history' : 'reading-log');
     const showDetails = model.facts.length && includes('details');
     const previous = mounted.get(root);
@@ -105,11 +123,16 @@ export function mountTitleNoteBody(root: HTMLElement, options: TitleNoteOptions)
     body.className = 'library-title-body library-kit fd';
     if (showEvents) {
         const host = section(body, model.historyLabel);
-        if (kind === 'movie') watches(host, model.events);
-        else readings(host, model.events);
+        scope.register(mountCustomize(options.app,host.parentElement!,kind==='movie'?'history':'reading-log',kind,current));
+        if (kind === 'movie') watches(host, model.events, options.app);
+        else readings(host, model.events, options.app);
     }
-    if (showDetails) details(section(body, model.factsLabel), model.facts,
+    if (showDetails) {
+        const host=section(body, model.factsLabel);
+        scope.register(mountDetails(options.app,host.parentElement!,kind,current,!!options.movieGenre));
+        details(host, model.facts,
         {...options, current: () => mounted.get(root) === body && body.parentElement === root && current()});
+    }
     if (!current()) return;
     previous?.remove();
     mounted.set(root, body);

@@ -1,3 +1,6 @@
+import {titleKind} from './media-customization';
+import {mountCustomize} from './widget-actions';
+import {artworkGrid} from './title-widget-display';
 import {validateArt} from './validate-art';
 import {currentPosterUrl, downloadCurrentPoster} from './current-poster';
 import {catalogImageUrl, createImages} from './images';
@@ -136,6 +139,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                 let loading = false;
                 let retry: HTMLButtonElement | undefined;
                 const actions = this.contentEl.createDiv({cls: 'modal-button-container'});
+        if(titleKind(kind)) mountCustomize(this.app,actions,'artwork',kind);
                 const cancel = actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
                 cancel.addEventListener('click', () => this.close());
                 const primary = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
@@ -204,7 +208,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                     if (this.saving || this.uncertain || this.closed || loading) return;
                     loading = true; retry = undefined; currentUrl = null;
                     const generation = ++this.generation; this.picked = null; body.empty(); errorEl.empty(); sync();
-                    const skeleton = body.createDiv({cls: 'library-shots-grid library-art-grid'});
+                    const skeleton = artworkGrid(body.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind);
                     for (let i = 0; i < 8; i++) skeleton.createDiv({cls: 'library-shot-tile is-placeholder'});
                     try {
                         this.note ??= await captureAttachmentNote(app, file, prepared);
@@ -242,7 +246,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                             };
                             if (!currentSrc) unavailable();
                             else {
-                                const grid = reference.createDiv({cls: 'library-shots-grid library-art-grid'});
+                                const grid = artworkGrid(reference.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind);
                                 const tile = grid.createDiv({cls: 'library-shot-tile library-art-current'});
                                 // Capture a non-bubbling image error before assigning the source.
                                 tile.addEventListener('error', event => {
@@ -267,7 +271,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                         const groups = new Map<string, {grid: HTMLElement; heading?: HTMLElement}>(), failed = new Set<string>(), drawn = new Set<string>();
                         for (const group of [...new Set(options.map(o => o.group))]) {
                             const heading = both ? body.createDiv({cls: 'library-art-heading'}) : undefined;
-                            groups.set(group, {grid: body.createDiv({cls: 'library-shots-grid library-art-grid'}), heading});
+                            groups.set(group, {grid: artworkGrid(body.createDiv({cls: 'library-shots-grid library-art-grid'}),this.app,kind), heading});
                         }
                         const more = body.createEl('button', {cls: 'library-art-more', attr: {type: 'button'}});
                         const counts = () => {

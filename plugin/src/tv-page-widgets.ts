@@ -1,4 +1,7 @@
+import {mountCustomize} from './widget-actions';
 import {segmented} from './kit/segmented';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {excerptHost} from './widget-excerpt';
 import {motionClass} from './motion-runtime';
 import {paintPosterSignals, posterSignals} from './poster-signals';
 import {firstUnwatchedAired} from './episode-progress';
@@ -163,8 +166,8 @@ function image(parent: HTMLElement, cls: string, src: string, icon: string): voi
 }
 
 /** Only a single, unambiguous *phrase* in personal prose. Keep richer or escaped examples literal. */
-function episodeExcerpt(copy: HTMLElement, words: string): void {
-    const excerpt = copy.createDiv({cls: 'library-ep-summary is-yours'});
+function episodeExcerpt(copy: HTMLElement, words: string, length: string): void {
+    const excerpt = excerptHost(copy.createDiv({cls: 'library-ep-summary is-yours'}), words, length, 'Full review');
     const [before, phrase, after, extra] = words.split('*', 4);
     if (after === undefined || extra !== undefined || /[\\`$<>[\]]/u.test(words) ||
         (before && !/\s$/u.test(before)) || (after && !/^[\s.,!?…]/u.test(after)) ||
@@ -223,24 +226,30 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
     }
     row.dataset.episodeNumber = String(ep.n);
     activateEpisode(row,app,ep,now,season);
-    image(row, 'library-ep-still', ep.still, 'tv');
+    const episodeOption = (key: string) => widgetEnabled(app, 'tv-season', 'tv-episodes.' + key);
+    const showCheck = episodeOption('watched'), showGrade = widgetEnabled(app, 'tv-episode', 'episode-review.grade');
+    const showFavorite = widgetEnabled(app, 'tv-episode', 'episode-review.favorite');
+    const menuOnly = episodeOption('menu');
+    if (episodeOption('art')) image(row, 'library-ep-still', ep.still, 'tv');
+    else row.addClass('library-guide-no-art');
     const copy = row.createDiv({cls: 'library-ep-copy'});
     const title = copy.createDiv({cls: 'library-ep-title'});
     title.createSpan({cls: 'library-ep-n', text: String(ep.n)});
     title.createSpan({text: ep.title || `Episode ${ep.n}`});
-    const airDate = isDay(ep.aired) && displayDate(ep.aired, aired);
+    const airDate = (episodeOption('date') || !aired) && isDay(ep.aired) && displayDate(ep.aired, aired);
     const date = airDate ? (aired ? airDate : `Airs ${airDate}`) : '';
-    const watchedDate = ep.watched && isDay(ep.watchedDate) && displayDate(ep.watchedDate);
-    if (date || ep.runtime || (season && watchedDate)) {
+    const watchedDate = showCheck && ep.watched && isDay(ep.watchedDate) && displayDate(ep.watchedDate);
+    const runtime = episodeOption('runtime') && ep.runtime;
+    if (date || runtime || (season && watchedDate)) {
         const line = copy.createDiv({cls: 'library-ep-meta', text: date});
         if (season && airDate && !aired) line.createSpan({cls: 'library-guide-extra', text: ' ' + ep.aired.slice(0, 4)});
-        if (ep.runtime) {
+        if (runtime) {
             if (date) line.append(' · ');
             line.createSpan({cls: 'library-ep-runtime', text: ep.runtime});
         }
         if (watchedDate) {
             const stamp = line.createSpan({cls: 'library-ep-watched'});
-            if (date || ep.runtime) stamp.createSpan({cls: 'library-ep-join', text: ' · '});
+            if (date || runtime) stamp.createSpan({cls: 'library-ep-join', text: ' · '});
             else stamp.addClass('library-guide-extra');
             const time = stamp.createEl('time', {text: 'Watched ' + displayDate(ep.watchedDate, false), attr: {datetime: ep.watchedDate.slice(0, 10)}});
             if (season) time.createSpan({cls: 'library-guide-extra', text: ' ' + ep.watchedDate.slice(0, 4)});
@@ -248,7 +257,7 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
     }
     if (season) guideIcon(row);
     const words = ep.reviewText?.trim();
-    if (words) episodeExcerpt(copy, words);
+    if (words) episodeExcerpt(copy, words, widgetChoice(app, 'tv-episode', 'episode-review.excerpt'));
     else if (ep.summary) copy.createDiv({cls: 'library-ep-summary', text: ep.summary});
     const tail = row.createDiv({cls: 'library-ep-tail'});
     const marks = tail.createDiv({cls: 'library-ep-marks'});
@@ -271,11 +280,53 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
         const {note, watched, rate, favorite, review: reviewNote} = act;
         const grades = (menu: Menu) => {
             if (!rate) return;
-            const shown = (g: string) => () => {state.grade = g; const pill = tail.querySelector<HTMLElement>('.library-ep-grade'); if (!pill) return; pill.toggleClass('is-empty', !g); if (g) pill.removeClass('is-prompt'); pill.querySelector('.library-ep-action-text')?.setText(g ? displayGrade(g) : 'Grade'); const hidden = pill.querySelector('.library-visually-hidden'); if (g) {if (hidden) hidden.setText('Grade,'); else pill.prepend(createSpan({cls: 'library-visually-hidden', text: 'Grade,'}));} else hidden?.remove();};
+            const shown = (g: string) => () => {
+                state.grade = g;
+                if (menuOnly) {
+                    marks.querySelector('.library-ep-grade')?.remove();
+                    if (showGrade && g) marks.createSpan({cls: 'library-ep-grade', text: displayGrade(g)});
+                    return;
+                }
+                const pill = tail.querySelector<HTMLElement>('.library-ep-grade');
+                if (!pill) return;
+                pill.toggleClass('is-empty', !g);
+                if (g) pill.removeClass('is-prompt');
+                pill.querySelector('.library-ep-action-text')?.setText(g ? displayGrade(g) : 'Grade');
+                const hidden = pill.querySelector('.library-visually-hidden');
+                if (!g) hidden?.remove();
+                else if (hidden) hidden.setText('Grade,');
+                else pill.prepend(createSpan({cls: 'library-visually-hidden', text: 'Grade,'}));
+            };
             gradeChoices(menu, state.grade, g => run('grade', () => rate(g), shown(g ?? '')));
         };
-        const watch = () => {if (!watched) return; const on = !state.watched; run('watched', () => watched(on), () => {state.watched = on; row.toggleClass('is-watched', on); const c = tail.querySelector<HTMLElement>('.library-ep-check'); if (c) toggle(c, on, on ? 'circle-check' : 'circle');});};
-        const fave = () => {if (!favorite) return; const on = !state.favorite; run('favorite', () => favorite(on), () => {state.favorite = on; const h = tail.querySelector<HTMLElement>('.library-ep-favorite'); if (h) toggle(h, on);});};
+        const watch = () => {
+            if (!watched) return;
+            const on = !state.watched;
+            run('watched', () => watched(on), () => {
+                state.watched = on;
+                row.toggleClass('is-watched', on);
+                const c = tail.querySelector<HTMLElement>('.library-ep-check');
+                if (!c) return;
+                if (menuOnly) {
+                    c.empty();
+                    c.toggleClass('is-on', on);
+                    setIcon(c, on ? 'circle-check' : 'circle');
+                    c.createSpan({cls: 'library-visually-hidden', text: on ? 'Watched' : 'Not watched'});
+                } else toggle(c, on, on ? 'circle-check' : 'circle');
+            });
+        };
+        const fave = () => {
+            if (!favorite) return;
+            const on = !state.favorite;
+            run('favorite', () => favorite(on), () => {
+                state.favorite = on;
+                const h = tail.querySelector<HTMLElement>('.library-ep-favorite');
+                if (menuOnly) {
+                    h?.remove();
+                    if (on && showFavorite) setIcon(marks.createSpan({cls: 'library-ep-favorite is-on'}), 'heart');
+                } else if (h) toggle(h, on);
+            });
+        };
         const review = () => {
             if (!reviewNote || busy.has('review') || !tail.isConnected) return;
             busy.add('review');
@@ -283,28 +334,31 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
                 .catch(showTvActionError).finally(() => busy.delete('review'));
         };
 
-        if (aired && reviewNote) {
-            const edit = button('library-ep-review', 'Review…', 'notebook-pen', 'Review…');
-            if (words) edit.createSpan({cls: 'library-guide-extra', text: 'Edit review…'});
+        if (!menuOnly && aired && reviewNote) {
+            const style = widgetChoice(app, 'tv-episode', 'episode-review.edit');
+            const edit = button('library-ep-review', 'Review…', style === 'text' ? null : 'notebook-pen', style === 'icon' ? '' : 'Review…');
+            edit.setAttr('aria-haspopup', 'dialog');
+            if (style === 'icon') edit.addClass('library-review-icon');
+            if (words && style === 'auto') edit.createSpan({cls: 'library-guide-extra', text: 'Edit review…'});
             edit.addEventListener('click', review);
         }
-        if (favorite) {
+        if (!menuOnly && showFavorite && favorite) {
             const fav = button('library-ep-favorite' + (ep.favorite ? ' is-on' : ''), 'Favourite', 'heart');
             fav.setAttr('aria-pressed', String(ep.favorite));
             fav.addEventListener('click', fave);
-        } else if (ep.favorite) setIcon(marks.createSpan({cls: 'library-ep-favorite is-on'}), 'heart');
+        } else if (showFavorite && ep.favorite) setIcon(marks.createSpan({cls: 'library-ep-favorite is-on'}), 'heart');
         // All empty grades are actionable. Emphasize only the latest ungraded watch.
-        if (rate && (aired || ep.grade)) {
+        if (!menuOnly && showGrade && rate && (aired || ep.grade)) {
             const grade = button('library-ep-grade' + (ep.grade ? '' : ' is-empty' + (prompted ? ' is-prompt' : '')), ep.grade ? 'Grade,' : 'Grade', null, ep.grade ? displayGrade(ep.grade) : 'Grade');
             grade.setAttr('aria-haspopup', 'menu');
             grade.addEventListener('click', () => {const menu = new Menu(); grades(menu); show(menu, grade);});
-        } else if (ep.grade) marks.createSpan({cls: 'library-ep-grade', text: displayGrade(ep.grade)});
-        if (aired && watched) {
+        } else if (showGrade && ep.grade) marks.createSpan({cls: 'library-ep-grade', text: displayGrade(ep.grade)});
+        if (!menuOnly && showCheck && aired && watched) {
             const check = button('library-ep-check' + (ep.watched ? ' is-on' : ''), 'Watched', ep.watched ? 'circle-check' : 'circle');
             check.setAttr('aria-pressed', String(ep.watched));
             check.addEventListener('click', watch);
             if (Platform.isMobile) void import('./swipe-row').then(({swipeRow}) => swipeRow(row, {watched: () => state.watched, commit: watch}));
-        } else if (aired) {
+        } else if (showCheck && aired) {
             const mark = tail.createSpan({cls: 'library-ep-check' + (ep.watched ? ' is-on' : '')});
             setIcon(mark, ep.watched ? 'circle-check' : 'circle');
             mark.createSpan({cls: 'library-visually-hidden', text: ep.watched ? 'Watched' : 'Not watched'});
@@ -321,14 +375,22 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
             if (aired && reviewNote) menu.addItem(item => item.setTitle('Review…').setIcon('notebook-pen').onClick(review));
             if (favorite) menu.addItem(item => item.setTitle(state.favorite ? 'Remove from favourites' : 'Add to favourites').setIcon('heart').onClick(fave));
             if (note) {menu.addSeparator(); menu.addItem(item => item.setTitle('Open in new tab').setIcon('file-plus').onClick(() => {void app.workspace.getLeaf('tab').openFile(note);}));}
-            menu.showAtPosition(at);
+            menu.showAtPosition(at, row.doc);
         };
+        if ((menuOnly || !showGrade || !showFavorite || !showCheck) && (note || favorite || (rate && (aired || ep.grade)) || (aired && (watched || reviewNote)))) {
+            const more = tvButton(tail, 'library-ep-action library-ep-more', 'Episode ' + ep.n + ' actions', 'more-horizontal');
+            more.setAttr('aria-haspopup', 'menu');
+            more.addEventListener('click', () => {
+                const rect = more.getBoundingClientRect();
+                menuAt({x: rect.left, y: rect.bottom});
+            });
+        }
         row.addEventListener('contextmenu', evt => {evt.preventDefault(); evt.stopPropagation(); menuAt({x: evt.clientX, y: evt.clientY});});
         longPress(row, menuAt);
     } else {
-        if (ep.favorite) setIcon(marks.createSpan({cls: 'library-ep-favorite is-on'}), 'heart');
-        if (ep.grade) marks.createSpan({cls: 'library-ep-grade', text: displayGrade(ep.grade)});
-        if (aired) {
+        if (showFavorite && ep.favorite) setIcon(marks.createSpan({cls: 'library-ep-favorite is-on'}), 'heart');
+        if (showGrade && ep.grade) marks.createSpan({cls: 'library-ep-grade', text: displayGrade(ep.grade)});
+        if (showCheck && aired) {
             const mark = tail.createSpan({cls: 'library-ep-check' + (ep.watched ? ' is-on' : '')});
             setIcon(mark, ep.watched ? 'circle-check' : 'circle');
             mark.createSpan({cls: 'library-visually-hidden', text: ep.watched ? 'Watched' : 'Not watched'});
@@ -451,6 +513,7 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
         const pending = new Set<string>();
         const folders = new Set(season.parent ? [season.parent] : []);
         let renderedPath = season.path, revision = 0;
+        mountCustomize(deps.app,root,['tv-episodes',{id:'episode-review',scope:'tv-episode'}],'tv-season',()=>season.path===renderedPath);
         if (actions.some(Boolean) && paths.size) deps.watch?.add(root, paths, (list, path, current) => {
             pending.add(path);
             const request = ++revision;
@@ -517,20 +580,26 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
 function paintSeasonProgress(card: HTMLElement, deps: TvPageDeps, entry: SeasonProgress, actions = deps.seasons?.(entry.season)): void {
     const poster = card.querySelector<HTMLElement>('.library-season-poster'), meta = card.querySelector<HTMLElement>('.library-season-meta'), {watched, total, done} = entry;
     if (!poster || !meta) return;
-    card.toggleClass('is-done', done); card.toggleClass('is-started', !done && watched > 0);
+    const progress = widgetEnabled(deps.app, 'tv-show', 'tv-seasons.progress');
+    card.toggleClass('is-done', progress && done); card.toggleClass('is-started', progress && !done && watched > 0);
     const {season} = entry, fm = deps.app.metadataCache.getFileCache(season)?.frontmatter ?? {};
     const signals = posterSignals({...fm, Rating: resolveProperty(fm, 'Rating').value, Favorite: resolveProperty(fm, 'Favorite').value}, 'tv', {status: false});
-    paintPosterSignals(poster, {...signals, word: done ? 'Watched' : '', tone: 'green', done});
+    paintPosterSignals(poster, {...signals, word: progress && done ? 'Watched' : '', tone: 'green', done: progress && done});
     poster.querySelector('.library-season-bar')?.remove();
-    if (total && watched && !done) poster.createDiv({cls: 'library-season-bar'}).createDiv().parentElement!.setCssProps({'--library-progress': String(watched / total)});
+    if (progress && total && watched && !done) poster.createDiv({cls: 'library-season-bar'}).createDiv().parentElement!.setCssProps({'--library-progress': String(watched / total)});
     meta.querySelectorAll('.library-season-sep,.library-season-status').forEach(el => el.remove());
-    if (done || total && (watched || entry.episodes.length)) {
+    if (progress && (done || total && (watched || entry.episodes.length))) {
         if (meta.querySelector('.library-season-count')) meta.createSpan({cls: 'library-season-sep', text: ' · '});
         const status = meta.createSpan({cls: 'library-season-status', text: done ? 'Watched' : `${watched} of ${total}`});
         if (!done) status.createSpan({cls: 'library-guide-extra'}).append(' watched');
         if (done ? !actions?.watched : !watched) status.addClass('library-guide-extra');
     }
 
+    meta.querySelector('.library-season-next')?.remove();
+    if (widgetEnabled(deps.app, 'tv-show', 'tv-seasons.next')) {
+        const n = firstUnwatchedAired(entry.episodes, today());
+        if (n !== null) meta.createDiv({cls: 'library-season-next', text: 'Up next · Episode ' + n});
+    }
     // Each refresh (including Undo) binds the controls to the same snapshot as the poster.
     const previous = card.querySelector('.library-season-actions');
     if (!actions) {previous?.remove(); return;}
@@ -606,10 +675,16 @@ function seasonMenu(card: HTMLElement, season: TFile, seasons: SeasonActions): v
 /** Under the show's "Seasons" heading: one card per season, cover first, with your progress through it. */
 export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPageDeps, estimate: number, posters: ReadonlyMap<string, string> = new Map(), years: ReadonlyMap<string, string> = new Map(), empty?: () => void): Promise<void> {
     root.addClass('library-season-grid', 'library-ui');
+    const layout = widgetChoice(deps.app, 'tv-show', 'tv-seasons.layout');
+    root.toggleClass('library-guide-grid', layout === 'grid');
+    root.toggleClass('library-guide-list', layout === 'list');
+    const art = widgetEnabled(deps.app, 'tv-show', 'tv-seasons.art');
+    const counts = widgetEnabled(deps.app, 'tv-show', 'tv-seasons.count');
     if (estimate) {root.setCssProps({'--library-reserve': `${seasonGridEstimate(root.clientWidth || 640, estimate, deps.isMobile())}px`}); root.addClass('is-reserving');}
     try {
         const progress = await deps.progress(show);
         if (!progress.seasons.length) {empty?.(); fail(show.path, root); return;}
+        mountCustomize(deps.app,root,'tv-seasons','tv-show');
         const paths = new Set<string>(), episodes = new Map<string, string>(), folders = new Set<TFolder>();
         for (const entry of progress.seasons) {
             const card = root.createDiv({cls: 'library-season-card'});
@@ -619,7 +694,8 @@ export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPa
             for (const episode of entry.episodes) if (episode.note) episodes.set(episode.note.path, entry.season.path);
             activate(card, deps.app, entry.season);
             const poster = card.createDiv({cls: 'library-season-poster'});
-            image(poster, 'library-season-image', deps.cover(entry.season) || posters.get(entry.season.path.replace(/\.md$/u, '')) || '', 'tv');
+            if (!art) card.addClass('library-guide-no-art');
+            else image(poster, 'library-season-image', deps.cover(entry.season) || posters.get(entry.season.path.replace(/\.md$/u, '')) || '', 'tv');
             const number = /\(Season (\d+)\)/u.exec(entry.season.basename)?.[1];
             if (number) poster.createSpan({cls: 'library-guide-extra library-season-number', text: number, attr: {'aria-hidden': 'true'}});
             guideIcon(card);
@@ -629,9 +705,9 @@ export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPa
             if (year) title.createSpan({cls: 'library-season-year', text: ' ' + year});
             const count = entry.total || entry.episodes.length;
             const meta = card.createDiv({cls: 'library-season-meta'});
-            if (year) meta.createSpan({cls: 'library-season-meta-year', text: `${year} · `});
+            if (year) meta.createSpan({cls: 'library-season-meta-year', text: year + (counts && count ? ' · ' : '')});
 
-            if (count) {meta.createSpan({cls: 'library-season-count', text: `${count} ${count === 1 ? 'episode' : 'episodes'}`}); meta.createSpan({cls: 'library-season-count-short', text: `${count} ${count === 1 ? 'ep' : 'eps'}`});}
+            if (counts && count) {meta.createSpan({cls: 'library-season-count', text: `${count} ${count === 1 ? 'episode' : 'episodes'}`}); meta.createSpan({cls: 'library-season-count-short', text: `${count} ${count === 1 ? 'ep' : 'eps'}`});}
             const seasons = deps.seasons?.(entry.season);
             paintSeasonProgress(card, deps, entry, seasons);
             if (seasons) seasonMenu(card, entry.season, seasons);

@@ -112,12 +112,12 @@ function selection(plugin: LibraryPlugin, kind: DocumentKind) {
     };
 }
 
-export function eligibleNotes(plugin: LibraryPlugin, kind: DocumentKind): TFile[] {
+export function eligibleNotes(plugin: LibraryPlugin, kind: DocumentKind, candidates?: TFile[]): TFile[] {
     const scope = selection(plugin,kind);
     if (!scope?.active()) return [];
     const {vault,metadataCache} = plugin.app;
     const hub = indexKind(kind) ? vault.getFileByPath(hubDefinition(mediumOf(kind)).hubNote) : null;
-    return (indexKind(kind) ? hub ? [hub] : [] : vault.getMarkdownFiles())
+    return (indexKind(kind) ? hub ? [hub] : [] : candidates ?? vault.getMarkdownFiles())
         .filter(file => !/(?:^|\/)resume_session\.md$/iu.test(file.path)
             && scope.accepts(file,metadataCache.getFileCache(file)?.frontmatter))
         .sort((a,b) => a.path.localeCompare(b.path));
@@ -164,3 +164,5 @@ export function exampleNote(kind: DocumentKind, body: string, plain = false, gra
     if (plain && gradeExampleApp) result.content = reconcileMarkdownGrade(gradeExampleApp,result.content,result.content,true);
     return result;
 }
+
+export {selection as documentSelection};

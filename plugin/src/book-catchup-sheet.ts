@@ -1,3 +1,4 @@
+import {mediaStatusLine} from './movie-status-display';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {Setting, SettingGroup, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
@@ -323,10 +324,10 @@ export async function startReading(app: App, row: MediaRow, options?: StartReadi
         const after = editMediaFrontmatter(before, fm => {Object.assign(fm, statusPatch(fm, 'Reading'));});
         // Forward publication needs Home to stay open. Undo follows the original Book and plugin session.
         const undo = await replaceScopedBook(app, scope, {file, path, before, after}, alive, checkAction);
-        if (after !== before && alive()) undoToast(`${title} → Reading`, undo, 'Undo', {active: alive});
+        if (after !== before && alive()) undoToast(mediaStatusLine(app, title, 'Reading', 'book'), undo, 'Undo', {active: alive});
         return undo;
     }
     const fm = fmOf(row), patch: ProductionPatch = statusPatch(fm, 'Reading');
     if (fm['Queue Position'] != null) patch['Queue Position'] = undefined;
-    return new ProductionEdits(app).edit(row.file, patch, `${row.title} → Reading`);
+    return new ProductionEdits(app).edit(row.file, patch, mediaStatusLine(app, row.title, 'Reading', 'book'));
 }

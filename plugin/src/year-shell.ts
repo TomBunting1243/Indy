@@ -1,3 +1,4 @@
+import {presentationOptions} from './discovery-base';
 
 
 
@@ -62,6 +63,6 @@ export function yearBasesRegistrations(services: YearServices): Array<[string, B
     return (Object.keys(names) as YearKind[]).map(kind => ['library-year-' + kind, {
         name: names[kind][0], icon: names[kind][1],
         factory: (controller, container) => new YearBasesView(controller, container, kind, services),
-        options: (): BasesAllOptions[] => kind === 'calendar' ? [{type: 'property', key: 'date-property', displayName: 'Release date property'}] : [],
+        options: (): BasesAllOptions[] => [...(kind === 'calendar' ? [{type: 'property' as const, key: 'date-property', displayName: 'Release date property'}] : []), ...presentationOptions('year-' + kind)],
     }]);
 }

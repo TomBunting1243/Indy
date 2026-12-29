@@ -1,3 +1,4 @@
+import {recommendationsOn, wikipediaMode} from './related-widget-runtime';
 import {connectionPlacement} from './connection-placement';
 import {isTrackingPath} from './tracking-fence';
 import {hasTrackingSource, isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
@@ -25,7 +26,7 @@ import {wirePeople} from './person-links';
 import {undoNotice} from './production-edits';
 import type {ListenedDeps} from './plays-widgets';
 import {holdHeight, type BlockHeights} from './view-shim';
-import {mountQuickNote, quickNoteBody, quickNoteHeadingOf} from './quick-note-callout';
+import {mountQuickNote, quickChoice, quickNoteBody, quickNoteHeadingOf} from './quick-note-callout';
 import {mountReviewLine} from './review-line';
 import {HISTORY_HEADING, historyDates, cleanFigures, renderFacts, noteLines, sectionAt, subSectionAt, widgetHeading, hasMediaChart, bindTitleWidget, newTitleRows} from './page-rhythm';
 import {isWorkPlaylist, playlistHiddenRanges} from './playlist-display';
@@ -111,6 +112,13 @@ export const libraryNoteNeedsWidgets = (text: string, path: string): boolean => 
 export function hasFigures(table: HTMLTableElement): boolean {
     return [...table.querySelectorAll('tbody tr')].some(row => [...row.children].slice(1).some(cell => !/^(?:N\/?A|—|–|-|Unknown|TBA)?$/iu.test(cell.textContent?.trim() ?? '')));
 }
+
+// A rendered heading can match a widget even when it belongs to edited personal writing.
+function widgetNote(info: {text: string; lineStart: number}) {
+    const note = noteLines(info.text);
+    return note;
+}
+
 export function noteWidgets(deps: NoteWidgetDeps) {
     const admitted = (el: HTMLElement, ctx: MarkdownPostProcessorContext, expected?: TFile): boolean => {
         if (isTrackingPath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return false;
@@ -127,7 +135,8 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         if (!file || deps.plainMarkdown?.(file, ctx) || (deps.readiness?.ready() && !deps.admitBook(file))) return;
         const info = ctx.getSectionInfo(el);
         if (!info) return;
-        const note = noteLines(info.text), section = sectionAt(note, info.lineStart);
+        const note = widgetNote(info); if (!note) return;
+        const section = sectionAt(note, info.lineStart);
         const rereads = (!section || HISTORY_HEADING.book.test(section)) && HISTORY_HEADING.book.test(subSectionAt(note, info.lineStart) || section) && el.querySelector('table');
         if (!quickNoteBody(note.lines, info.lineStart) && quickNoteHeadingOf(note.lines, info.lineStart) < 0 && section !== 'Review' && !rereads
             && !(section === 'Supporting Material' && el.querySelector(':scope > h3')?.textContent?.trim() === 'Read')) return;
@@ -145,8 +154,8 @@ export function noteWidgets(deps: NoteWidgetDeps) {
             && deps.admitBook?.(file) === true && deps.kindOf(file) === 'book';
         return {onRuntime: location, current};
     };
-    const wikiAnchor = (el: HTMLElement, kind: string, info: {text: string; lineStart: number; lineEnd: number}, note = noteLines(info.text)) => {
-        if (!titleWikipediaQualifies(kind, info.text) || el.querySelector('.library-title-wiki-host, :scope > hr')) return;
+    const wikiAnchor = (el: HTMLElement, kind: string, info: {text: string; lineStart: number; lineEnd: number}, note = widgetNote(info)) => {
+        if (!note || wikipediaMode(deps.app, kind) === 'off' || !titleWikipediaQualifies(kind, info.text) || el.querySelector('.library-title-wiki-host, :scope > hr')) return;
         if (kind === 'tv-show') {
             const heading = el.querySelector(':scope > h2');
             return heading?.textContent?.trim() === 'Credits' ? heading : undefined;
@@ -198,6 +207,57 @@ export function noteWidgets(deps: NoteWidgetDeps) {
     // One validation per immutable note snapshot, even if a custom Cast has many separate lists.
     const casts = new WeakMap<ReturnType<typeof noteLines>, ReturnType<typeof movieCastSource>>();
     const likeDocuments = new Map<string, {path: string; held: boolean}>();
+    const quickChildren = new WeakMap<HTMLElement, MarkdownRenderChild>();
+    function drawQuick(el: HTMLElement, ctx: MarkdownPostProcessorContext, file: TFile, kind: string,
+        info: {lineStart:number;lineEnd:number}, lines: readonly string[]) {
+        const heading = el.querySelector(':scope > h2');
+        // Only a single parsed Quick note may replace its own fragments.
+        // CSS requires a successfully drawn sibling before hiding an original.
+        const quick = heading && quickNoteBody(lines, info.lineStart);
+        if (quick) {
+            if (el.childElementCount !== 1 || !/^quick note(?:[ \t]+#+)?$/iu.test(heading.textContent?.trim() ?? '')
+                || lines.slice(info.lineStart + 1, info.lineEnd + 1).some(line => line.trim())) return true;
+            const host = el.ownerDocument.createElement('div');
+            host.className = 'library-quick-note-host';
+            heading.after(host);
+            const child = new MarkdownRenderChild(host);
+            ctx.addChild(child);
+            quickChildren.set(el, child);
+            child.register(() => {
+                if (quickChildren.get(el) === child) quickChildren.delete(el);
+                host.remove();
+            });
+            mountQuickNote(el, host, file, deps.app, child, quick.text, kind);
+            if (!sectionContext(ctx)?.jack_preview_of) bindTitleWidget(deps.app, file, host, child);
+            return true;
+        }
+        const owner = quickNoteHeadingOf(lines, info.lineStart);
+        if (owner >= 0) {
+            if (!heading && quickNoteHeadingOf(lines, info.lineEnd) === owner && !el.hasClass('library-quick-note-original')) {
+                el.addClass('library-quick-note-original');
+                const child = new MarkdownRenderChild(el);
+                ctx.addChild(child);
+                child.register(() => el.removeClass('library-quick-note-original'));
+            }
+            return true;
+        }
+
+        return false;
+    }
+    // A selected Book has its own scoped renderer. Grant other selected titles
+    // only the Quick note fragments, never the generic section processor.
+    const selectedQuick = (el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
+        if (!deps.admitted || !ctx.sourcePath.endsWith('.md') || deps.readiness && (!deps.readiness.active() || !deps.readiness.ready())) return;
+        const file = deps.app.vault.getFileByPath(ctx.sourcePath);
+        if (!file || !admitted(el, ctx, file) || sectionContext(ctx)?.jack_preview_of) return;
+        const kind = deps.kindOf(file);
+        if (kind === 'book' || quickChoice(deps.app,kind) === 'all') return;
+        const info = ctx.getSectionInfo(el);
+        if (info && deps.admitted(file, sectionProperties(info.text) ?? null)) {
+            const note = widgetNote(info);
+            if (note) drawQuick(el, ctx, file, kind, info, note.lines);
+        }
+    };
     const process = readySections(async (el, ctx, selectedBook): Promise<void> => {
         if (!selectedBook && (!isLibraryNotePath(ctx.sourcePath) || !admitted(el, ctx))) return;
         const file = deps.app.vault.getFileByPath(ctx.sourcePath);
@@ -205,7 +265,11 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         const stillAdmitted = selectedBook?.current ?? (() => file.path === ctx.sourcePath && admitted(el, ctx, file));
         // The hot-reload renderer can visit this heading before runtimeReady, while other Library UI is already present.
         // Keep its own cancellable mount so the generic "already drawn" refresh guard cannot strand Listened.
-        if (deps.listenedReady && !deps.listened?.() && widgetHeading(el.querySelector(':scope > h2')?.textContent?.trim()) === 'Supporting Material' && !el.querySelector('.library-listened')) listenedSection(el, file, ctx, deps, () => deps.listenedReady!());
+        if (deps.listenedReady && !deps.listened?.() && widgetHeading(el.querySelector(':scope > h2')?.textContent?.trim()) === 'Supporting Material' && !el.querySelector('.library-listened')) {
+            const info = ctx.getSectionInfo(el);
+            if (info && !widgetNote(info)) return;
+            listenedSection(el, file, ctx, deps, () => deps.listenedReady!());
+        }
         const kind = deps.kindOf(file);
         if (kind === 'playlist' && isWorkPlaylist(deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, file.path)) {
             const info = ctx.getSectionInfo(el); if (!info) return;
@@ -230,11 +294,12 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         if (!heading && !table && !sub && !para && !list && !entry && !deps.titleWikipedia) return;
         const info = ctx.getSectionInfo(el);
         if (!info) return;
-        const note = noteLines(info.text), lines = note.lines;
+        const note = widgetNote(info); if (!note) return;
+        const {lines} = note;
         const own = (root: HTMLElement, owner: MarkdownRenderChild | MarkdownPostProcessorContext = ctx, shelf?: HTMLElement) => {
             if (!sectionContext(ctx)?.jack_preview_of) bindTitleWidget(deps.app, file, root, owner, shelf);
         };
-        const moreLike = deps.moreLike?.(), fmLike = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+        const moreLike = recommendationsOn(deps.app, kind) ? deps.moreLike?.() : null, fmLike = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
         const previousLike = likeDocuments.get(ctx.docId), retainedLike = previousLike?.path === file.path ? previousLike : undefined;
         if (moreLike && qualifies(kind, fmLike) && (!moreLike.session.empty.has(file.path) || retainedLike?.held)) {
             // Use the final Details block, after any trailing prose/shelf. Wikipedia inserts before this host.
@@ -261,33 +326,7 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                 }
             }
         }
-        // Only a single parsed Quick note may replace its own fragments.
-        // CSS requires a successfully drawn sibling before hiding an original.
-        const quick = heading && quickNoteBody(lines, info.lineStart);
-        if (quick) {
-            if (el.childElementCount !== 1 || !/^quick note(?:[ \t]+#+)?$/iu.test(heading.textContent?.trim() ?? '')
-                || lines.slice(info.lineStart + 1, info.lineEnd + 1).some(line => line.trim())) return;
-            const host = el.ownerDocument.createElement('div');
-            host.className = 'library-quick-note-host';
-            heading.after(host);
-            const child = new MarkdownRenderChild(host);
-            ctx.addChild(child);
-            child.register(() => host.remove());
-            mountQuickNote(el, host, file, deps.app, child, quick.text);
-            own(host, child);
-            return;
-        }
-        const owner = quickNoteHeadingOf(lines, info.lineStart);
-        if (owner >= 0) {
-            if (!heading && quickNoteHeadingOf(lines, info.lineEnd) === owner && !el.hasClass('library-quick-note-original')) {
-                el.addClass('library-quick-note-original');
-                const child = new MarkdownRenderChild(el);
-                ctx.addChild(child);
-                child.register(() => el.removeClass('library-quick-note-original'));
-            }
-            return;
-        }
-
+        if (drawQuick(el, ctx, file, kind, info, lines)) return;
         if (heading && /^(?:Review|Season Review|Series Review)$/u.test(heading.textContent?.trim() ?? '')) {
             mountReviewLine(heading as HTMLElement, deps.app, file, kind, () => noteLines(info.text).lines, query => deps.openLens?.(query, file), child => {
                 ctx.addChild(child);
@@ -343,11 +382,16 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                 if (!casts.has(note)) casts.set(note, movieCastSource(note, sectionProperties(info.text)));
                 const cast = casts.get(note);
                 if (cast && info.lineStart >= cast.heading && info.lineStart <= cast.first && info.lineEnd >= cast.last
-                    && lines.slice(cast.last + 1, info.lineEnd + 1).every(line => !line.trim())) enhanceMovieCast(el, deps.isMobile(), cast);
-            } else if (para && part === 'Cast') enhanceCast(el, deps.isMobile(), lines.slice(info.lineStart, info.lineEnd + 1));
+                    && lines.slice(cast.last + 1, info.lineEnd + 1).every(line => !line.trim())) enhanceMovieCast(el, deps.isMobile(), cast, deps.app);
+            } else if (para && part === 'Cast') enhanceCast(el, deps.isMobile(), lines.slice(info.lineStart, info.lineEnd + 1), deps.app, kind);
             else if (para && (part === 'Crew' || part === 'Production')) enhanceCrew(el, lines.slice(info.lineStart, info.lineEnd + 1));
 
-            if (para && kind === 'movie' && part === 'Crew') renderCompanies(el, file, {app: deps.app, index: deps.companies, connections: deps.connections, cover: f => deps.cover(f), compact: deps.isMobile()}, 'movie');
+            if (para && kind === 'movie' && part === 'Crew') {
+                const crew = new MarkdownRenderChild(el);
+                ctx.addChild(crew);
+                renderCompanies(el, file, {app: deps.app, index: deps.companies, connections: deps.connections,
+                    cover: f => deps.cover(f), compact: deps.isMobile(), register: cleanup => crew.register(cleanup)}, 'movie');
+            }
             if (deps.connections && !ownsShelf() && ((para && ((kind === 'movie' && part === 'Crew') || (kind === 'tv-show' && part === 'Production'))) || (companies && !sub && part === 'Developers' && (para || list)))) {
                 connections = new MarkdownRenderChild(el);
                 ctx.addChild(connections);
@@ -376,11 +420,12 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         if (listened && LISTENED_KINDS.has(kind) && widgetHeading(heading?.textContent?.trim()) === 'Supporting Material' && !el.querySelector('.library-listened')) listenedSection(el, file, ctx, deps, () => Promise.resolve(listened));
         if (kind === 'game' && table && sectionAt(note, info.lineStart) === 'Playthroughs') {
             const rows = newTitleRows(el);
-            enhancePlaythroughs(el, playthroughStats(parsePlaythroughs(info.text)));
+            enhancePlaythroughs(el, playthroughStats(parsePlaythroughs(info.text)), deps.app);
             for (const row of rows()) own(row);
         }
     }, deps.readiness, deps.heights, 'note-widgets');
     return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
+        quickChildren.get(el)?.unload();
         // Retired surfaces must not request even a section snapshot for the external-folder chooser.
         if (isTrackingPath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return;
         if (isLibraryNotePath(ctx.sourcePath)) {
@@ -388,7 +433,10 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         } else {
             const selectedBook = bookSection(el, ctx);
             if (selectedBook && admitted(el, ctx)) void process(el, ctx, selectedBook);
-            else if (deps.titleWikipedia) queueWiki(el, ctx, deps.titleWikipedia);
+            else {
+                selectedQuick(el, ctx);
+                if (deps.titleWikipedia) queueWiki(el, ctx, deps.titleWikipedia);
+            }
         }
     };
 }

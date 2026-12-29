@@ -1,3 +1,4 @@
+import {widgetChoice} from './widget-settings';
 import {Notice, setIcon, type App, type TFile} from 'obsidian';
 import {bookUnavailable} from './highlight-folder';
 import {LIBRARY_RUN} from './library-run';
@@ -26,8 +27,14 @@ export function slotboxControl(app: App, file: TFile, highlight: Highlight, inde
     let target: TFile | undefined, targetPath = '', generation = 0, alive = true;
     const paint = () => {
         el.empty();
+        el.removeAttribute('aria-label');
         el.toggleClass('is-kept', Boolean(target));
-        if (target) el.createSpan({text: 'Open note'});
+        const style = widgetChoice(app, 'book', 'highlight-actions.style');
+        const label = target ? 'Open note' : 'Make a note';
+        if (style === 'icon') {
+            setIcon(el.createSpan({cls: 'library-slotbox-icon'}), target ? 'file-text' : 'file-plus');
+            el.setAttr('aria-label', label);
+        } else if (target || style === 'text') el.createSpan({text: label});
         else {
             setIcon(el.createSpan({cls: 'library-slotbox-icon'}), 'file-plus');
             el.createSpan({cls: 'library-visually-hidden', text: 'Make a note'});

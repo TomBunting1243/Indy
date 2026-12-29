@@ -1,3 +1,4 @@
+import {bindWidgetActions} from './widget-actions';
 import {TvProductionBridge} from './production-bridge-tv';
 import {enableDocument, previousRuntime, reserveSetup} from './first-enable';
 import {startReadiness} from './plugin-readiness';
@@ -55,6 +56,8 @@ import {ModuleLoader, loadChunk} from './module-loader';
 import {bindFinishDateDefault} from './finish-date-default';
 import {bindWishlist, refreshWishlist} from './wishlist';
 import {bindDocumentDefaults} from './document-defaults';
+import {bindMediaCustomization,refreshMediaCustomization} from './media-customization';
+import {bindMovieCustomization,refreshMovieCustomization} from './movie-customization';
 import {TemplaterCompat} from './templater-compat';
 import {createApi} from './api';
 import {MediaCommandController} from './media-commands';
@@ -292,7 +295,6 @@ export default class LibraryPlugin extends Plugin {
     });
     readonly sorted = new HiddenStore(this.sortedHost);
     private settingsRefreshStarted = 0;
-    private settingsRefreshSettled = 0;
     private readonly mediaFolderSettings = new MediaFolderSettings({
         vault: () => this.app.vault,
         path: () => `${this.app.vault.configDir}/plugins/jack-library/data.json`,
@@ -352,7 +354,7 @@ export default class LibraryPlugin extends Plugin {
     settingTab?: LibrarySettingTab;
     refreshSectionCommands?: () => void;
     refreshMediaPages?: () => void;
-    refreshNoteBodies?: () => void;
+    refreshNoteBodies?: (kinds?: ReadonlySet<string>) => void;
     bindMediaTitle?: HeaderDeps['bindTitle'];
     private hosts = new Set<ViewHost>();
     selectionBars = new Set<() => void>();
@@ -370,6 +372,9 @@ export default class LibraryPlugin extends Plugin {
         this.disposed = false;
         const current = () => !this.disposed && this.startupGeneration === startup;
         this.register(bindFinishDateDefault(this.app, () => this.settings.defaultFinishDate));
+        this.register(bindMovieCustomization(this.app, () => this.settings.movieCustomization, () => !!this.settings.movieCustomizationInvalid));
+        this.register(bindMediaCustomization(this.app, () => this.settings));
+        this.register(bindWidgetActions(this));
         this.register(bindWishlist(this.app, () => !this.disposed && this.settings.wishlistEnabled === true));
         this.register(bindDocumentDefaults(this.app, () => this.settings.documentTemplates, () => this.settings.markdownOnlyNewNotes, () => this.settings.writeMarkdownGrade !== false));
         this.register(installErrorReporting(window));
@@ -440,6 +445,8 @@ export default class LibraryPlugin extends Plugin {
             if (ok && current()) {
                 hubsVerified = true;
                 refreshWishlist(this.app);
+                refreshMediaCustomization(this.app);
+                refreshMovieCustomization(this.app);
                 this.refreshSectionCommands?.();
                 this.refreshMediaPages?.();
                 refreshLiveWidgets(this.app);
@@ -710,15 +717,24 @@ export default class LibraryPlugin extends Plugin {
             throw new Error('Library: runtime is not ready');
     }
     async onExternalSettingsChange(sortedOnly = false) {
+        const startup = this.startupGeneration, ready = this.readyPromise;
+        if (this.disposed || !ready) return;
+        // The host can notify while startup is pending or the plugin is unloading.
+        // Reserve full refresh ownership now, without waiting for a later startup.
         const refresh = sortedOnly ? 0 : ++this.settingsRefreshStarted;
         const folderSnapshot = sortedOnly ? undefined : this.mediaFolderSettings.beginSnapshot();
+        const alive = () => !this.disposed && startup === this.startupGeneration && ready === this.readyPromise;
+        const current = () => alive() && this.runtimeReady && (sortedOnly || refresh === this.settingsRefreshStarted);
+        const failed = (error: unknown) => {if (alive()) throw error;};
         try {
-            await this.requireReady();
+            if (!await ready.catch(failed) || !current()) return;
             const token = this.sortedHost.beginSnapshot();
-            const saved: unknown = await this.loadData();
-            await this.requireReady();
-            if (folderSnapshot !== undefined) await this.mediaFolderSettings.applySnapshot(folderSnapshot, saved);
-            if (this.disposed || (!sortedOnly && refresh < this.settingsRefreshSettled)) return;
+            const saved: unknown = await this.loadData().catch(failed);
+            if (!current()) return;
+            if (folderSnapshot !== undefined) {
+                await this.mediaFolderSettings.applySnapshot(folderSnapshot, saved).catch(failed);
+                if (!current()) return;
+            }
             const next = normalizeSettings(saved);
             this.sortedHost.applySnapshot(token, next.sorted);
             if (sortedOnly) {
@@ -730,6 +746,8 @@ export default class LibraryPlugin extends Plugin {
             const cacheEcho = folderSnapshot !== undefined && this.mediaFolderSettings.isCacheEcho(folderSnapshot);
             if (!cacheEcho) this.settings = {...next, sorted: this.settings.sorted};
             refreshWishlist(this.app);
+            const mediaChanged = refreshMediaCustomization(this.app);
+            if (refreshMovieCustomization(this.app) || mediaChanged) this.refreshMediaPages?.();
             this.tvAiring?.setEnabled(this.settings.checkTvEpisodes === true);
             this.refreshSectionCommands?.();
             this.hidden.changed();
@@ -739,7 +757,6 @@ export default class LibraryPlugin extends Plugin {
             if (!cacheEcho && this.settingTab?.containerEl.isConnected) this.settingTab.refresh();
         } finally {
             if (folderSnapshot !== undefined) this.mediaFolderSettings.finishSnapshot(folderSnapshot);
-            this.settingsRefreshSettled = Math.max(refresh, this.settingsRefreshSettled);
         }
     }
     /** Reserve the startup snapshot before layout. A full refresh begun later supersedes it. */

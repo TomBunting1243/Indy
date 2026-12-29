@@ -4,7 +4,9 @@ import {vi} from 'vitest';
 import {HiddenStore} from '../src/hidden-store';
 import {MediaFolderSettings} from '../src/media-folder-settings';
 import {normalizeSettings} from '../src/settings-model';
+import {refreshMediaCustomization} from '../src/media-customization';
 import {refreshWishlist} from '../src/wishlist';
+import {refreshMovieCustomization} from '../src/movie-customization';
 import {createSortedStoreHost, type SortedStoreHost} from '../src/sorted-store-host';
 import {sortedHostHarness} from './sorted-host-harness';
 
@@ -14,7 +16,7 @@ const plugin = source.statements.find((node): node is ts.ClassDeclaration => ts.
 const method = plugin.members.find((node): node is ts.MethodDeclaration => ts.isMethodDeclaration(node) && node.name.getText(source) === 'onExternalSettingsChange')!;
 const field = (name: string) => plugin.members.find((node): node is ts.PropertyDeclaration => ts.isPropertyDeclaration(node) && node.name.getText(source) === name)!;
 const compiled = ts.transpileModule(`class ProductionReload {${method.getText(source)}}`, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None}}).outputText;
-const prototype = new Function('normalizeSettings', 'useQaPlans', 'refreshWishlist', `${compiled}; return ProductionReload.prototype;`)(normalizeSettings, () => {}, refreshWishlist) as {onExternalSettingsChange(sortedOnly?: boolean): Promise<void>};
+const prototype = new Function('normalizeSettings', 'useQaPlans', 'refreshWishlist', 'refreshMovieCustomization', 'refreshMediaCustomization', `${compiled}; return ProductionReload.prototype;`)(normalizeSettings, () => {}, refreshWishlist, refreshMovieCustomization, refreshMediaCustomization) as {onExternalSettingsChange(sortedOnly?: boolean): Promise<void>};
 const factorySource = ts.transpileModule(`function productionHost() {return ${field('sortedHost').initializer!.getText(source)};}`, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None}}).outputText;
 const folderSource = ts.transpileModule(`function productionFolders() {return ${field('mediaFolderSettings').initializer!.getText(source)};}`, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None}}).outputText;
 const folderFactory = new Function('MediaFolderSettings', `${folderSource}; return productionFolders;`)(MediaFolderSettings) as () => MediaFolderSettings;
@@ -23,7 +25,8 @@ export const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 export function settingsReloadHarness(initial: Record<string, string[]> = {'a.md': ['before']}) {
     const context = {settings: normalizeSettings({sorted: structuredClone(initial), hoverCards: false}), sortedHost: undefined as unknown as SortedStoreHost,
-        settingsRefreshStarted: 0, settingsRefreshSettled: 0, mediaFolderSettings: undefined as unknown as MediaFolderSettings,
+        startupGeneration: 1, readyPromise: Promise.resolve(true), runtimeReady: true,
+        settingsRefreshStarted: 0, mediaFolderSettings: undefined as unknown as MediaFolderSettings,
         get disposed(): boolean {return !h.active();},
         app: {vault: {adapter: undefined as unknown as ReturnType<typeof sortedHostHarness>['adapter'], configDir: 'fixture'}},
         saveSettings: async () => {throw Error('Unexpected settings initialization');},
