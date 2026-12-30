@@ -1823,6 +1823,7 @@ body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data
   }
   body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-checkup-rating {
     flex: 1 1 320px;
+    align-self: flex-end;
     min-width: 0;
   }
   body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-checkup-rating .setting-item {
