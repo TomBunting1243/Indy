@@ -19,7 +19,7 @@ export async function fetchScreenshots(provider: ScreenshotProvider | undefined,
     const id = Number(igdbId);
     if (!/^\d+$/u.test(igdbId) || !Number.isSafeInteger(id) || id <= 0) throw new Error('This game has no valid IGDB ID');
     check();
-    if (typeof provider?.request !== 'function') throw new Error('The Library IGDB provider is unavailable');
+    if (typeof provider?.request !== 'function') throw new Error('The Indy IGDB provider is unavailable');
     const rows = await provider.request('games', `fields id,name,screenshots.image_id; where id = ${id}; limit 1;`);
     check();
     const invalid = 'Invalid IGDB screenshot response';

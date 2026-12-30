@@ -344,7 +344,7 @@ export default class LibraryPlugin extends Plugin {
     private artSourcePromise?: Promise<ArtSources>;
     private defaultArtSources(): Promise<ArtSources> {
         return (this.artSourcePromise ??= loadChunk<LibraryViews>('library-views').then(chunk => {
-            if (!this.api) throw new Error('Library is still loading');
+            if (!this.api) throw new Error('Indy is still loading');
             return chunk.createArtSources(this.app, this.api.providers);
         }));
     }

@@ -61,7 +61,7 @@ async function prepare(source: SnapshotSource, safeFailure: (error: unknown) => 
     requireCurrent(files.length && selected.size === files.length && new Set(files.map(f => pathKey(f.path))).size === files.length, 'The selection is empty or contains duplicates.');
     const live = () => active() && target.current();
     const checkSource = (stage: string, created?: TFile, verified?: ReadonlySet<TFile>) => {
-        requireCurrent(active(), 'Library closed during the review.');
+        requireCurrent(active(), 'Indy closed during the review.');
         requireCurrent(target.current(), 'The selected media folder changed.');
         if (!current(Boolean(verified?.size), created, verified)) {
             const reason = source.failureReason?.() || (source.expected ? 'This title or its folder changed. Reopen Add to playlist.' : 'The search changed.');

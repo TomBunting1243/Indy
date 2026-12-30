@@ -65,7 +65,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
             .map((file) => ({ file, frontmatter: (typeof tp.user.addFrontmatter === "function" ? tp.user.addFrontmatter(file) : app.metadataCache.getFileCache(file)?.frontmatter || {}) }))
             .filter((row) => String(row.frontmatter.Type || "game").toLowerCase() === "game")));
         const localNotes = scope?.localRows ?? gameNotes;
-        const missingIgdb = "Library’s IGDB provider is unavailable";
+        const missingIgdb = "Indy’s IGDB provider is unavailable";
         const igdbProvider = (method) => {
             const provider = tp.user.addProviders()?.igdb;
             if (typeof provider?.[method] !== "function") throw new Error(missingIgdb);

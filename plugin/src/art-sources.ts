@@ -187,7 +187,7 @@ export function createArtSources(app: App, providers: ReturnType<typeof createPr
                 if (kind === 'game') {const art = await providers.igdb.art(identity.id); return igdbArt(art.cover, art.artworks);}
                 return tmdbArt(await providers.tmdb.images(kind === 'movie' ? 'movie' : 'tv', identity.id, identity.season), role);
             } catch (error) {
-                if ((error as {code?: string}).code === 'credentials') throw new Error(kind === 'game' ? 'IGDB isn’t set up in Library’s settings' : 'TMDB isn’t set up in Library’s settings');
+                if ((error as {code?: string}).code === 'credentials') throw new Error(kind === 'game' ? 'IGDB isn’t set up in Indy’s settings' : 'TMDB isn’t set up in Indy’s settings');
                 throw error;
             }
         },

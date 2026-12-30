@@ -146,7 +146,7 @@ export class EditorSurfaces extends Component {
   try{
    const ready=await this.ready();
    if(this.disposed||active?.()===false)return;
-   if(!ready)throw new Error('Library is still loading');
+   if(!ready)throw new Error('Indy is still loading');
    await action();
   }catch(error){showFailure(error);}finally{this.busy=false;}
  }
@@ -315,7 +315,7 @@ export class EditorSurfaces extends Component {
  async completeMonth(file:TFile,context:CompletionMonth):Promise<unknown>{
  const snapshot=completionMonth(context.medium,context.month,context.label),path=file.path,medium=snapshot?.medium,portOf=()=>medium==='movie'?this.movieCompletion:medium==='book'?this.bookCompletion:undefined,port=portOf();
  const check=()=>{const media=editorMedia(this.app,file);if(this.disposed||!snapshot||(medium!=='movie'&&medium!=='book')||!completionMonthDraft(snapshot,tvToday())||!(path.startsWith('Library/')||medium==='book'&&this.live(file)?.scopedBook)||file.path!==path||this.app.vault.getFileByPath(path)!==file||media?.medium!==medium||!this.completionMonthFor(medium)||!port||portOf()!==port)throw new Error(medium==='book'?'Book logging is unavailable':'Movie logging is unavailable');};
- check();if(!await this.ready())throw new Error('Library is still loading');check();
+ check();if(!await this.ready())throw new Error('Indy is still loading');check();
  // Each medium's adapter revalidates history/bytes and owns its guarded Save/Undo.
  return port!(file,snapshot!);
  }

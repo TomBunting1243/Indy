@@ -44,7 +44,7 @@ export interface GameBridgeDeps {
     alive(): boolean;
 }
 const SUPPORTED: ReadonlySet<string> = new Set(['setStatus', 'rate', 'favorite', 'game', 'note:note', 'playlist', 'update-info', 'stills', 'platform', 'playthrough', 'downloaded']);
-const GONE = 'Library unloaded or the note was replaced';
+const GONE = 'Indy unloaded or the note was replaced';
 /** Stated omissions (G8 contract D): the curated-upcoming button only works on curated list notes. */
 export const GAME_OMITTED = ['Add curated source item to upcoming'];
 
