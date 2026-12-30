@@ -10,6 +10,11 @@ import {stringValue} from './lens';
 import {libraryMatch, type ListLocalMatches} from './list-add';
 import type {MediaRow} from './lens-index';
 import type {CreationRequest} from './media-creation';
+import {movieSettings} from './movie-creation-settings';
+
+export class MovieListSettingsChanged extends Error {
+    constructor() {super('Movie settings changed · find titles again');}
+}
 
 export type MovieListReview = Awaited<ReturnType<typeof reviewMoviesForList>>;
 const reservedPositions = new WeakMap<TFolder, number>();
@@ -17,6 +22,13 @@ const reservedPositions = new WeakMap<TFolder, number>();
 /** Find and Add share one confirmed folder, the same reviewed files and the production Movie writer. */
 export async function reviewMoviesForList(app: App, readSelection: () => MediaFolderRevision, active: () => boolean, finding: () => boolean) {
     const {vault} = app, scope = captureMovieCreationScope(vault, readSelection);
+    // Existing-only playlist membership needs no creation settings. Keep it
+    // available even when a damaged template prevents new Movie creation.
+    const signature = () => {
+        try {return movieSettings(app).signature;}
+        catch {return undefined;}
+    };
+    const movieSettingsSnapshot = signature();
     const changed = () => new Error('Library: Movies folder contents changed · find titles again');
     const check = () => {
         if (!active()) throw new Error('Library: Add from a list is unavailable');
@@ -89,9 +101,10 @@ export async function reviewMoviesForList(app: App, readSelection: () => MediaFo
         if (!requests.length || requests.length > 50) throw new Error('Library: add between 1 and 50 titles');
         const {MediaCreationWriter} = await import('./media-creation');
         checkSave(); checkCollection();
+        if (movieSettings(app).signature !== movieSettingsSnapshot) throw new MovieListSettingsChanged();
         const writer = new MediaCreationWriter(app, 'movie', 'production', active, undefined, scope);
         const docs = await Promise.all(requests.map(({metadata, status, today}) => writer.prepare({
-            metadata, status, today, medium: 'movie', ...(status === 'Queue' ? {queuePosition: reservePosition()} : {}),
+            metadata, status, today, movieSettingsSnapshot, medium: 'movie', ...(status === 'Queue' ? {queuePosition: reservePosition()} : {}),
             ...(link ? {details: {playlistLinks: [link]}} : {}),
         } as CreationRequest, playlists)));
         let started = false;

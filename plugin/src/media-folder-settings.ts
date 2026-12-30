@@ -245,9 +245,10 @@ export class MediaFolderSettings {
     }
 
     async saveOrdinary(): Promise<void> {
-        const observed = this.observed;
-        const model = this.storage.settings();
+        let observed = this.observed;
+        let model = this.storage.settings();
         const request = SettingsEdit.take(model);
+        const original = request?.source === 'customize' ? JSON.stringify(normalizeSettings(model)) : undefined;
         await this.storage.ready();
         // A request made while loading must use the restored model, never the initial defaults.
         let image = normalizeSettings(this.storage.settings());
@@ -260,9 +261,20 @@ export class MediaFolderSettings {
             for (const earlier of preceding) if (earlier.confirmed) earlier.apply(image);
             const {adapter} = this.storage.vault();
             const path = this.storage.path();
-            const requireCurrent = () => {
+            const requireCurrent = (beforeOffer = true) => {
                 if (!this.storage.active()) throw new Error('Library settings storage is closed');
-                if ((request && this.storage.settings() !== model) || this.observed.unreadable || observed.unreadable ||
+                if (request && this.storage.settings() !== model) {
+                    // A full reload of our own previous save replaces the model.
+                    // Follow only a completed, equivalent snapshot before publication.
+                    const current = this.storage.settings();
+                    if (!beforeOffer || original === undefined || this.pendingRefresh !== undefined || this.awaitingReadback ||
+                        this.observed.model !== current || observed.incomplete || this.observed.incomplete ||
+                        observed.unreadable || typeof observed.preferences !== 'string' || observed.preferences !== this.observed.preferences ||
+                        JSON.stringify(normalizeSettings(model)) !== original || JSON.stringify(normalizeSettings(current)) !== original) changed();
+                    model = current;
+                    observed = this.observed;
+                }
+                if (this.observed.unreadable || observed.unreadable ||
                     (!request && (this.observed.incomplete || observed.incomplete)) ||
                     (this.observed.model && this.observed.model !== this.storage.settings()) ||
                     (observed.preferences !== undefined && observed.preferences !== this.observed.preferences)) changed();
@@ -301,12 +313,18 @@ export class MediaFolderSettings {
                 }
                 let published: string | undefined;
                 const change = (text: string) => {
-                    requireCurrent();
+                    requireCurrent(published === undefined);
                     const data = document(text);
                     if (text !== beforeText) {
                         // Accept changes confined to the two independently owned fields.
                         const owners = (raw: Record<string, unknown>) => JSON.stringify([raw.mediaFolders, raw.sorted]);
                         if (owners(before) === owners(data) || JSON.stringify(ordinary(before)) !== JSON.stringify(ordinary(data))) changed();
+                    }
+                    // Customize reviews the folder choice too. Recheck the actual
+                    // preimage and the editor lifetime at the point of publication.
+                    if (request?.source === 'customize') {
+                        image = normalizeSettings(data);
+                        request.apply(image);
                     }
                     published = settingsDocumentText(editSettingsDocument(data, previous, ordinary(image)));
                     return published;
@@ -322,7 +340,7 @@ export class MediaFolderSettings {
                     // Advance its baseline only on exact readback, and still report
                     // the original interruption to the panel for guarded reload.
                     readback = await adapter.read(path);
-                    requireCurrent();
+                    requireCurrent(false);
                     interruption = {error};
                 }
                 if (readback !== published) changed();

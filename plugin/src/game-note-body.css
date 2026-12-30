@@ -115,6 +115,7 @@ h4.library-game-session:not(:where([data-library-plain] *, .markdown-source-view
     }
   }
   @container game-body (min-width: 561px) {
+    & section > .library-record-heading { display: block; }
     & section { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--fd-space-4); align-items: baseline; }
   }
 }

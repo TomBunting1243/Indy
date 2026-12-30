@@ -1,3 +1,4 @@
+import type {MovieValues} from './movie-customization';
 import {bookProviderIdentities,comparableBookId} from './book-provider-identities';
 import type {Vault} from 'obsidian';
 import {parseYaml,stringifyYaml} from 'obsidian';
@@ -6,7 +7,7 @@ import {renderBook,renderGame,type BookSeed,type FinishDraft,type MediaPageData}
 import type {IgdbGame} from './providers/types';
 export type CreationMedium='movie'|'book'|'game';
 export type CreationTarget='preview'|'production';
-export type CreationRequest=({medium:'movie';metadata:MovieMetadata;finish?:MovieLogResult;details?:MovieAddDetails;queuePosition?:number;reviewLater?:boolean}|{medium:'book';metadata:BookSeed;finish:FinishDraft;queuePosition?:number}|{medium:'game';metadata:IgdbGame&MediaPageData;finish:FinishDraft})&{status:string;today:string};
+export type CreationRequest=({medium:'movie';metadata:MovieMetadata;movieValues?:MovieValues;movieSettingsSnapshot?:string;finish?:MovieLogResult;details?:MovieAddDetails;queuePosition?:number;reviewLater?:boolean}|{medium:'book';metadata:BookSeed;finish:FinishDraft;queuePosition?:number}|{medium:'game';metadata:IgdbGame&MediaPageData;finish:FinishDraft})&{status:string;today:string;titleSettingsSnapshot?:string;pendingPlaylist?:string};
 export interface CreationDocument {readonly medium:CreationMedium;readonly target:CreationTarget;readonly path:string;readonly productionPath:string;readonly content:string;readonly before?:string;}
 export const CREATION_ROOTS={movie:'Library/Movies',book:'Library/Books',game:'Library/Video Games'} as const;
 export const CREATION_PREVIEWS={movie:'Projects/Library System/Media Pages/Movies',book:'Projects/Library System/Media Pages/Books',game:'Projects/Library System/Media Pages/Games'} as const;

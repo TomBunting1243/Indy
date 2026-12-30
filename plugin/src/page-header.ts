@@ -1,3 +1,9 @@
+import {requestWidgetEditor} from './widget-actions';
+import {summaryThreshold} from './title-widget-display';
+import {mediaLabelSignature,titleKind,type TitleKind} from './media-customization';
+import {appMovieWidgets,widgetEnabled,widgetRevision} from './widget-settings';
+import {movieCustomization} from './movie-customization';
+import {eligibleStatusMedium, statusChoiceText, statusText} from './movie-status-display';
 import {bindPlaylistHeader,unchangedPlaylistHeader} from './playlist-header-lifetime';
 import {gradeSnapshot, titleGrade, type GradeSnapshot} from './title-grade';
 import {button as kitButton} from './kit/button';
@@ -40,7 +46,7 @@ import {platformName} from './game-links';
 import {Keymap,Menu,Notice,Platform,setIcon,MarkdownView,type App,type Component,type TFile} from 'obsidian';
 import {GRADES,names as mediaNames,percent} from './media-lens-schemas';
 import {headerSearch,type SearchField} from './header-search';
-import {displayDate,displayGrade,displayStatus,episodeAct,gradeOffered} from './display-format';
+import {displayDate,displayGrade,episodeAct,gradeOffered} from './display-format';
 import {stringValue} from './lens';
 import {playlistRows,reviewTitlePlaylist,toggledPlaylists} from './production-playlists';
 import {noteDates,chipWhen,type NoteDates} from './header-dates';
@@ -126,6 +132,8 @@ export interface HeaderHistory {
  current:()=>boolean;
 }
 export interface HeaderDeps {
+ customize?(kind:TitleKind,widgetId:string,invoker:HTMLElement,current?:()=>boolean,quick?:boolean):void;
+ customizeMovieWidgets?(invoker:HTMLElement):void;
  bindHistory?(target:HeaderHistory):((invoker:HTMLButtonElement)=>void)|undefined;
  openLens?:(query:string,from:TFile)=>void;
  /** External selected Movie/Game display. No editor or legacy actions. */
@@ -337,6 +345,12 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   if(!current())return;
  }
  const kind=M.kindOf(file) as Kind,fm=M.fmOf(file),source=M.sourceOf(file);
+ const supported=titleKind(kind);
+ const option=(key:string,fallback=true)=>supported?widgetEnabled(app,kind,key):fallback;
+ const gradeText=(v:string)=>(option('title-badges.grade-label',false)?'Grade ':'')+displayGrade(v);
+ const movieWidgets=kind==='movie'?appMovieWidgets(app,movieCustomization(app).widgets):undefined;
+ const labelApp=eligibleStatusMedium(kind,fm,file.path)?app:undefined;
+ const statusLabel=(value:string)=>statusText(value,kind,labelApp);
  const bookCanReread=kind==='book'&&!M.isPreview?.(file)&&(!actions.supports||actions.supports('note:reread','book'));
  if(kind==='article'||kind==='book')frameRole(root,scope,kind);
  if(kind==='playlist'){
@@ -355,7 +369,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  }):undefined;
  const searchable=(key:SearchField,text:string,value:unknown=text):Linked=>{
   const item:Linked={text};
-  const search=medium&&deps.openLens&&text&&headerSearch(medium,key,value);
+  const search=(kind!=='movie'||option('linked-facts.search'))&&medium&&deps.openLens&&text&&headerSearch(medium,key,value);
   if(search)item.find=(host,icon)=>{
    const button=host.createEl('button',{cls:'lh-find'+(icon?' is-icon':''),attr:{type:'button','aria-label':search.label,title:search.label}});
    if(icon)setIcon(button,'search');else button.setText(text);
@@ -517,7 +531,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  }
  root.empty();
 
- const chain=Platform.isMobile&&!displayCurrent?crumbChain(kind,rich?[]:crumbs,path=>Boolean(app.vault.getFileByPath(path))):null;
+ const chain=option('header.crumbs')&&Platform.isMobile&&!displayCurrent?crumbChain(kind,rich?[]:crumbs,path=>Boolean(app.vault.getFileByPath(path))):null;
 
 
  const pageTitle=kind==='podcast-episode'?root.createEl('h1',{cls:'library-header-title is-page-title',text:title}):null;
@@ -527,7 +541,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  const seriesBanner=rich&&series&&seriesFile&&!ownBanner&&deps.images.display(series.display_banner??series.Banner??series.banner,'banner',seriesFile.path);
  const still=rich&&tv?guideStill(guide.current):'';
  const banner=ownBanner||still||seriesBanner;
- if(banner){const b=root.createDiv({cls:'library-header-banner'});const img=b.createEl('img',{attr:{src:banner,alt:'',decoding:'async'}});img.onerror=()=>{if(current())b.remove();};fadeIn(img,current);}
+ if(banner&&option('header.banner')){const b=root.createDiv({cls:'library-header-banner'});const img=b.createEl('img',{attr:{src:banner,alt:'',decoding:'async'}});img.onerror=()=>{if(current())b.remove();};fadeIn(img,current);}
 
 
  const id=root.createDiv({cls:'library-header-id'+((kind==='tv-episode'&&!rich)||kind==='youtube-video'?' is-episode':['podcast-show','podcast-episode','youtube-channel'].includes(kind)?' is-square':'')});
@@ -553,9 +567,12 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  if(chosen)candidates=[app.vault.getResourcePath(chosen),...candidates];
 
  const typo=()=>{if(kind==='article'||kind==='podcast'){cover.remove();root.addClass('is-coverless');return;}cover.empty();cover.addClass('is-typographic');if(kind==='podcast-episode')cover.addClass('is-icon-led');cover.createDiv({cls:'lh-typo-title',text:title});if(year)cover.createDiv({cls:'lh-typo-year',text:year});setIcon(cover.createDiv({cls:'lh-typo-icon'}),ICON[kind]);};
- if(candidates.length){let i=0;const img=cover.createEl('img',{attr:{alt:'',decoding:'async'}});img.onerror=()=>{if(!current())return;if(++i<candidates.length)img.src=candidates[i];else typo();};img.src=candidates[0];fadeIn(img,current);}else typo();
+ const showCover=option('header.cover');
+ if(supported)root.toggleClass('is-coverless',!showCover);
+ if(!showCover)cover.remove();
+ else if(candidates.length){let i=0;const img=cover.createEl('img',{attr:{alt:'',decoding:'async'}});img.onerror=()=>{if(!current())return;if(++i<candidates.length)img.src=candidates[i];else typo();};img.src=candidates[0];fadeIn(img,current);}else typo();
  const text=id.createDiv({cls:'library-header-text'});
- if((!chain||rich)&&crumbs.length){const c=text.createDiv({cls:'library-header-crumbs'});crumbs.forEach((crumb,i)=>{if(i)c.createSpan({cls:'lh-sep',text:'›'});renderLinked(c.createSpan(),app,[crumb],file.path);});}
+ if(option('header.crumbs')&&(!chain||rich)&&crumbs.length){const c=text.createDiv({cls:'library-header-crumbs'});crumbs.forEach((crumb,i)=>{if(i)c.createSpan({cls:'lh-sep',text:'›'});renderLinked(c.createSpan(),app,[crumb],file.path);});}
  if(!pageTitle){const h=text.createEl('h1',{cls:'library-header-title'+(title.length>32?' is-long':''),text:title});const displayYear=rich&&seasonYear||year;
   if(displayYear){const y=h.createSpan({cls:'library-header-year'});y.appendText(' ');renderLinked(y,app,[searchable('year',displayYear)],file.path);}if(rich)text.prepend(h);}
 
@@ -620,7 +637,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   }
  }
  let movieRelease:HTMLElement|undefined,movieGenres:HTMLElement|undefined;
- for(const f of facts){
+ if(option('header.facts'))for(const f of option('header.reverse',false)?[...facts].reverse():facts){
   if(!hasFact(f)||f===byline)continue;
   if(factEl.childElementCount)factEl.appendText(' ');
   const maker=!rich&&!factEl.childElementCount;
@@ -634,13 +651,13 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   else if('genres' in f){
    movieGenres=span;
    span.setText(f.genres);
-   const release=linkMovieGenres(span,file,deps.movieGenre,current);
+   const release=option('linked-facts.genres')&&linkMovieGenres(span,file,deps.movieGenre,current);
    if(release)scope.register(release);
   }
   else if('names' in f)renderNames(span,f.names,references!);
   else studioFact(span,app,root,file,f.studio);
  }
- if(rich&&kind==='movie'&&!displayCurrent)bindMovieDisplay(root,scope,movieRelease,movieGenres);
+ if(rich&&kind==='movie'&&!displayCurrent)bindMovieDisplay(root,scope,movieRelease,movieGenres,summaryThreshold(app,kind));
  if(controls&&next){
   const count=guide.episodes?.length??0,season=guide.season,note=next.note;
   const go=kind==='tv-show'&&original?()=>void run(original.run)
@@ -674,7 +691,9 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  if(nav&&(nav.prev||nav.next)){const n=(controls??text).createDiv({cls:'library-header-nav'});const add=(target:TFile|null|undefined,label:string,dir:'prev'|'next')=>{if(!target)return;const b=n.createEl('button',{cls:'library-header-navbtn is-'+dir,attr:{type:'button'}});nameHeaderAction(b,(dir==='prev'?'Previous episode':'Next episode')+' · '+label);if(dir==='prev')setIcon(b.createSpan({cls:'lh-btn-icon'}),'chevron-left');b.createSpan({cls:'lh-nav-label',text:label});if(dir==='next')setIcon(b.createSpan({cls:'lh-btn-icon'}),'chevron-right');b.addEventListener('click',()=>M.open(target,file));};add(nav.prev,nav.prevLabel??'',`prev`);add(nav.next,nav.nextLabel??'','next');}
  const context=series&&identity&&identity.seasonNumber!==null&&(kind==='tv-season'||identity.episodeNumber!==null)?
   {series,season:identity.seasonNumber,episode:identity.episodeNumber??undefined}:undefined;
- const links=externalLinks(kind,fm,title,year,context,rich);if(links.length||scores.length){
+ const links=externalLinks(kind,fm,title,year,context,rich);
+ if(option('header-links.alphabetical',false))links.sort((a,b)=>a.text.localeCompare(b.text));
+ if(links.length||scores.length){
   const ratings=marked&&scores.length?text.createDiv({cls:'lh-record-scores'}):null;
   const l=links.length||!ratings?(controls??text).createDiv({cls:'library-header-links'}):ratings;
   links.forEach(link=>l.createEl('a',{cls:'external-link',text:link.text,attr:{href:link.url!,target:'_blank',rel:'noopener'}}));
@@ -702,6 +721,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  const showRating=(value:string,g:string)=>can('rate')&&gradeOffered(kind,value,g,fm);
  const offerGrade=(value:string)=>{offeredStatus=value;if(gradeChip)gradeChip.hidden=!showRating(value,grade);};
  const watchedOn=kind==='tv-episode'?stringValue(fm['Date Watched']??''):'';
+ const moveQuick=!option('quick-note.shortcut')&&can('note:note');
  const addFavorite=()=>{const fav=(fm.Favorite??(displayCurrent&&kind==='game'?fm.favorite:undefined))===true,f=chip('is-favorite'+(fav?' is-on':''),'Favourite','heart');
   // The tap toggles from what the chip shows now, so a second tap is never lost to the render-time value.
   const pressed=(on:boolean)=>{
@@ -710,6 +730,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    nameHeaderAction(f,on?'Remove from favourites':'Add to favourites');
   };
   pressed(fav);
+  if(can('favorite')&&!option('title-badges.heart'))f.hidden=true;
   if(!can('favorite'))f.disabled=true;else f.addEventListener('click',()=>{const on=f.getAttribute('aria-pressed')!=='true';optimistic(f,()=>pressed(on),()=>pressed(!on),()=>actions.favorite ? actions.favorite(file,on) : actions.change(file,front=>{front.Favorite=on;},on?'Added to favourites':'Removed from favourites'));});};
  if(displayCurrent){
   const fact=(role:string,label:string,icon?:string)=>{
@@ -719,8 +740,8 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    item.createSpan({cls:'lh-chip-label',text:label});
   };
   const when=chipWhen(kind,status,dates);
-  if(status)fact('is-status is-'+tone(status),[displayStatus(status,kind),when?.text].filter(Boolean).join(' · '));
-  if(grade)fact('is-grade',displayGrade(grade));
+  if(status)fact('is-status is-'+tone(status),[statusLabel(status),when?.text].filter(Boolean).join(' · '));
+  if(grade)fact('is-grade',gradeText(grade));
   if(kind==='game')fact('is-platform',platformName(fm['Primary Platform']));
   if((kind==='movie'||kind==='game')&&actions.folderPersonal?.kind===kind&&actions.favorite&&can('favorite'))addFavorite();
   else if(fm.Favorite===true)fact('is-favorite is-on','Favourite','heart');
@@ -732,11 +753,11 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    if(can('tv:unwatched'))menu.addItem(i=>i.setTitle('Mark unwatched').setIcon('circle').onClick(()=>void run(()=>actions.tv('unwatched',file))));
    showMenu(menu,e,w);});
   scope.register(bindFinishDate(file,date=>{if(!dateCurrent())return false;setLabel(w,'Watched '+M.formatDate(date));return true;}));}
- if(PLAYS.has(kind)&&status){const s=chipsEl().createSpan({cls:'library-header-chip is-status is-static is-'+tone(status)});s.createSpan({cls:'lh-chip-label',text:displayStatus(status,kind)});}
- if(medium||kind==='tv-season'){const s=chip('is-status is-'+tone(status||'muted'),displayStatus(status,kind)||'Set status');
+ if(PLAYS.has(kind)&&status){const s=chipsEl().createSpan({cls:'library-header-chip is-status is-static is-'+tone(status)});s.createSpan({cls:'lh-chip-label',text:statusLabel(status)});}
+ if(medium||kind==='tv-season'){const s=chip('is-status is-'+tone(status||'muted'),statusLabel(status)||'Set status');
 
   let when=chipWhen(kind,status,dates);const whenEl=when?s.createSpan({cls:'lh-chip-when'}):null;if(when&&whenEl){s.addClass('has-when');whenEl.createSpan({cls:'lh-chip-dot',text:'·'});whenEl.createSpan({cls:'lh-chip-date',text:when.text});}
-  const nameStatus=()=>{const label=offeredStatus?'Status '+displayStatus(offeredStatus,kind):'Set status';
+  const nameStatus=()=>{const label=offeredStatus?'Status '+statusLabel(offeredStatus):'Set status';
    s.setAttr('aria-label',whenEl&&when?.text&&offeredStatus===status?label+' · '+when.text:label);};
   nameStatus();
   s.style.setProperty('--no-tooltip','true');
@@ -744,8 +765,8 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   s.createSpan({cls:'lh-chip-caret'}).appendChild(caret());
   if(!can('setStatus'))s.disabled=true;else s.addEventListener('click',e=>{const menu=new Menu();const playing=kind==='game'&&status==='In Progress';
    if(when?.menu){const line=when.menu;menu.addItem(i=>i.setTitle(line).setDisabled(true));menu.addSeparator();}
-   const showStatus=(v:string)=>{setLabel(s,displayStatus(v,kind)||'Set status');retone(s,v);offerGrade(v);whenEl?.toggle(v===status);nameStatus();};
-   for(const v of headerStatusChoices(kind,status,playing,actions,app))menu.addItem(i=>i.setTitle(displayStatus(v,kind)).setChecked(v===status).onClick(()=>{
+   const showStatus=(v:string)=>{setLabel(s,statusLabel(v)||'Set status');retone(s,v);offerGrade(v);whenEl?.toggle(v===status);nameStatus();};
+   for(const v of headerStatusChoices(kind,status,playing,actions,app))menu.addItem(i=>i.setTitle(labelApp?statusChoiceText(v,kind,labelApp,status):statusLabel(v)).setChecked(v===status).onClick(()=>{
     if((kind==='game'||v==='Wishlist')&&v===status)return;
     const move=isActiveGameMove(kind,status,v);
     optimistic(s,()=>{if(!move)showStatus(v);},()=>showStatus(status),async()=>{
@@ -758,16 +779,16 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    }));
    showMenu(menu,e,s);});
   if(!s.disabled)s.setAttr('aria-haspopup','menu');}
- if(medium||kind==='tv-episode'||(PLAYS.has(kind)&&!MARKS_ONLY.has(kind))||(kind==='tv-season'&&typeof actions.supports==='function')){const g=chip('is-grade'+(grade?'':' is-empty'),grade?displayGrade(grade):'Grade');gradeChip=g;offerGrade(status);g.createSpan({cls:'lh-chip-caret'}).appendChild(caret());
+ if(medium||kind==='tv-episode'||(PLAYS.has(kind)&&!MARKS_ONLY.has(kind))||(kind==='tv-season'&&typeof actions.supports==='function')){const g=chip('is-grade'+(grade?'':' is-empty'),grade?gradeText(grade):'Grade');gradeChip=g;offerGrade(status);g.createSpan({cls:'lh-chip-caret'}).appendChild(caret());
   const nameGrade=(v:string)=>g.setAttr('aria-label',v?'Grade '+displayGrade(v):'Grade');
   nameGrade(grade);
   g.style.setProperty('--no-tooltip','true');
-  const showGrade=(v:string)=>{setLabel(g,v?displayGrade(v):'Grade');nameGrade(v);g.toggleClass('is-empty',!v);g.hidden=!showRating(offeredStatus,v);};
+  const showGrade=(v:string)=>{setLabel(g,v?gradeText(v):'Grade');nameGrade(v);g.toggleClass('is-empty',!v);g.hidden=!showRating(offeredStatus,v);};
   if(!can('rate'))g.disabled=true;else g.addEventListener('click',e=>{const menu=new Menu();for(const v of GRADES)menu.addItem(i=>i.setTitle(displayGrade(v)).setChecked(v===grade).onClick(()=>optimistic(g,()=>showGrade(v),()=>showGrade(grade),()=>actions.rate(file,v,grade,gradeFields))));if(grade){menu.addSeparator();menu.addItem(i=>i.setTitle('Clear grade').onClick(()=>optimistic(g,()=>showGrade(''),()=>showGrade(grade),()=>actions.rate(file,undefined,grade,gradeFields))));}showMenu(menu,e,g);});
   if(!g.disabled)g.setAttr('aria-haspopup','menu');}
  if(medium||PLAYS.has(kind)||(['tv-season','tv-episode'].includes(kind)&&typeof actions.supports==='function'))addFavorite();
  // An episode's or video's Note shares the marks row and leaves the tools row.
- if(MARKS_ONLY.has(kind)&&can('note:note')){const n=chip('is-note','Note','sticky-note');n.addEventListener('click',()=>void run(()=>actions.noteControls(file,'note',n)));const c=app.metadataCache.getFileCache(file);if(hasQuickNote(c?.headings??[],c?.sections??[],await app.vault.cachedRead(file).catch(()=>''),fm['Quick Note']))n.addClass('is-on');}
+ if(!moveQuick&&MARKS_ONLY.has(kind)&&can('note:note')){const n=chip('is-note','Note','sticky-note');n.addEventListener('click',()=>void run(()=>actions.noteControls(file,'note',n)));const c=app.metadataCache.getFileCache(file);if(hasQuickNote(c?.headings??[],c?.sections??[],await app.vault.cachedRead(file).catch(()=>''),fm['Quick Note']))n.addClass('is-on');}
 
  if(kind==='game'){const current=platformName(fm['Primary Platform']),p=chip('is-platform'+(current?'':' is-empty'),current||'Platform',platformIcon(current));p.createSpan({cls:'lh-chip-caret'}).appendChild(caret());
   const setPlatform=actions.platform;
@@ -790,7 +811,8 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
 
 
  const act=primary||controls?root.createDiv({cls:'library-header-actions'}):chips??(text.lastElementChild as HTMLElement|null)??text;
- if(primary){const b=act.createEl('button',{cls:'mod-cta library-header-primary',attr:{type:'button'}});setIcon(b.createSpan({cls:'lh-btn-icon'}),primary.icon);b.createSpan({text:primary.text});const p=primary;b.addEventListener('click',()=>void run(async()=>p.run()));}
+ const moved=option('header-actions.primary')?null:primary;
+ if(primary&&!moved){const b=act.createEl('button',{cls:'mod-cta library-header-primary',attr:{type:'button'}});setIcon(b.createSpan({cls:'lh-btn-icon'}),primary.icon);b.createSpan({text:primary.text});const p=primary;b.addEventListener('click',()=>void run(async()=>p.run()));}
  const more=act.createEl('button',{cls:'library-header-more',attr:{type:'button'}});nameHeaderAction(more,'More actions for '+title);setIcon(more,'more-horizontal');more.createSpan({cls:'library-visually-hidden',text:'More'});
 
 
@@ -864,11 +886,11 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    jump('Playthroughs','list');jump('Journal',pen);jump('Screenshots','images');
   }
  }
- if(!MARKS_ONLY.has(kind)&&can('note:note'))tools.push({label:'Note',icon:'sticky-note',go:anchor=>void run(()=>actions.noteControls(file,'note',anchor)),on:hasQuickNote(cache?.headings??[],cache?.sections??[],movieText??await app.vault.cachedRead(file).catch(()=>''),fm['Quick Note'])});
+ if(!moveQuick&&!MARKS_ONLY.has(kind)&&can('note:note'))tools.push({label:'Note',icon:'sticky-note',go:anchor=>void run(()=>actions.noteControls(file,'note',anchor)),on:hasQuickNote(cache?.headings??[],cache?.sections??[],movieText??await app.vault.cachedRead(file).catch(()=>''),fm['Quick Note'])});
  if(revision&&!revision.valid())return;
- if(kind!=='tv-season'&&kind!=='tv-episode'&&can('playlist'))tools.push({label:'Playlist',icon:'list-plus',go:playlistMenu,on:titleRows().length>0});
+ if(kind!=='tv-season'&&kind!=='tv-episode'&&movieWidgets?.playlist!==false&&can('playlist'))tools.push({label:'Playlist',icon:'list-plus',go:playlistMenu,on:titleRows().length>0});
  // A mounted Stills menu still requires an explicit banner choice if Browse disappears.
- if(kind==='movie'){
+ if(movieWidgets?.stills){
   const legacy=()=>actions.stills&&can('stills');
   if(legacy())tools.push({label:'Stills',icon:hasStills?'images':'image-plus',go:anchor=>{
    if(!current())return;
@@ -883,6 +905,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
  }
  if(MARKS_ONLY.has(kind)&&actions.transcript&&can('transcript'))tools.push(transcriptTool({app,file,kind,title,speakers:stringValue(fm.Speakers??''),write:actions.transcript,run},readTranscript(fm,cache?.headings??[])));
  if(linkOut){const target=linkOut.url;tools.push({label:linkOut.label,icon:'external-link',go:()=>{window.open(target,'_blank','noopener');}});}
+ if(option('header-actions.reverse',false))tools.reverse();
  if(tools.length){
   // With no primary, the tools and More get an action row of their own (More leaves the chip row or the title line).
   const row=act.hasClass('library-header-actions')?act:root.createDiv({cls:'library-header-actions is-tools-only'});
@@ -996,12 +1019,24 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
   if(target){const link=root.createEl('a',{cls:'library-ab-document',text:'Full document',attr:{href:target}});link.addEventListener('click',event=>{event.preventDefault();if(/^https?:\/\//u.test(target))window.open(target);else void app.workspace.openLinkText(target,file.path);});}
  }
  if(footer)root.append(footer);
- if(kind==='article'){const summary=typeof fm.Summary==='string'?fm.Summary.trim():'';if(summary&&!notASummary(summary)){const host=root.createDiv({cls:'library-field-summary markdown-rendered'}),drawn=holdHeight(host,`${file.path}::article-summary`,deps.heights,scope,true);host.append(renderFieldSummary(summary));drawn();}}
+ if(kind==='article'){const summary=typeof fm.Summary==='string'?fm.Summary.trim():'';if(summary&&!notASummary(summary)){const host=root.createDiv({cls:'library-field-summary markdown-rendered'}),drawn=holdHeight(host,`${file.path}::article-summary`,deps.heights,scope,true);host.append(renderFieldSummary(summary,520,release=>scope.register(release)));drawn();}}
  if(revision&&!revision.valid())return;
 
  const moreMenu=(e?:MouseEvent,anchor:HTMLElement=more,content?:HTMLElement)=>{const menu=new Menu(),headings=(app.metadataCache.getFileCache(file)?.headings??[]).map(h=>h.heading);
   const jump=(heading:string)=>goToHeading(heading);
   const group=(items:Array<false|(()=>void)>)=>{const live=items.filter((item):item is ()=>void=>Boolean(item));if(!live.length)return;if((menu as unknown as {items:unknown[]}).items.length)menu.addSeparator();live.forEach(add=>add());};
+  // Hiding a shortcut changes its placement only. Keep the bridge's current
+  // permissions and the same membership picker (including existing playlists).
+  const favorite=root.querySelector<HTMLButtonElement>('.library-header-chip.is-favorite[hidden]');
+  group([
+   !!moved&&(()=>menu.addItem(i=>i.setTitle(moved.text).setIcon(moved.icon).onClick(()=>{if(current()&&(!need||moved!==original||!actions.supports||actions.supports(need,kind,need==='tv:review-next'&&!!actions.bindTvEpisode)))void run(async()=>moved.run());}))),
+   moveQuick&&(!controls||linkEnabled(preferences,tv?'tv':medium!,'Quick note'))&&(()=>menu.addItem(i=>i.setTitle('Quick note…').setIcon('sticky-note').onClick(()=>{if(current()&&can('note:note'))void run(()=>actions.noteControls(file,'note',anchor));}))),
+   !!favorite&&(()=>menu.addItem(i=>i.setTitle(favorite.getAttribute('aria-pressed')==='true'?'Remove from favourites':'Add to favourites').setIcon('heart').onClick(()=>{if(current()&&can('favorite'))favorite.click();}))),
+  ]);
+  if(movieWidgets)group([
+   !movieWidgets.playlist&&can('playlist')&&(()=>menu.addItem(i=>i.setTitle('Playlist…').setIcon('list-plus').onClick(()=>{if(current()&&can('playlist'))playlistMenu(anchor);}))),
+   !movieWidgets.stills&&!!actions.stills&&can('stills')&&(()=>menu.addItem(i=>i.setTitle('Browse stills…').setIcon('images').onClick(()=>{if(current()&&can('stills'))void run(()=>actions.stills!(file));}))),
+  ]);
   for(const rows of pageGroups({file,kind,status,fm,actions,current,gameScreenshots:!displayCurrent,reread:bookCanReread,primary:primary?.text,seasonDone,
    art:artPoster?choose:undefined,stills:headings.find(h=>/^(Stills|Screenshots)$/u.test(h)),jump})){
    group(rows.map(row=>()=>menu.addItem(item=>{
@@ -1019,6 +1054,7 @@ export async function renderPageHeader(root:HTMLElement,file:TFile,scope:Compone
    (kind==='article'||kind==='podcast')&&typeof actions.reviewed==='function'&&can('reading:reviewed')&&(()=>menu.addItem(i=>i.setTitle(fm.Reviewed===true?'Mark not reviewed':'Mark as reviewed').setIcon(fm.Reviewed===true?'circle':'check-circle').onClick(()=>void run(()=>actions.reviewed!(file,fm.Reviewed!==true))))),
   ]);
   group([
+   (supported&&!!deps.customize||!!movieWidgets&&!!deps.customizeMovieWidgets)&&(()=>menu.addItem(i=>i.setTitle(supported&&deps.customize?'Customize header…':'Customize widgets…').setIcon('sliders-horizontal').onClick(()=>{if(!current())return;if(supported&&deps.customize)deps.customize(kind,'header',more,current,can('note:note'));else deps.customizeMovieWidgets?.(more);}))),
    ()=>menu.addItem(i=>i.setTitle(root.closest('.library-show-properties')?'Hide properties':'Edit properties').setIcon('list').onClick(()=>toggleProperties())),
   ]);
 
@@ -1094,6 +1130,7 @@ async function mountWorkPlaylistHeader(root:HTMLElement,file:TFile,scope:Compone
    const fields=files.map(f=>[f.path,f.stat.ctime,f.stat.mtime,f.stat.size,app.metadataCache.getFileCache(f)?.frontmatter,
     f===file?undefined:page.cover(f)]);
    const key=JSON.stringify([folder?.path,folder?.medium,folder?.revision,folder===null,state.backlinkPaths,fields,state.next?.path,
+    widgetRevision(app,'playlist'),mediaLabelSignature(app),
     state.title,state.minutesLeft,state.verb,state.entries.map(e=>e.done),p.sorted.keys(file.path).has('following'),
     editablePlaylist(page),canCompletePlaylist(state,page),canAddPlaylistTitles(file,page),isCustomPlaylist(file,page),
     deps.actions.supports?.('note:note','playlist'),M.isPreview?.(file)]);
@@ -1118,7 +1155,7 @@ async function mountWorkPlaylistHeader(root:HTMLElement,file:TFile,scope:Compone
    if(issue){
     body.createEl('p',{cls:'setting-item-description',attr:{role:'status'},text:issue});
    }else{
-   const left=state.minutesLeft===null?'':state.minutesLeft<60?`${Math.round(state.minutesLeft)} min left`:`${Math.round(state.minutesLeft/60)}h left`;
+   const left=state.minutesLeft===null||!widgetEnabled(app,'playlist','playlist-header.remaining')?'':state.minutesLeft<60?`${Math.round(state.minutesLeft)} min left`:`${Math.round(state.minutesLeft/60)}h left`;
    text.createDiv({cls:'library-header-facts'}).createSpan({cls:'lh-fact is-maker is-long',text:state.total?`${state.done} of ${state.total} ${state.verb}${left?' · '+left:''}`:'No titles yet'});
    const chips=body.createDiv({cls:'library-header-chips'}),following=p.sorted.keys(file.path).has('following');
    const chip=(label:string,icon:string,cls='')=>{const b=chips.createEl('button',{cls:'library-header-chip '+cls,attr:{type:'button'}});setIcon(b.createSpan({cls:'lh-chip-icon'}),icon);b.createSpan({cls:'lh-chip-label',text:label});return b;};
@@ -1140,11 +1177,12 @@ async function mountWorkPlaylistHeader(root:HTMLElement,file:TFile,scope:Compone
     try{noteScope=capturePlaylistWrite(file,page);}catch{ /* Keep an unverified page read-only. */ }
    }
    const canComplete=()=>canCompletePlaylist(state,page);
-   if(!canComplete()&&!playlistCopyFiles(app,state).length)more.remove();
+   if(!deps.customize&&!canComplete()&&!playlistCopyFiles(app,state).length)more.remove();
    else more.setAttr('aria-haspopup','menu');
    more.addEventListener('click',()=>{
     if(!orderCurrent())return;
     const menu=menus.create(),done=fm['Playlist Completed']===true;
+    if(deps.customize)menu.addItem(i=>i.setTitle('Customize header…').setIcon('sliders-horizontal').onClick(()=>requestWidgetEditor(app,more,'playlist-header','playlist',orderCurrent)));
     const gameFolder=configuredGamePlaylistFolder(file,page),orderState=playlistState(app,file,gameFolder);
     if(orderCurrent()&&editablePlaylist(page)){
      const opened=openPlaylistAction(state,page);

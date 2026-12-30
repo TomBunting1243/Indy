@@ -1,3 +1,5 @@
+import {bindMediaCustomization, defaultCustomizationDraft, storedMediaCustomization} from '../src/media-customization';
+import {DEFAULT_SETTINGS} from '../src/settings';
 import {readFileSync} from 'node:fs';
 import * as feedback from '../src/save-feedback';
 import {bindWishlist} from '../src/wishlist';
@@ -164,7 +166,7 @@ function fixture() {
     });
     const addFile = (content: string, name = path) => m.addFile(name, content) as unknown as obsidian.TFile;
 
-    const addAndStart = async () => {
+    const addAndStart = async (destination = 'In progress') => {
         const prior = Object.getOwnPropertyDescriptor(DocumentFragment.prototype, 'createDiv');
         Object.defineProperty(DocumentFragment.prototype, 'createDiv', {value: HTMLElement.prototype.createDiv, configurable: true});
         cleanups.push(() => {
@@ -191,7 +193,7 @@ function fixture() {
         const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.jp-sheet button')]
             .find(el => !el.closest('[hidden]') && el.textContent === name)!.click();
         press('Add without lookup');
-        press('In progress');
+        press(destination);
         type('.jp-step input[aria-label="Title"]', 'Signal');
         expect(document.querySelector('.jp-step [role="status"]')?.textContent).toBe(path);
         press('Add and start…');
@@ -231,6 +233,21 @@ const log = async (date: string, hours: string, notes: string) => {
 };
 
 describe('Game sessions in a configured folder', () => {
+    it.each(['Add', 'folder'])('uses the selected Game status only for the %s start receipt', async route => {
+        const f = fixture(), draft = defaultCustomizationDraft();
+        draft.profiles.game.labels['In Progress'] = 'Underway';
+        const settings = {...DEFAULT_SETTINGS, mediaCustomization: storedMediaCustomization(draft)};
+        cleanups.push(bindMediaCustomization(f.app, () => settings));
+        if (route === 'Add') await f.addAndStart('Underway');
+        else {
+            const pending = f.bridge().playInFolder(f.addFile(fresh()), f.scope(), 'start');
+            await submit('start');
+            await pending;
+        }
+        expect(recentChanges().map(row => row.label)).toEqual(['Signal · Underway']);
+        expect(splitMediaFrontmatter(f.texts.get(path)!).fm.Status).toBe('In Progress');
+    });
+
     it('reopens the real Add and Start handoff for two sessions, then undoes them byte for byte', async () => {
         const f = fixture();
         const {file, backlog} = await f.addAndStart();

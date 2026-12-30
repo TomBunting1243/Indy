@@ -1,3 +1,4 @@
+import {mediaStatusLabel} from './media-customization';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {SettingGroup, type App, type TFile} from 'obsidian';
 import type {MediaRow} from './lens-index';
@@ -127,7 +128,7 @@ function renderChoices(deps: GameSortDeps, row: MediaRow, body: HTMLElement, ste
     const grid = body.createDiv({cls: 'library-one-choices'});
     const choice = (text: string, run: () => void) => grid.createEl('button', {text, attr: {type: 'button'}}).addEventListener('click', run);
     choice('Finished', () => step.redraw(screen => renderFinished(deps, row, screen, step, unskip, answer)));
-    choice('Still playing', () => step.commit(`${row.title} · Playing`, [answer.write({mode: 'start', date: '', retro: true}), ...unskip]));
+    choice('Still playing', () => step.commit(`${row.title} · ${mediaStatusLabel(deps.app, 'game', 'In Progress', 'Playing')}`, [answer.write({mode: 'start', date: '', retro: true}), ...unskip]));
     choice('Stopped', () => step.commit(`${row.title} · Stopped`, [answer.write({mode: 'abandon', date: '', retro: true}), ...unskip]));
     choice('No ending', () => step.attempt(`${row.title} · No ending`, answer.mark({[NO_ENDING]: true, [SKIPPED]: false}), {lockNavigation: true}));
     step.footer([{text: 'Skip', run: () => {if (wasSkipped) step.skip(); else step.attempt(`${row.title} · Skipped`, answer.mark({[SKIPPED]: true}), {lockNavigation: true});}}]);
@@ -149,7 +150,7 @@ function renderFinished(deps: GameSortDeps, row: MediaRow, body: HTMLElement, st
         {text: 'Back', run: () => step.redraw(screen => renderChoices(deps, row, screen, step, answer))},
         {text: 'Save', cta: true, run: () => {
             if (!whenValid(when, today)) {step.setError('Choose a date no later than today.'); return;}
-            const label = [row.title, 'Finished', when.value ? displayDate(when.value) : '', grade ? displayGrade(grade) : ''].filter(Boolean).join(' · ');
+            const label = [row.title, mediaStatusLabel(deps.app, 'game', 'Completed', 'Finished'), when.value ? displayDate(when.value) : '', grade ? displayGrade(grade) : ''].filter(Boolean).join(' · ');
             step.commit(label, [answer.write({mode: 'complete', date: when.value, grade, retro: true}), ...unskip]);
         }},
     ]);

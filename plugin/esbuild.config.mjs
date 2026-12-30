@@ -1,3 +1,4 @@
+import {combineStartup} from './combine-startup.mjs';
 import esbuild from 'esbuild';
 import {shareBundleStrings} from './bundle-strings.mjs';
 import {compactBundle} from './compact-bundle.mjs';
@@ -29,16 +30,20 @@ const setupStyles = [
 fs.writeFileSync(path.join(dist, 'styles.css'), `/* Library for Obsidian */\n${css}\n${sheetCss}\n${fs.readFileSync(path.join(root, 'src/settings.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/media-folder-dialog.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/library-setup.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/setup-metadata.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/title-history.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/bases.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/editor-surfaces.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/now-view.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/tv-sheets.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/page-header.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/quick-sheet.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/hub-selection.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/widgets.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/connections.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/more-like-this.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/page.css'), 'utf8')}\n${uiCss}\n${lensCss}\n${fs.readFileSync(path.join(root, 'src/dashboard.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/home.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/playlist.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/interaction.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/year.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/theater.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/watch-services.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/article-book-highlights.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/media-hub.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/kit-preview.css'), 'utf8')}\n/* Appearance overrides: start */\n${fs.readFileSync(path.join(root, 'src/fable-pass.css'), 'utf8')}\n/* Appearance overrides: end */\n${kitStyles(root)}\n${fs.readFileSync(path.join(root, 'src/personal-appearance.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/setup-appearance.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/owned-appearance.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/media-notes.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/media-sections.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/tv-note-body.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/game-note-body.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/title-note-body.css'), 'utf8')}\n${fs.readFileSync(path.join(root, 'src/provider-credits.css'), 'utf8')}\n${setupStyles}`);
 
 
+for (const name of ['movie-custom-editor', 'widget-custom-editor', 'special-widgets']) {
+  fs.appendFileSync(path.join(dist, 'styles.css'), '\n' + fs.readFileSync(path.join(root, 'src', name + '.css'), 'utf8'));
+}
 const buildId = buildIdentity.sourceBuildId(path.resolve(root, '..'));
 const define = {LIBRARY_FREEZE_CACHES: process.argv[2] === 'production' ? 'false' : 'true', LIBRARY_BUILD: JSON.stringify(buildId)};
 const production = process.argv[2] === 'production';
 // Cold note display needs the concrete syntax parser. Resolving the yaml
 // barrel here would also keep the full document writer in the startup graph.
-// Only narrow this one import, and prove it is the public browser Parser.
+// Only narrow these syntax-only imports, and prove it is the public browser Parser.
 const yamlParserPlugin = {name: 'yaml-parser', setup(build) {
   if (!production) return;
   build.onResolve({filter: /^yaml$/}, async args => {
-    if (args.importer !== path.join(root, 'src/media-frontmatter.ts')) return;
+    if (args.importer !== path.join(root, 'src/media-frontmatter.ts')
+      && args.importer !== path.join(root, 'src/title-yaml-guard.ts')) return;
     const options = {resolveDir: args.resolveDir, kind: args.kind};
     const entry = await build.resolve('yaml', options);
     const manifest = await build.resolve('yaml/package.json', options);
@@ -64,7 +69,7 @@ const ctx = await esbuild.context({
 });
 // Package the lazy split graph inside main.js: BRAT still installs only the trio.
 if (production) {
-  const result = await ctx.rebuild();
+  const result = await combineStartup(await ctx.rebuild());
   const packed = await packLazyBundle(result);
   const compact = await esbuild.transform(shareBundleStrings(packed.code), {minify: true, charset: 'utf8', target: 'es2022', format: 'cjs'});
   const {code, ...compaction}=compactBundle(compact.code, {poolProperties: true});
@@ -81,6 +86,6 @@ if (production) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
   manifest.plugin_runtime = {files:{'main.js':digest('main.js'),'styles.css':digest('styles.css')}};
   fs.writeFileSync(path.join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2)+'\n');
-  fs.writeFileSync(path.join(dist, 'standard-trio-proof.json'), JSON.stringify({buildId, assets:Object.fromEntries(['manifest.json','main.js','styles.css'].map(name => [name,digest(name)])), chunkInputs:chunkFiles, splitFiles:packed.sizes.map(row=>({...row,inputs:Object.keys(result.metafile.outputs[row.file].inputs)})), compaction}, null, 2)+'\n');
+  fs.writeFileSync(path.join(dist, 'standard-trio-proof.json'), JSON.stringify({buildId, assets:Object.fromEntries(['manifest.json','main.js','styles.css'].map(name => [name,digest(name)])), chunkInputs:chunkFiles, lazyPrefix:packed.lazyPrefix, splitFiles:packed.sizes.map(row=>({...row,inputs:Object.keys(result.metafile.outputs[row.file].inputs)})), compaction}, null, 2)+'\n');
   await ctx.dispose();
 } else {await ctx.rebuild(); await ctx.watch();}

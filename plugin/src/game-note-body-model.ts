@@ -90,7 +90,7 @@ function release(fm: Fields): string {
 
 /** Compare the actual company values, not just a Developer heading. Empty
  * template labels and a personal paragraph are not themselves credits. */
-function missingCompanies(fm: Fields, body: string, sections: ReturnType<typeof reviewHeadings>): GameFact[] {
+function missingCompanies(fm: Fields, body: string, sections: ReturnType<typeof reviewHeadings>, blocked?:ReadonlySet<string>) {
     const known = new Set<string>();
     const labels = (item: string) => {
         const names = [normal(item)];
@@ -115,19 +115,22 @@ function missingCompanies(fm: Fields, body: string, sections: ReturnType<typeof 
         });
     }
     const missing = (raw: unknown) => values(raw).filter(item => !labels(item).some(name => known.has(name)));
-    const developers = missing(fm.Developer), publishers = missing(fm.Publisher);
+    const developers = blocked?.has('developer')?[]:missing(fm.Developer);
+    const publishers = blocked?.has('publisher')?[]:missing(fm.Publisher);
     const credits: GameFact[] = [];
     if (developers.length && developers.length === publishers.length && developers.every(d => publishers.includes(d))) {
-        return [['Developer and publisher', developers]];
+        credits.push(['Developer and publisher', developers]);
+    } else {
+        if (developers.length) credits.push(['Developer', developers]);
+        if (publishers.length) credits.push(['Publisher', publishers]);
     }
-    if (developers.length) credits.push(['Developer', developers]);
-    if (publishers.length) credits.push(['Publisher', publishers]);
-    return credits;
+    const uncredited=(id:string,items:string[])=>values(id==='developer'?fm.Developer:fm.Publisher).length?[]:missing(items);
+    return {companies:credits,uncredited};
 }
 
 /** Supplement facts only where the note has no corresponding label. The
  * platform catalogue and the played-date ledger cannot identify an edition. */
-export function gameBodyFacts(text: string, fields: Fields) {
+export function gameBodyFacts(text: string, fields: Fields, show = (_key: string) => true, platform = false, blocked?:ReadonlySet<string>) {
     const fm = resolveFrontmatter(fields);
     const {body, sections, history, has, headings} = source(text);
     const progress: GameFact[] = [], details: GameFact[] = [];
@@ -147,25 +150,28 @@ export function gameBodyFacts(text: string, fields: Fields) {
     };
     if (!has('Progress', 'My progress')) {
         const total = decimal(fm['Time Played']), run = activeRun(history, fm, total);
-        if (run && run.hours !== null) {
+        if (platform) add(progress, 'Played on', fm['Primary Platform'], 'Primary platform', 'Playing on');
+        if (run && show('run') && !show('hours')) {
+            add(progress, 'Current playthrough', String(run.id), 'Current run', 'Playthrough ' + run.id);
+        } else if (run && run.hours !== null && show('run')) {
             const combined = total !== null && total > run.hours ? ' · ' + total + ' h in all' : '';
             add(progress, 'Playthrough ' + run.id, run.hours + ' h' + combined, 'Current run', 'Current playthrough');
-        } else if (total && Math.round(total * 10) / 10 !== total) {
+        } else if (total && show('hours') && (Math.round(total * 10) / 10 !== total || (run && !show('run')))) {
             // The header rounds to tenths. Retain a more precise recorded total.
             add(progress, 'Time played', total + ' h in all', 'Hours played');
         }
         const percent = decimal(fm['Completion Percentage']);
         // A replay can still carry the preceding completion's 100%.
-        if (percent !== null && percent < 100 && fm.Status === 'In Progress') {
+        if (show('completion') && percent !== null && percent < 100 && fm.Status === 'In Progress') {
             add(progress, 'Completion', percent + '%', 'Completion percentage', 'Progress');
         }
         const last = word(fm['Last Session Date']);
-        if (day(last) && (!history || gameTitleHistory(fm, body).some(row => row.label === 'Played' && row.date === last))) {
+        if (show('last') && day(last) && (!history || gameTitleHistory(fm, body).some(row => row.label === 'Played' && row.date === last))) {
             add(progress, 'Last session', displayDate(last), 'Last session date');
         }
     }
     if (!has('Game and copy')) {
-        add(details, 'Original release', release(fm), 'Release date', 'Release year', 'Released');
+        if (!blocked?.has('release_date') || fm['Original Release'] || fm['Original release']) add(details, 'Original release', release(fm), 'Release date', 'Release year', 'Released');
         const first = fm['First Platform'] ?? fm['First platform'], copy = fm['My Copy'] ?? fm['My copy'];
         add(details, 'First platform', first, 'Original platform');
         add(details, 'My copy', copy);
@@ -176,10 +182,10 @@ export function gameBodyFacts(text: string, fields: Fields) {
             add(details, 'Played on', fm['Primary Platform'], 'Primary platform', 'Playing on');
         }
         add(details, 'Owned platforms', fm['Owned Platforms']);
-        add(details, 'Platforms', fm.Platforms, 'Available platforms');
-        if (values(fm.Genres).length > 2) add(details, 'Genres', fm.Genres, 'Genre');
+        if (!blocked?.has('platforms')) add(details, 'Platforms', fm.Platforms, 'Available platforms');
+        if (!blocked?.has('genres') && values(fm.Genres).length > 2) add(details, 'Genres', fm.Genres, 'Genre');
     }
-    const companies = missingCompanies(fm, body, sections);
+    const companies = missingCompanies(fm, body, sections,blocked);
     const title = !has('Details') ? 'Details' : !has('Game and copy') ? 'Game and copy' : 'Companies';
-    return {progress, details, companies, title};
+    return {progress, details, ...companies, title};
 }

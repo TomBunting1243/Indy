@@ -1,25 +1,86 @@
 import path from 'node:path';
-import {deflateSync} from 'node:zlib';
+import {constants, createDeflate, deflateSync, inflateSync} from 'node:zlib';
 import {execFileSync} from 'node:child_process';
 
-// Use the operating system compressor for byte comparisons across Node distributions.
-// Development builds need only Node. The release check also needs Python 3.
-function compressPayload(code) {
-    if (process.env.LIBRARY_SYSTEM_ZLIB !== '1') return deflateSync(code, {level: 9});
-    // Read an exact byte count. Some hosts keep the input pipe open during a synchronous build.
-    const input = Buffer.from(code);
-    const compress = [
-        'import sys, zlib',
-        'length = int(sys.argv[1])',
-        'data = sys.stdin.buffer.read(length)',
-        'if len(data) != length: raise EOFError("Incomplete bundle input")',
-        'sys.stdout.buffer.write(zlib.compress(data, 9))',
-    ].join('\n');
-    return execFileSync('python3', ['-c', compress, String(input.length)],
-        {input, maxBuffer: 16 * 1024 * 1024, timeout: 30000});
-}
 import {transform} from 'esbuild';
 import ts from 'typescript';
+
+// A stable sort keeps split order for equally representative factory sizes.
+// This is an opaque byte prefix. The last character can be incomplete.
+export function lazyPrefix(bodies) {
+    if (bodies.length < 16 || bodies.reduce((size, body) => size + body.length, 0) < 65536) return Buffer.alloc(0);
+    const distance = body => Math.abs(body.length - 4200);
+    return Buffer.concat([...bodies].sort((a,b) => distance(a) - distance(b)), 20480);
+}
+
+// System zlib is used for release comparisons across Node distributions.
+// Some hosts keep stdin open, so read exactly the specified byte count.
+function systemDeflate(prefix, body) {
+    const input = Buffer.concat([prefix, body]);
+    const compress = [
+        'import sys, zlib',
+        'size, length = map(int, sys.argv[1:])',
+        'data = sys.stdin.buffer.read(length)',
+        'if len(data) != length: raise EOFError("Incomplete bundle input")',
+        'z = zlib.compressobj(9)',
+        'head = z.compress(data[:size]) + z.flush(zlib.Z_SYNC_FLUSH) if size else b""',
+        'tail = z.compress(data[size:]) + z.flush()',
+        'sys.stdout.buffer.write(len(head).to_bytes(4, "big") + head + tail)',
+    ].join('\n');
+    const output = execFileSync('python3', ['-c', compress, String(prefix.length), String(input.length)],
+        {input, maxBuffer: 16 * 1024 * 1024, timeout: 30000});
+    const end = 4 + output.readUInt32BE(0);
+    if (end >= output.length || (end > 4) !== !!prefix.length) throw Error('Invalid system deflate output');
+    return {head: output.subarray(4,end), tail: output.subarray(end)};
+}
+
+// Each body gets a complete stream, including the checksum over both parts.
+// Z_SYNC_FLUSH creates the same byte-aligned boundary in every stream.
+function compressPayload(prefix, body, system) {
+    if (system) return systemDeflate(prefix, body);
+    if (!prefix.length) return {head: prefix, tail: deflateSync(body, {level: 9})};
+    return new Promise((resolve, reject) => {
+        const stream = createDeflate({level: 9}), chunks = [];
+        stream.on('error', reject);
+        stream.on('data', chunk => chunks.push(chunk));
+        stream.write(prefix);
+        stream.flush(constants.Z_SYNC_FLUSH, () => {
+            const head = Buffer.concat(chunks);
+            chunks.length = 0;
+            stream.on('end', () => resolve({head, tail: Buffer.concat(chunks)}));
+            stream.end(body);
+        });
+    });
+}
+
+// Compare the decoded bytes to the actual linked input, including on the
+// independent path. A valid stream for the wrong factory must fail the build.
+export function verifyLazyPayload(prefix, body, head, tail) {
+    if (!tail.length || !!head.length !== !!prefix.length) throw Error('Invalid lazy payload boundary');
+    const bytes = Buffer.concat([head,tail]);
+    const {buffer, engine} = inflateSync(bytes, {info:true, maxOutputLength:prefix.length + body.length});
+    if (engine.bytesWritten !== bytes.length || !buffer.subarray(0,prefix.length).equals(prefix) ||
+        !buffer.subarray(prefix.length).equals(body)) throw Error('Lazy payload differs from factory');
+}
+
+async function packPayloads(deferred, payloads) {
+    const prefix = lazyPrefix(deferred.map(row => row.body));
+    const system = process.env.LIBRARY_SYSTEM_ZLIB === '1';
+    let common, encoded = '';
+    for (const {body, size} of deferred) {
+        const {head, tail} = await compressPayload(prefix, body, system);
+        if (!common) {
+            encoded = prefix.length ? encodeLazyPayload(head) : '';
+            common = encoded ? Buffer.from(decodeLazyPayload(encoded)) : Buffer.alloc(0);
+        }
+        if (!common.equals(head)) throw Error('Inconsistent compressed lazy prefix');
+        const packed = encodeLazyPayload(tail);
+        verifyLazyPayload(prefix, body, common, decodeLazyPayload(packed));
+        payloads[size.runtimeId] = packed;
+        size.storedBytes = packed.length;
+    }
+    return {encoded, rawBytes:prefix.length, storedBytes:encoded.length};
+}
 
 // Z85 uses only ASCII characters that need no escaping in a JS string literal.
 // One padding digit precedes the data and five digits encode its CRC-32.
@@ -202,39 +263,8 @@ function shareEagerExportLoops(code) {
     return parts.join('');
 }
 
-// Esbuild normally emits this exact prefix with different local names.
-// Store A–M once per module inside the checksummed payload. This is a text
-// codec only. Any other variation keeps the original code.
-const lazyPrologue = 'var A=Object.defineProperty;var B=Object.getOwnPropertyDescriptor;var C=Object.getOwnPropertyNames;'
-    + 'var D=Object.prototype.hasOwnProperty;var E=(F,G)=>{for(var H in G)A(F,H,{get:G[H],enumerable:!0})},'
-    + 'I=(F,G,H,J)=>{if(G&&typeof G=="object"||typeof G=="function")for(let K of C(G))!D.call(F,K)&&K!==H&&'
-    + 'A(F,K,{get:()=>G[K],enumerable:!(J=B(G,K))||J.enumerable});return F};var L=F=>I(A({},"__esModule",{value:!0}),F);'
-    + 'var M={};E(M,{';
-const prologueWords = lazyPrologue.match(/[\w$]+/gu);
-const nameOffsets = [...'ABCDEFGHIJKLM'].map(key => prologueWords.indexOf(key));
-
-function renderPrologue(names) {
-    return lazyPrologue.replace(/\b[A-M]\b/gu, key => names[key.charCodeAt(0) - 65]);
-}
-
-export function restoreLazySource(text) {
-    if (!text.startsWith('\0')) return text;
-    const end = text.indexOf('\0', 1);
-    return renderPrologue(text.slice(1, end).split(',')) + text.slice(end + 1);
-}
-
-export function compactLazySource(code) {
-    // Read only a bounded prefix. The emitted names can span several characters.
-    const words = code.slice(0, 1024).match(/[\w$]+/gu) ?? [];
-    const names = nameOffsets.map(offset => words[offset]);
-    const prefix = renderPrologue(names);
-    const text = code.startsWith(prefix) ? '\0' + names.join(',') + '\0' + code.slice(prefix.length) : code;
-    if (restoreLazySource(text) !== code) throw Error('Library: lazy source mismatch');
-    return text;
-}
-
 // These are the only modules resolved by the host, including inside lazy factories.
-const hostModules = ['obsidian', '@codemirror/view', '@codemirror/state', '@codemirror/language'];
+export const hostModules = ['obsidian', '@codemirror/view', '@codemirror/state', '@codemirror/language'];
 
 // Only rewrite actual dependency specifiers. A path in a user's example, a
 // property key or a regular expression must remain byte-for-byte the same.
@@ -316,19 +346,21 @@ export async function packLazyBundle(result, {entry = 'dist/main.js', minify = t
     visit(entry);
     const files = new Map(result.outputFiles.map(file => [path.basename(file.path), file.text]));
     if (files.size !== result.outputFiles.length) throw Error('Split filename collision');
-    const factories = [], payloads = {}, graph = {}, sizes = [];
+    const factories = [], payloads = {}, graph = {}, sizes = [], deferred = [];
     for (const [name, output] of Object.entries(outputs)) {
         const source = files.get(path.posix.basename(name));
         if (source === undefined || !name.endsWith('.js')) throw Error(`Unexpected split output: ${name}`);
         const rewritten = linkSplit(source, name, output.imports, ids);
         const {code} = await transform(rewritten, {format: 'cjs', platform: 'browser', target: 'es2022', minify, charset: 'utf8'});
         graph[id(name)] = dependencies(name).map(id);
-        const packed = eager.has(name) ? null : encodeLazyPayload(compressPayload(compactLazySource(code)));
-        if (packed === null) factories.push(`${JSON.stringify(id(name))}:function(module,exports,require,__folioImport){${code}\n}`);
-        else payloads[id(name)] = packed;
+        const startup = eager.has(name), factoryBytes = Buffer.byteLength(code);
         const hostImports = [...new Set(output.imports.filter(row => row.external).map(row => row.path))].sort();
-        sizes.push({file: name, hostImports, runtimeId: id(name), startup: packed === null, splitBytes: Buffer.byteLength(source), factoryBytes: Buffer.byteLength(code), storedBytes: packed === null ? Buffer.byteLength(code) : packed.length});
+        const size = {file: name, hostImports, runtimeId: id(name), startup, splitBytes: Buffer.byteLength(source), factoryBytes, storedBytes: factoryBytes};
+        sizes.push(size);
+        if (startup) factories.push(`${JSON.stringify(id(name))}:function(module,exports,require,__folioImport){${code}\n}`);
+        else deferred.push({body: Buffer.from(code), size});
     }
+    const {encoded, ...lazyPrefix} = await packPayloads(deferred,payloads);
     const runtime = `
 const __folioFactories={${factories.join(',\n')}};
 const __folioPacked=${JSON.stringify(payloads)};
@@ -336,12 +368,10 @@ const __folioGraph=${JSON.stringify(graph)};
 const __folioCache=Object.create(null),__folioCompiling=new Map(),__folioPending=new Map();
 const PAYLOAD_ALPHABET=${JSON.stringify(PAYLOAD_ALPHABET)};
 let payloadDigits,payloadCrcTable;
+${encoded ? 'let __folioPrefix;' : ''}
 ${payloadChecksum}
 ${decodeWord}
 ${decodeLazyPayload}
-const lazyPrologue=${JSON.stringify(lazyPrologue)};
-${renderPrologue}
-${restoreLazySource}
 function __folioRequire(name){
     if(!Object.hasOwn(__folioGraph,name)){
         if(!${JSON.stringify(hostModules)}.includes(name))throw Error('Library: unknown host module');
@@ -361,8 +391,18 @@ async function __folioCompile(name){
         if(typeof DecompressionStream!=='function'||typeof Blob!=='function'||typeof Blob.prototype.stream!=='function'||typeof Response!=='function')
             throw Error('Library: lazy module decompression unavailable');
         const bytes=decodeLazyPayload(__folioPacked[name]);
+        ${encoded ? `
+        if(typeof TextDecoder!=='function'||typeof Response.prototype.arrayBuffer!=='function')
+            throw Error('Library: lazy module decoding unavailable');
+        const prefix=__folioPrefix??=decodeLazyPayload(${JSON.stringify(encoded)});
+        const stream=new Blob([prefix,bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+        const buffer=await new Response(stream).arrayBuffer();
+        if(buffer.byteLength<=${lazyPrefix.rawBytes})throw Error('Library: incomplete lazy module');
+        const code=new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(buffer,${lazyPrefix.rawBytes}));
+        ` : `
         const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
-        const code=restoreLazySource(await new Response(stream).text());
+        const code=await new Response(stream).text();
+        `}
         __folioFactories[name]=new Function('module','exports','require','__folioImport',code);
     })();
     __folioCompiling.set(name,work);
@@ -390,5 +430,5 @@ module.exports=__folioRequire(${JSON.stringify(id(entry))});
         inputs[name].bytesInOutput += info.bytesInOutput;
     }
     const packedCode = minify ? shareEagerExportLoops(code) : code;
-    return {code: packedCode, sizes, metafile: {...result.metafile, outputs: {[entry]: {imports: [...externalImports.values()], exports: outputs[entry].exports, entryPoint: outputs[entry].entryPoint, inputs, bytes: Buffer.byteLength(packedCode)}}}};
+    return {code: packedCode, sizes, lazyPrefix, metafile: {...result.metafile, outputs: {[entry]: {imports: [...externalImports.values()], exports: outputs[entry].exports, entryPoint: outputs[entry].entryPoint, inputs, bytes: Buffer.byteLength(packedCode)}}}};
 }

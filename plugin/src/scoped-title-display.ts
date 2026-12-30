@@ -93,6 +93,10 @@ export function displayHeader(file: TFile, display: NonNullable<ReturnType<typeo
     return {
         app, allowDelete: false, displayCurrent: display.current, openLens: deps.openLens, bindHistory: deps.bindHistory?.bind(deps),
         bindDisplayOwner: current => {owner = current;},
+        customize: deps.customize ? (kind, widget, invoker, current=()=>true, quick) => {
+            const live=()=>kind===display.kind && owner() && display.current() && current();
+            if(live()) deps.customize?.(kind, widget, invoker, live, quick);
+        } : undefined,
         bindAppearance: root => deps.bindAppearance?.(root),
         bindTitle: (root, update) => deps.bindTitle?.(root, update),
         actions: {setStatus: refuse, rate: refuse, log: refuse, tv: refuse, change: refuse,

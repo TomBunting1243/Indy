@@ -1,3 +1,11 @@
+import {mountCustomize,mountDetails} from './widget-actions';
+import {titleKind} from './media-customization';
+import {foldSummary} from './summary-disclosure';
+import {discloseQuickNote, nativeQuickNote, quickChoice} from './quick-note-callout';
+import {supplementTable,tableFacts} from './title-table-facts';
+import {summaryThreshold} from './title-widget-display';
+import {widgetEnabled} from './widget-settings';
+import {customMovieDetails, customizeMovieTable, movieDetailsTable, overrideMovieRuntime} from './movie-widget-details';
 import {documentBlockId} from './document-blocks';
 import {documentSlots} from './review-order';
 import {hasMovieGenres, linkMovieGenreFacts, type MovieGenreOpener} from './movie-genre';
@@ -251,6 +259,9 @@ export const PLAYS_SHOWN = 10;
 export const smallerImage = (src: string): string => src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//u, '$1w300/');
 
 export interface RhythmContext {
+    ctx?: MarkdownPostProcessorContext;
+    app?: App;
+    overrideRuntime?: boolean;
     note?: NoteLines;
     /** The note's whole text (from getSectionInfo). */
     lines: readonly string[];
@@ -286,15 +297,12 @@ export function fieldSummary(lines: readonly string[], kind: string, fm: Record<
 }
 
 /** The same label, inset and long-summary control in both surfaces; this never renders or writes Markdown. */
-export function renderFieldSummary(text: string): HTMLElement {
+export function renderFieldSummary(text: string, threshold = 520, register?: (release: () => void) => void): HTMLElement {
     const lede = createDiv({cls: 'library-lede library-lede-summary'});
     lede.createEl('p', {text});
     labelSummary(lede);
-    if (text.length > 520) {
-        lede.addClass('is-folded');
-        const more = lede.createEl('button', {cls: 'library-lede-more', text: 'More', attr: {type: 'button'}});
-        more.addEventListener('click', () => {lede.removeClass('is-folded'); more.remove();});
-    }
+    const fold = foldSummary(lede,lede,lede,threshold);
+    if (fold) register?.(fold.release);
     return lede;
 }
 
@@ -304,7 +312,14 @@ export function renderFieldSummary(text: string): HTMLElement {
 
 
 
-export function noteCallout(el: HTMLElement, callout: HTMLElement): string {
+function ownFold(ctx: MarkdownPostProcessorContext | undefined, el: HTMLElement, release?: () => void) {
+    if (!ctx || !release) return;
+    const child = new MarkdownRenderChild(el);
+    child.register(release);
+    ctx.addChild(child);
+}
+
+export function noteCallout(el: HTMLElement, callout: HTMLElement, threshold = 520, ctx?: MarkdownPostProcessorContext): string {
     const type = callout.getAttribute('data-callout');
     if (type !== 'summary' && type !== 'quick-note') return '';
     const content = callout.querySelector<HTMLElement>(':scope > .callout-content'), text = content?.textContent?.trim() ?? '';
@@ -324,11 +339,7 @@ export function noteCallout(el: HTMLElement, callout: HTMLElement): string {
     }
     if (empty || !embedded && notASummary(content?.textContent ?? '')) {el.addClass('library-section-hidden'); return 'no-summary';}
     el.removeClass('library-section-hidden');
-    if (text.length > 520 && !callout.querySelector(':scope > .library-lede-more')) {
-        el.addClass('is-folded');
-        const more = callout.createEl('button', {cls: 'library-lede-more', text: 'More', attr: {type: 'button'}});
-        more.addEventListener('click', () => {el.removeClass('is-folded'); more.remove();});
-    }
+    if (content) ownFold(ctx,el,foldSummary(el,callout,content,threshold)?.release);
     return 'summary';
 }
 
@@ -350,10 +361,11 @@ export function applyRhythm(el: HTMLElement, c: RhythmContext, createdFacts?: (l
     // Existing media headings belong to the user, even if the next line is blank.
     if (!MEDIA_TITLES.has(c.kind) && above >= 0 && sectionIsEmpty(c.lines, above, c.kind)) {el.addClass('library-section-hidden'); did.push('empty');}
     if (c.section === 'Details' && (c.kind === 'movie' || c.kind === 'game' || c.kind === 'book')) {
-        const table = el.querySelector<HTMLTableElement>(':scope table');
+        const table = c.kind === 'movie' ? movieDetailsTable(el) : el.querySelector<HTMLTableElement>(':scope table');
         if (table) {
             if (c.kind === 'movie') movieDetails(table);
-            if (renderFacts(table, factsSkip(c.kind, c.lines, undefined, c.note), list => {
+            const skip = factsSkip(c.kind, c.lines, undefined, c.note);
+            if (renderFacts(table, c.overrideRuntime ? skip.filter(key => key !== 'Runtime') : skip, list => {
                 if (c.kind === 'movie') movieDetails(list);
                 createdFacts?.(list);
             })) did.push('facts');
@@ -377,11 +389,7 @@ export function applyRhythm(el: HTMLElement, c: RhythmContext, createdFacts?: (l
         el.addClass('library-lede');
         const meaningful = [...only.childNodes].filter(n => !(n.nodeType === 3 && !n.textContent?.trim()) && n.nodeName !== 'BR');
         if (meaningful.length === 1 && meaningful[0].nodeName === 'EM') only.addClass('is-plain');
-        if ((only.textContent ?? '').length > 520 && !el.querySelector('.library-lede-more')) {
-            el.addClass('is-folded');
-            const more = el.createEl('button', {cls: 'library-lede-more', text: 'More', attr: {type: 'button'}});
-            more.addEventListener('click', () => {el.removeClass('is-folded'); more.remove();});
-        }
+        ownFold(c.ctx,el,foldSummary(el,el,el,summaryThreshold(c.app,c.kind))?.release);
         did.push('lede');
         if (SUMMARY_KINDS.has(c.kind)) {
 
@@ -390,9 +398,12 @@ export function applyRhythm(el: HTMLElement, c: RhythmContext, createdFacts?: (l
             const shown = view !== undefined ? c.field?.(view) : only.textContent;
             if (notASummary(typeof shown === 'string' ? shown : '')) {el.addClass('library-section-hidden'); did.push('no-summary');}
             else {labelSummary(el); did.push('summary');}
+            if(c.app && titleKind(c.kind) && did.includes('summary')) ownFold(c.ctx,el,mountCustomize(c.app,el,'summary',c.kind));
         }
     }
-    if (!c.section && above < 0 && only?.hasClass('callout')) {const what = noteCallout(el, only as HTMLElement); if (what) did.push(what);}
+    if (!c.section && above < 0 && only?.hasClass('callout')) {const what = noteCallout(el, only as HTMLElement, summaryThreshold(c.app,c.kind),c.ctx); if (what) did.push(what);
+        if(c.app && titleKind(c.kind) && (what==='summary'||what==='quick-note')) ownFold(c.ctx,el,mountCustomize(c.app,el,what,c.kind));
+    }
     if (c.section === 'Highlights' && (c.kind === 'article' || c.kind === 'podcast' || c.kind === 'book')) {
         // Only the terminal Readwise citation owns the literal closing **.
         for (const a of el.querySelectorAll<HTMLAnchorElement>('p > a[href]')) {
@@ -405,6 +416,10 @@ export function applyRhythm(el: HTMLElement, c: RhythmContext, createdFacts?: (l
             if (!a.hasClass('external-link')) continue;
             before.textContent = before.textContent.slice(0, -1);
             after.textContent = suffix.replace(/^\)(?:\*\*)?/u, '');
+            if (c.kind === 'book' && !widgetEnabled(c.app, 'book', 'book-highlights.source')) {
+                a.hidden = true;
+                continue;
+            }
             a.empty(); a.addClass('library-view-highlight'); setIcon(a.createSpan({cls: 'library-view-highlight-icon'}), 'external-link'); a.createSpan({cls: 'library-visually-hidden', text: 'View highlight'});
             did.push('view-highlight');
         }
@@ -493,7 +508,7 @@ const EXCLUDED = new Set(['Library/Movies/RESUME_SESSION.md']);
 
 export interface NoteLines {readonly text: string; readonly lines: string[]; readonly h2: Int32Array; readonly h3: Int32Array; readonly protected: ReadonlySet<number>; readonly edges: ReadonlySet<number>;}
 let lastNote: NoteLines = {text: '', lines: [''], h2: Int32Array.of(-1), h3: Int32Array.of(-1), protected: new Set(), edges: new Set()};
-export function noteLines(text: string): NoteLines {
+export function noteLines(text: string, cache = true): NoteLines {
     if (text === lastNote.text) return lastNote;
     const lines = text.split('\n'), h2 = new Int32Array(lines.length), h3 = new Int32Array(lines.length);
     let two = -1, three = -1;
@@ -517,7 +532,9 @@ export function noteLines(text: string): NoteLines {
         if (line.startsWith('## ')) {three = -1; if (/^## (.+?)\s*$/u.test(line)) two = i;} else if (/^### (.+?)\s*$/u.test(line)) three = i;
         h2[i] = two; h3[i] = three;
     }
-    return lastNote = {text, lines, h2, h3, protected: literal, edges};
+    const result = {text, lines, h2, h3, protected: literal, edges};
+    if (cache) lastNote = result;
+    return result;
 }
 // Only this run's actual render can claim the heading. Empty guides keep
 // native Markdown, so a missing list alone does not imply a missed mount.
@@ -558,6 +575,31 @@ export function subSectionAt(note: NoteLines, index: number): string {
     const at = note.h3[Math.max(0, Math.min(index, note.lines.length - 1))];
     return at < 0 ? '' : /^### (.+?)\s*$/u.exec(note.lines[at])?.[1] ?? '';
 }
+// Reading processes each Markdown block separately. Require a single
+// unambiguous table before supplementing a Details section in either view.
+const movieTableLines = new WeakMap<NoteLines, number>();
+export function movieTableConfig(app: App, text: string, lineStart?: number) {
+    const config = customMovieDetails(app);
+    if (!config) return;
+    const note = noteLines(text);
+    let line = movieTableLines.get(note);
+    if (line === undefined) {
+        line = -1;
+        for (let i = 0; i + 1 < note.lines.length; i++) {
+            if (!note.lines[i].includes('|') || note.protected.has(i) || note.protected.has(i + 1)
+                || sectionAt(note, i) !== 'Details' || !/^ {0,3}\|?[ \t]*:?-+:?[ \t]*\|[ \t]*:?-+:?[ \t]*\|?[ \t]*\r?$/u.test(note.lines[i + 1])) continue;
+            if (line !== -1 || subSectionAt(note, i)
+                || !/^ {0,3}\|?[ \t]*(?:Property|Field|Detail|Fact)[ \t]*\|[ \t]*Value[ \t]*\|?[ \t]*\r?$/iu.test(note.lines[i])) {
+                line = -1;
+                break;
+            }
+            line = i;
+        }
+        movieTableLines.set(note, line);
+    }
+    return line >= 0 && (lineStart === undefined || lineStart === line) ? config : undefined;
+}
+
 function enclosing(note: NoteLines, index: number, level: number): string {
     const {lines} = note;
     for (let i = Math.min(index, lines.length - 1); i >= 0; i--) {
@@ -571,23 +613,38 @@ function enclosing(note: NoteLines, index: number, level: number): string {
 }
 
 /** Awards: "[[…#Best Actor|Best Actor]] · Won" list items become rows, a gold trophy for a win, a quiet award for a nomination. */
-export function renderAwards(el: HTMLElement): number {
+const awardIcons = new WeakMap<HTMLElement,HTMLElement|null>();
+function awardIcon(li:HTMLElement,won:boolean,show:boolean) {
+    if (!show) {
+        awardIcons.get(li)?.remove();
+        awardIcons.set(li,null);
+        return;
+    }
+    const icon = createSpan({cls: 'library-award-icon'});
+    setIcon(icon, won ? 'trophy' : 'award');
+    li.prepend(icon);
+    awardIcons.set(li,icon);
+}
+
+export function renderAwards(el: HTMLElement, app?:App): number {
+    const icons = widgetEnabled(app,'movie','linked-facts.award-icons');
     let n = 0;
     for (const li of el.querySelectorAll<HTMLElement>(':scope > ul > li')) {
-        if (li.hasClass('library-award')) continue;
+        if (li.hasClass('library-award')) {
+            if (awardIcons.has(li) && icons !== !!awardIcons.get(li)) awardIcon(li,li.hasClass('is-won'),icons);
+            continue;
+        }
         const last = li.lastChild;
         const m = last?.nodeType === 3 ? /\s*·\s*(Won|Nominated)\s*$/u.exec(last.textContent ?? '') : null;
         if (!m) continue;
         last!.textContent = (last!.textContent ?? '').slice(0, m.index);
         const won = m[1] === 'Won';
         li.addClass('library-award', won ? 'is-won' : 'is-nominated');
-        const icon = createSpan({cls: 'library-award-icon'});
-        setIcon(icon, won ? 'trophy' : 'award');
-        li.prepend(icon);
+        awardIcon(li,won,icons);
         li.createSpan({cls: 'library-award-result', text: won ? 'Won' : 'Nominated'});
         n++;
     }
-    if (n) el.addClass('library-awards');
+    if (n) {el.addClass('library-awards'); if(app) mountCustomize(app,el,'linked-facts','movie');}
 
 
     const markHead = (): void => {for (let prev = el.previousElementSibling, i = 0; prev && i < 3; prev = prev.previousElementSibling, i++) {
@@ -625,7 +682,12 @@ function nativeBookContent(note: NoteLines, info: MarkdownSectionInformation, se
     return note.h2[info.lineEnd] !== at || !bookSections(note).has(at);
 }
 
+// Obsidian can reuse a Reading section before unloading its previous render
+// child. Retire rows and genre controls together, even when eligibility changes.
+const readingMovieDetails = new WeakMap<HTMLElement, () => void>();
+
 export function pageRhythm(deps: PageRhythmDeps) {
+    const quickOwners = new WeakMap<HTMLElement, () => void>();
     // A Details table can be converted before readiness. Keep that exact list for the admitted render.
     const earlyFacts = new WeakMap<HTMLElement, {file: TFile; list: HTMLElement}>();
     const drawTv = async (el: HTMLElement, ctx: MarkdownPostProcessorContext, file: TFile,
@@ -666,6 +728,7 @@ export function pageRhythm(deps: PageRhythmDeps) {
         }
     };
     const process = async (el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> => {
+        readingMovieDetails.get(el)?.();
         const path = ctx.sourcePath;
         if (!path.endsWith('.md') || EXCLUDED.has(path)) return;
         const info = ctx.getSectionInfo(el);
@@ -675,41 +738,97 @@ export function pageRhythm(deps: PageRhythmDeps) {
             || deps.admitted?.(file, sectionProperties(info.text) ?? null) === false) return;
         const legacy = path.startsWith('Library/');
         const scopedTv = !legacy ? deps.scopedTvKind?.(file) : '';
+        const callout = el.childElementCount === 1 && el.querySelector<HTMLElement>(':scope > .callout[data-callout="quick-note"]');
+        if (callout && (legacy || deps.admitted) && !sectionContext(ctx)?.jack_preview_of &&
+            !el.closest('.callout, .cm-content, .markdown-embed, blockquote')) {
+            const choice = quickChoice(deps.app, scopedTv || deps.kindOf(file));
+            const quick = choice === 'all' ? undefined : nativeQuickNote(info.text);
+            if (quick && quick.first === info.lineStart && quick.first + quick.count - 1 === info.lineEnd) {
+                const restore = discloseQuickNote(callout, choice);
+                if (restore) {
+                    const owner = new MarkdownRenderChild(callout);
+                    const retire = () => {
+                        if (quickOwners.get(el) !== retire) return;
+                        quickOwners.delete(el);
+                        restore();
+                    };
+                    quickOwners.set(el, retire);
+                    owner.register(retire);
+                    ctx.addChild(owner);
+                }
+            }
+        }
         if (scopedTv) {
             await drawTv(el, ctx, file, scopedTv, info);
             return;
         }
         const kind = legacy || isLocalBookHighlights(deps.app, file) ? deps.kindOf(file) : '';
         const localBook = kind === 'book' || (!kind && !!deps.articleBook && isLocalBookHighlights(deps.app, file));
-        const genres = (list: HTMLElement, nativeTable = false) => (nativeTable ? linkNativeMovieGenres : linkMovieGenreFacts)(list, file, deps.movieGenre,
+        let cleanups: Array<() => void> | undefined;
+        const register = (list: HTMLElement, dispose: () => void) => {
+            if (!cleanups) {
+                cleanups = [];
+                const owner = new MarkdownRenderChild(list);
+                const retire = () => {
+                    if (readingMovieDetails.get(el) !== retire) return;
+                    readingMovieDetails.delete(el);
+                    for (const release of cleanups!.splice(0).reverse()) release();
+                };
+                readingMovieDetails.set(el, retire);
+                owner.register(retire);
+                ctx.addChild(owner);
+            }
+            cleanups.push(dispose);
+        };
+        const customize = (list: HTMLElement) => {
+            const config = movieTableConfig(deps.app, info.text, info.lineStart);
+            if (!config || sectionContext(ctx)?.jack_preview_of) return;
+            customizeMovieTable(list, config, sectionProperties(info.text) ?? {}, dispose => register(list, dispose));
+        };
+        const genres = (list: HTMLElement, nativeTable = false) => (nativeTable ? linkNativeMovieGenres : linkMovieGenreFacts)(list, file, widgetEnabled(deps.app,'movie','linked-facts.genres') ? deps.movieGenre : undefined,
             () => el.contains(list) && file.path === path && ctx.sourcePath === path && !deps.plainMarkdown?.(file, ctx),
-            dispose => {const owner = new MarkdownRenderChild(list); owner.register(dispose); ctx.addChild(owner);});
+            dispose => register(list, dispose));
         if (!legacy && !localBook) {
-            const table = deps.movieGenre && el.querySelector<HTMLTableElement>(':scope table');
-            if (table && sectionAt(noteLines(info.text), info.lineStart) === 'Details' && hasMovieGenres(info.text)) {
+            const table = movieDetailsTable(el);
+            if (table && sectionAt(noteLines(info.text), info.lineStart) === 'Details') {
                 const source = sectionProperties(info.text);
-                if (isScopedMovieNote((source === undefined ? sectionContext(ctx) : source) ?? {}, path)) genres(table);
+                if (isScopedMovieNote((source === undefined ? sectionContext(ctx) : source) ?? {}, path)) {
+                    if (deps.kindOf(file) === 'movie') customize(table);
+                    if (deps.movieGenre && hasMovieGenres(info.text)) genres(table);
+                }
             }
             return;
         }
         const note = noteLines(info.text), {lines} = note;
-        if (legacy && !SUMMARY_KINDS.has(kind)) return;
+        if ((legacy && !SUMMARY_KINDS.has(kind))) return;
         const section = enclosing(note, info.lineStart, 2), sub = enclosing(note, info.lineStart, 3);
         if(deps.slotbox&&deps.headerClass&&(kind==='article'||kind==='book'))el.toggleClass(HAS,deps.headerClass(file,info.text)===HAS);
         const native = localBook && nativeBookContent(note, info, section);
         if (kind === 'game' && section === 'Playthroughs')
-            enhanceGameSessions(el, info.text, deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, info.lineStart);
+            enhanceGameSessions(el, info.text, deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, info.lineStart, deps.app);
         if (legacy && (!native || sectionIsEmpty(lines, note.h2[info.lineStart], kind))) {
             const early = earlyFacts.get(el);
             earlyFacts.delete(el);
             let facts = early?.file === file ? early.list : undefined;
-            applyRhythm(el, {note, lines, lineStart: info.lineStart, section, sub, kind, resolves: link => deps.app.metadataCache.getFirstLinkpathDest(link, path) !== null, field: (name): unknown => deps.app.metadataCache.getFileCache(file)?.frontmatter?.[name] as unknown}, list => {facts = list;});
+            applyRhythm(el, {ctx,app:deps.app, note, lines, lineStart: info.lineStart, section, sub, kind, overrideRuntime: kind === 'movie' && section === 'Details' && overrideMovieRuntime(movieTableConfig(deps.app, info.text, info.lineStart)), resolves: link => deps.app.metadataCache.getFirstLinkpathDest(link, path) !== null, field: (name): unknown => deps.app.metadataCache.getFileCache(file)?.frontmatter?.[name] as unknown}, list => {facts = list;});
             if (facts && el.contains(facts) && section === 'Details' && ['movie', 'book', 'game'].includes(kind)) {
                 bindTitleWidget(deps.app, file, facts, ctx);
-                if (kind === 'movie' && !sectionContext(ctx)?.jack_preview_of) genres(facts);
-            } else if (kind === 'movie' && section === 'Details' && deps.movieGenre && !sectionContext(ctx)?.jack_preview_of) {
-                const table = el.querySelector<HTMLTableElement>(':scope table');
-                if (table) genres(table, true);
+                if(titleKind(kind)&&!sectionContext(ctx)?.jack_preview_of) {
+                    const list=facts;
+                    register(list,mountDetails(deps.app,el,kind,()=>el.contains(list)&&file.path===path&&ctx.sourcePath===path,!!deps.movieGenre));
+                }
+                if (kind === 'movie' && !sectionContext(ctx)?.jack_preview_of) {
+                    earlyFacts.set(el, {file, list: facts});
+                    customize(facts);
+                    genres(facts);
+                } else if ((kind === 'book' || kind === 'game') && !sectionContext(ctx)?.jack_preview_of) {
+                    const list = facts;
+                    earlyFacts.set(el, {file, list});
+                    supplementTable(el,list,tableFacts(deps.app,kind,note,info.lineStart),dispose=>register(list,dispose));
+                }
+            } else if (kind === 'movie' && section === 'Details' && !sectionContext(ctx)?.jack_preview_of) {
+                const table = movieDetailsTable(el);
+                if (table) {customize(table); if (deps.movieGenre) genres(table, true);}
             }
         }
         if (native) {
@@ -766,12 +885,16 @@ export function pageRhythm(deps: PageRhythmDeps) {
                 if (kind === 'book') bindTitleWidget(deps.app, file, control.el, child);
             });
         }
-        if (section === 'Awards' && kind === 'movie') renderAwards(el);
+        if (section === 'Awards' && kind === 'movie') renderAwards(el,deps.app);
 
 
         if (kind === 'podcast' && el.querySelector(':scope > h2') && !el.querySelector('.library-lede')) {
             const summary = fieldSummary(lines, kind, deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
-            if (summary?.line === info.lineStart) el.prepend(renderFieldSummary(summary.text));
+            if (summary?.line === info.lineStart) {
+                const lede=renderFieldSummary(summary.text,summaryThreshold(deps.app,kind),release=>ownFold(ctx,el,release));
+                el.prepend(lede);
+                if(titleKind(kind)) ownFold(ctx,lede,mountCustomize(deps.app,lede,'summary',kind,()=>file.path===path));
+            }
         }
         // An empty "Read" base (no articles tagged here, no Readwise matches) folds with its heading, and returns if one arrives.
         if (!MEDIA_TITLES.has(kind) && section === 'Supporting Material' && sub === 'Read' && /^```base/u.test(lines[info.lineStart] ?? '')) foldWhenEmpty(el);
@@ -802,8 +925,8 @@ export function pageRhythm(deps: PageRhythmDeps) {
         const kind = deps.kindOf(file);
         if (!MEDIA_TITLES.has(kind)) return;
         const note = noteLines(info.text), section = sectionAt(note, info.lineStart), sub = subSectionAt(note, info.lineStart);
-        if (kind === 'book' && nativeBookContent(note, info, section)) return;
-        applyRhythm(el, {note, lines: note.lines, lineStart: info.lineStart, section, sub, kind, resolves: link => deps.app.metadataCache.getFirstLinkpathDest(link, ctx.sourcePath) !== null, field: name => deps.app.metadataCache.getFileCache(file)?.frontmatter?.[name] as unknown}, list => earlyFacts.set(el, {file, list}));
+        if ((kind === 'book' && nativeBookContent(note, info, section))) return;
+        applyRhythm(el, {ctx,app:deps.app, note, lines: note.lines, lineStart: info.lineStart, section, sub, kind, overrideRuntime: kind === 'movie' && section === 'Details' && overrideMovieRuntime(movieTableConfig(deps.app, info.text, info.lineStart)), resolves: link => deps.app.metadataCache.getFirstLinkpathDest(link, ctx.sourcePath) !== null, field: name => deps.app.metadataCache.getFileCache(file)?.frontmatter?.[name] as unknown}, list => earlyFacts.set(el, {file, list}));
         if (kind === 'tv-season' || kind === 'tv-show') {
             const originals = tvGuideOriginals(el, note, tvGuides(note, kind), info.lineStart, info.lineEnd)
                 .filter(node => !node.hasClass('library-section-hidden'));
@@ -819,9 +942,10 @@ export function pageRhythm(deps: PageRhythmDeps) {
         return () => {if (!hidden) el.removeClass('library-section-hidden');};
     });
     return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
-        if (isTrackingPath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return;
+        quickOwners.get(el)?.();
+        if (isTrackingPath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return readingMovieDetails.get(el)?.();
         const file = deps.app.vault.getFileByPath(ctx.sourcePath);
-        if (file && (deps.plainMarkdown?.(file, ctx) || isTrackingNote(deps.app, file))) return;
+        if (file && (deps.plainMarkdown?.(file, ctx) || isTrackingNote(deps.app, file))) return readingMovieDetails.get(el)?.();
         if (ctx.sourcePath.startsWith('Library/')) void regular(el, ctx);
         else if (!deps.readiness || deps.readiness.active()) {
             if (!deps.readiness || deps.readiness.ready()) void process(el, ctx);

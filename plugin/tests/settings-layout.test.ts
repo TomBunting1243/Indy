@@ -547,11 +547,11 @@ it('groups controls by task and keeps the whole panel bound to appearance and mo
     const h = render();
     const {containerEl, plugin, panel} = h;
     expect([...containerEl.children].map(row => row.getAttribute('data-group') ?? row.querySelector('.library-disclosure-title')?.textContent))
-        .toEqual(['Collections', 'Metadata services', 'Notes and logging', 'Appearance', 'Media pages', 'Header links', 'Jump to section', 'About']);
+        .toEqual(['Collections', 'Metadata services', 'Notes and logging', 'Customize', 'Appearance', 'Media pages', 'Header links', 'Jump to section', 'About']);
     const names = (group: string) => [...containerEl.querySelectorAll<HTMLElement>('[data-group="' + group + '"] [data-row]')].map(row => row.dataset.row);
     expect(names('Collections')).toEqual(['Media folders', 'Wishlist for books and games', 'Collection section commands', 'Checkup']);
     expect(names('Notes and logging')).toEqual(['Note templates', 'Markdown only for new media notes', 'Write letter grade in Markdown', 'Default finish date']);
-    expect(names('Media pages')).toEqual(['Plain view for media notes', 'Automatic headers and widgets', 'Always show titles in headers', 'Interactive Library blocks']);
+    expect(names('Media pages')).toEqual(['Plain view for media notes', 'Automatic headers and widgets', 'Always show titles in headers', 'Link status dots in Live Preview', 'Interactive Library blocks']);
     expect(names('Appearance')).toEqual(['Folio appearance', 'No animations']);
     expect(plugin.folioAppearance.bind).toHaveBeenCalledWith(containerEl);
     expect(containerEl.hasAttribute('data-library-settings')).toBe(true);
@@ -764,4 +764,28 @@ it('leaves forward Tab alone unless the current visible Header links summary tak
     expect(bubbled).toHaveBeenCalledTimes(11);
     expect(h.plugin.saveSettings).not.toHaveBeenCalled();
     h.panel.hide();
+});
+
+it('opens only the still-current native search result after the editor loads', async () => {
+    const editor = await import('../src/movie-custom-editor');
+    const open = vi.spyOn(editor, 'openMovieCustomization').mockImplementation(() => {});
+    const original = Setting.prototype.addText;
+    vi.spyOn(Setting.prototype, 'addText').mockImplementation(function (this: Setting, build) {
+        return original.call(this, control => build(Object.assign(control, {inputEl: this.controlEl.createEl('input')})));
+    });
+    const {plugin, mock, field, containerEl} = render();
+    Object.assign(plugin, {app:mock.app});
+    const input = field('Find a setting') as HTMLInputElement;
+    input.value = 'book status queue';
+    input.focus();
+    await vi.dynamicImportSettled();
+    const choose = () => containerEl.querySelector<HTMLButtonElement>('.library-customization-results button')!.click();
+    choose();
+    input.value = 'game status queue';
+    input.dispatchEvent(new Event('input'));
+    await vi.dynamicImportSettled();
+    expect(open).not.toHaveBeenCalled();
+    choose();
+    await vi.dynamicImportSettled();
+    expect(open).toHaveBeenCalledExactlyOnceWith(plugin, 'status', input, 'game', {kind:'game',area:'status',focus:'label-Queue'});
 });

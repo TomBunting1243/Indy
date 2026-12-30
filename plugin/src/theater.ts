@@ -1,3 +1,6 @@
+import {mountCustomize} from './widget-actions';
+import {widgetEnabled} from './widget-settings';
+import {collectionPosterSignals} from './movie-status-display';
 import {MobileSuggestModal} from './mobile-sheet';
 
 import {Notice, setIcon, type App, type Component, type MarkdownView, type TFile} from 'obsidian';
@@ -5,7 +8,7 @@ import {TheaterWatchFlow, readTheaterRevision, type RevisionValue} from './theat
 import type {MovieLogDraft} from './production-bridge-movie';
 import {priorMovieWatch} from './movie-rewatch';
 import {displayDate} from './display-format';
-import {paintPosterSignals, posterSignals} from './poster-signals';
+import {paintPosterSignals} from './poster-signals';
 import {createImages} from './images';
 import {currentPosterUrl} from './current-poster';
 import {isTheaterMovie, isTheaterFile, theaterFilms, theaterRecord, type TheaterRecord} from './theater-model';
@@ -248,6 +251,7 @@ export async function mountTheaterHeader(root: HTMLElement, file: TFile, _scope:
     if (banner) header.createDiv({cls: 'library-header-banner'}).createEl('img', {attr: {src: banner, alt: '', decoding: 'async'}});
     const identity = header.createDiv({cls: 'library-theater-identity'}), text = identity.createDiv({cls: 'library-header-text'});
     text.createEl('h1', {cls: 'library-header-title', text: file.basename});
+    mountCustomize(app,identity,'theater-header');
     const facts = text.createDiv({cls: 'library-header-facts', text: scalar(fm.City)});
     const action = identity.createEl('button', {cls: 'mod-cta library-header-primary library-theater-log', text: 'Log a watch here'});
     const venue = {file, path: file.path};
@@ -258,7 +262,7 @@ export async function mountTheaterHeader(root: HTMLElement, file: TFile, _scope:
     const shelf = header.createDiv({cls: 'library-theater-shelf'}); shelf.createEl('h2', {text: 'Seen here'});
     const status = shelf.createDiv({cls: 'library-theater-status', text: 'Loading watches…'}); status.setAttribute('role', 'status');
     const address = scalar(fm.Address);
-    if (address) {
+    if (address && widgetEnabled(app, 'library', 'theater-header.address')) {
         const location = header.createDiv({cls: 'library-theater-location'}); location.createDiv({text: address});
         location.createEl('a', {text: 'Open in maps', href: `https://maps.apple.com/?q=${encodeURIComponent(address)}`, cls: 'external-link', attr: {rel: 'noopener', target: '_blank'}});
     }
@@ -273,19 +277,20 @@ export async function mountTheaterHeader(root: HTMLElement, file: TFile, _scope:
     status.remove();
     if (!films.length) shelf.createDiv({cls: 'library-theater-status', text: 'No watches logged here'});
     else {
+        mountCustomize(app,shelf,'theater-visits');
+        const showDate = widgetEnabled(app, 'library', 'theater-visits.date');
         const grid = shelf.createDiv({cls: 'library-poster-row library-theater-posters'});
         for (const film of films) {
             const movie = app.vault.getFileByPath(film.path); if (!movie) continue;
-            const mf = app.metadataCache.getFileCache(movie)?.frontmatter ?? {}, link = grid.createEl('a', {cls: 'library-poster', href: film.path});
+            const mf = app.metadataCache.getFileCache(movie)?.frontmatter ?? {}, link = grid.createEl('a', {cls: 'library-poster', attr: {href: film.path}});
             link.addEventListener('click', event => {event.preventDefault(); void app.workspace.openLinkText(film.path, file.path);});
             const cover = link.createDiv({cls: 'library-poster-cover'}), art = images.display(mf.display_cover ?? mf.Cover ?? mf.cover ?? mf.poster_url, 'cover', film.path);
             if (art) cover.createEl('img', {attr: {src: art, alt: '', loading: 'lazy', decoding: 'async'}});
             else {cover.addClass('is-typographic'); cover.createSpan({cls: 'library-poster-typo', text: film.title});}
-            paintPosterSignals(cover, posterSignals(mf, 'movie'));
+            paintPosterSignals(cover, collectionPosterSignals(app, mf, 'movie'));
             const block = link.createDiv({cls: 'library-poster-text'});
             block.createDiv({cls: 'library-poster-title', text: film.title});
-            const meta = block.createDiv({cls: 'library-poster-meta'});
-            meta.createSpan({cls: 'library-poster-fact', text: displayDate(film.latest)});
+            if (showDate) block.createDiv({cls: 'library-poster-meta'}).createSpan({cls: 'library-poster-fact', text: displayDate(film.latest)});
         }
     }
     // The note's existing map and human-authored body follow unchanged in both modes.

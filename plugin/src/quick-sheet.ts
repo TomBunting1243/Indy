@@ -21,9 +21,9 @@ export function cardMoreButton(parent:HTMLElement,title:string,open:()=>void,foc
 
 const queueChipActions=new WeakMap<HTMLElement,{busy:boolean;button:HTMLButtonElement}>();
 /** The hub's one-tap Queue action shares the header writer and its Undo. */
-export function cardQueueChip(parent:HTMLElement,title:string,run:()=>Promise<unknown>,focusKey?:string):HTMLButtonElement{
+export function cardQueueChip(parent:HTMLElement,title:string,run:()=>Promise<unknown>,focusKey?:string,label='Queue'):HTMLButtonElement{
  const doc=parent.ownerDocument,context=parent.closest('.workspace-leaf')??doc;
- const b=doc.defaultView!.createEl('button',{cls:'library-card-queue',attr:{type:'button'}});setIcon(b,'plus');b.createSpan({cls:'library-card-queue-word',text:'Queue'});b.createSpan({cls:'library-visually-hidden',text:' · '+title});
+ const b=doc.defaultView!.createEl('button',{cls:'library-card-queue',attr:{type:'button'}});setIcon(b,'plus');b.createSpan({cls:'library-card-queue-word',text:label});b.createSpan({cls:'library-visually-hidden',text:' · '+title});
  for(const type of ['pointerdown','mousedown','touchstart'] as const)b.addEventListener(type,event=>event.stopPropagation());
  b.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();});b.draggable=false;
  b.dataset.libraryFocusKey='queue:'+(focusKey??parent.getAttribute('data-path')??parent.getAttribute('data-href')??title);

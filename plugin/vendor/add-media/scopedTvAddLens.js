@@ -5,7 +5,7 @@ const { searchProblem, addProblem } = require("./JackMediaServices");
  * local. Only TemplaterCompat supplies the scoped host and authorized importer.
  */
 const { calendarDate, tmdbScore, previewIndex } = require("./add-details");
-async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
+async function scopedTvAddLens(tp, options, openScoped, tvAdd, labels) {
     options ||= {};
     try {
         const scoped = openScoped();
@@ -158,7 +158,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                 title: names.length === 1 ? names[0] : `${names.length} shows`,
                 destination,
                 success: destination === "Completed"
-                    ? files => `${files.length === 1 ? files[0].basename : `${files.length} items`} → Finished`
+                    ? files => `${files.length === 1 ? files[0].basename : `${files.length} items`} → ${labels?.label(destination) ?? "Finished"}`
                     : undefined,
                 run: () => tvAdd.importShowsToStatus(tp, destination, shows, { suppressOpen: true, scopedImport }),
                 cancel: () => onDone?.(false),
@@ -242,7 +242,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                     path.textContent = plan?.path || scoped.root;
                 } catch (error) { path.textContent = addProblem(error, "Check the show title and the TV folder."); }
                 const reviewed = matches?.update(plan?.path ?? "") !== false;
-                step.setPrimary(`Add to ${destination.toLowerCase()}`, Boolean(plan) && reviewed);
+                step.setPrimary(`Add to ${labels?.action(destination) ?? destination.toLowerCase()}`, Boolean(plan) && reviewed);
             };
             picker.input.disabled = true;
             const alreadyStyled = current.modalEl.classList.contains("library-add-sheet");
@@ -276,7 +276,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
                         update();
                     });
                     if (!target) {
-                        const choices = localStatuses.map(value => ({ value, label: value }));
+                        const choices = localStatuses.map(value => ({ value, label: labels?.label(value, value) ?? value }));
                         form.chips(form.section(body, "Add to"), choices, destination, value => {
                             if (!input.isConnected || input.disabled) return;
                             // Choosing a status does not adopt the current search prefill as a typed title.
@@ -401,8 +401,8 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
         if (options.initialRecommendation?.current?.() === false) return null;
         sheet = Picker.openSheet(app, {
             obsidian, Lens,
-            id: "tv-add",
-            title: options.label || (target ? `Add to ${target.toLowerCase()}` : "Add TV"),
+            id: "tv-add", labels,
+            title: options.label || (target ? `Add to ${labels?.label(target, target.toLowerCase()) ?? target.toLowerCase()}` : "Add TV"),
             noun: ["show", "shows"],
             titleMenu: options.titleMenu,
             compact: options.compact,
@@ -435,7 +435,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
             saved: (source) => services.saved.for(`tv-add:${source}`),
             onPaste,
             swipe: {
-                right: { label: target || "Add", icon: "plus", tone: "blue", run: (row, current) => {
+                right: { label: (labels?.label(target, target) ?? target) || "Add", icon: "plus", tone: "blue", run: (row, current) => {
                     if (current.step || !current.modalEl.isConnected || current.modalEl.inert) return;
                     const allowed = canPick(row);
                     if (allowed !== true) { new obsidian.Notice(allowed); return; }

@@ -1,6 +1,5 @@
-
-
-
+import {mountCustomize} from './widget-actions';
+import {widgetChoice, widgetEnabled} from './widget-settings';
 import {SALES_EMPTY, SALES_UNAVAILABLE} from './chart-data';
 import type {App, TFile} from 'obsidian';
 import {boxOfficeModel, salesModel, totalsModel, money, units, timeTicks, nearestWeek, nearbyPoint, valueAt, dayLabel, isoTime, type ChartModel, type ChartSeries} from './widget-models';
@@ -51,10 +50,17 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
     if (!model.stats.length && !model.series.length) {root.empty(); return false;}
     const fmt = model.kind === 'sales' ? units : money;
 
+    const scope = model.kind === 'sales' ? 'game' : 'movie';
+    register(mountCustomize(deps.app,root,'media-chart',scope,current));
+    const totals = model.totalsOnly || !model.series.length || widgetEnabled(deps.app, scope, 'media-chart.totals');
+    const details = widgetEnabled(deps.app, scope, 'media-chart.details');
+    const ends = widgetChoice(deps.app, scope, 'media-chart.dates') === 'ends';
     const caption = model.totalsOnly || !model.series.length ? null : root.createDiv({cls: 'library-chart-caption'});
     const stats = root.createDiv({cls: 'library-chart-stats'});
     const paintStats = (rows: Array<{label: string; value: string; series?: string}>, title = '') => {
+        stats.hidden = !title && !totals;
         caption?.setText(title); caption?.toggleClass('is-empty', !title); stats.empty();
+        if (stats.hidden) return;
         for (const row of rows) {
             const stat = stats.createDiv({cls: 'library-chart-stat'});
             const label = stat.createDiv({cls: 'library-chart-stat-label'});
@@ -66,12 +72,13 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
     paintStats(model.stats);
 
     if (model.totalsOnly || !model.series.length) return true;
-    const hidden = new Set<string>();
+    const first = widgetChoice(deps.app, scope, 'media-chart.series') === 'first';
+    const hidden = new Set(first ? model.series.slice(1).map(series => series.id) : []);
     const plot = root.createDiv({cls: 'library-chart-plot'});
     const strip = model.kind === 'box-office' && model.weeks.length ? root.createDiv({cls: 'library-chart-strip'}) : null;
     const legend = root.createDiv({cls: 'library-chart-legend'});
     for (const series of model.series) {
-        const chip = legend.createEl('button', {cls: 'library-chart-chip', attr: {type: 'button', 'aria-pressed': 'true'}});
+        const chip = legend.createEl('button', {cls: 'library-chart-chip', attr: {type: 'button', 'aria-pressed': String(!hidden.has(series.id))}});
         chip.createSpan({cls: 'library-chart-swatch is-' + series.tone}); chip.createSpan({text: series.label});
         chip.addEventListener('click', () => {
             if (hidden.has(series.id)) hidden.delete(series.id); else if (hidden.size < model.series.length - 1) hidden.add(series.id);
@@ -83,8 +90,28 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
     if (through !== null) foot.appendText((model.estimate ? 'Estimate through ' : 'Data through ') + dayLabel(through));
     if (model.kind === 'sales') foot.appendText(' · publisher-disclosed totals, held until the next disclosure');
     if (model.note) foot.appendText(' · ' + model.note);
-    if (model.source && /^https?:\/\//iu.test(model.source.url)) {foot.appendText(' · '); foot.createEl('a', {cls: 'external-link', text: model.source.label, href: model.source.url, attr: {target: '_blank', rel: 'noopener'}});}
+    if (model.source && /^https?:\/\//iu.test(model.source.url)) {foot.appendText(' · '); foot.createEl('a', {cls: 'external-link', text: model.source.label, attr: {href: model.source.url, target: '_blank', rel: 'noopener'}});}
 
+    if (first || ends || !totals || !details) {
+        const values = root.createEl('details');
+        values.createEl('summary', {text: 'Chart values'});
+        values.addEventListener('toggle', () => {
+            if (!values.open || values.childElementCount > 1) return;
+            for (const series of model.series) {
+                values.createEl('strong', {text: series.label});
+                for (const point of series.points) {
+                    const value = point.v.toLocaleString('en-US', {maximumFractionDigits: 20});
+                    values.createDiv({text: dayLabel(point.t) + ' · ' + (scope === 'game' ? value + ' units' : '$' + value) + (point.estimate ? ' (estimate)' : '')});
+                }
+            }
+            if (model.weeks.length) {
+                values.createEl('strong', {text: 'Domestic weekends'});
+                for (const week of model.weeks) values.createDiv({text: dayLabel(week.t) + ' · ' +
+                    (week.weekend === null ? '—' : '$' + week.weekend.toLocaleString('en-US'))});
+            }
+            if (!totals) for (const stat of model.stats) values.createDiv({text: stat.label + ' · ' + stat.value});
+        });
+    }
     let width = 0;
     const draw = () => {
         const full = Math.round(plot.clientWidth); if (!full) return; width = full;
@@ -92,12 +119,13 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
         const span = Math.max(1, model.end - model.start), x = (t: number) => (t - model.start) / span * W, y = (v: number) => bottom - v / model.max * (bottom - top);
         plot.empty();
         const s = svg(plot, 'svg', {viewBox: `0 0 ${full} ${H}`, width: full, height: H, role: 'img'});
-        svg(s, 'title').textContent = model.series.map(series => series.label).join(' and ') + ' chart';
+        svg(s, 'title').textContent = model.series.filter(series => !hidden.has(series.id)).map(series => series.label).join(' and ') + ' chart';
         for (const v of [0, model.max / 2, model.max]) {
             svg(s, 'line', {x1: 0, x2: W, y1: y(v), y2: y(v), class: 'lc-grid'});
             const label = svg(s, 'text', {x: full, y: y(v) + 4, 'text-anchor': 'end', class: 'lc-axis'}); label.textContent = v ? fmt(v) : '0';
         }
-        const ticks = timeTicks(model.start, model.end, narrow ? 3 : 5);
+        const ticks = ends && model.start !== model.end ? [model.start, model.end].map(t => ({t, label: dayLabel(t)}))
+            : timeTicks(model.start, model.end, narrow ? 3 : 5);
         ticks.forEach((tick, i) => {const label = svg(s, 'text', {x: Math.min(W, Math.max(0, x(tick.t))), y: H - 4, 'text-anchor': i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle', class: 'lc-axis'}); label.textContent = tick.label;});
         for (const series of model.series) {
             if (hidden.has(series.id)) continue;
@@ -119,9 +147,9 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
             strip.empty();
 
             strip.createDiv({cls: 'library-chart-strip-label', text: 'Domestic weekends'});
-            const sh = 36, maxWeekend = Math.max(1, ...model.weeks.map(w => w.weekend)), band = W / model.weeks.length;
+            const sh = 36, maxWeekend = Math.max(1, ...model.weeks.map(w => w.weekend ?? 0)), band = W / model.weeks.length;
             const ss = svg(strip, 'svg', {viewBox: `0 0 ${full} ${sh}`, width: full, height: sh, 'aria-hidden': 'true'});
-            bars = model.weeks.map((w, i) => {const h = Math.max(1, w.weekend / maxWeekend * (sh - 2)); return svg(ss, 'rect', {x: i * band + 1, y: sh - h, width: Math.max(1, band - 2), height: h, rx: 1.5, class: 'lc-bar'});});
+            bars = model.weeks.map((w, i) => {const h = w.weekend === null ? 0 : Math.max(1, w.weekend / maxWeekend * (sh - 2)); return svg(ss, 'rect', {x: i * band + 1, y: sh - h, width: Math.max(1, band - 2), height: h, rx: 1.5, class: 'lc-bar'});});
         }
         const restore = () => {scrub.empty(); bars.forEach(b => b.removeClass('is-on')); paintStats(model.stats);};
         const at = (event: PointerEvent) => {
@@ -135,7 +163,7 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
                 const worldwide = model.series.find(series => series.id === 'worldwide');
                 const point = worldwide && !hidden.has('worldwide') ? nearbyPoint(worldwide.points, week.t) : undefined;
                 if (point) svg(scrub, 'circle', {cx: x(point.t), cy: y(point.v), r: 4, class: 'lc-dot is-accent' + (point.estimate ? ' is-estimate' : '')});
-                paintStats([...(point ? [{label: point.estimate ? 'Worldwide (estimate)' : 'Worldwide', value: money(point.v), series: 'worldwide'}] : []), {label: 'Domestic', value: money(week.cumulative), series: 'domestic'}, {label: 'Weekend', value: money(week.weekend)}, ...(week.theaters ? [{label: 'Theaters', value: week.theaters.toLocaleString('en-US')}] : [])], `Weekend of ${dayLabel(week.t)} · week ${week.week}`);
+                paintStats([...(point ? [{label: point.estimate ? 'Worldwide (estimate)' : 'Worldwide', value: money(point.v), series: 'worldwide'}] : []), {label: 'Domestic', value: money(week.cumulative), series: 'domestic'}, {label: 'Weekend', value: week.weekend === null ? '—' : money(week.weekend)}, ...(week.theaters ? [{label: 'Theaters', value: week.theaters.toLocaleString('en-US')}] : [])], `Weekend of ${dayLabel(week.t)} · week ${week.week}`);
             } else {
                 const all = model.series.flatMap(series => series.points), snap = all.reduce((best, p) => Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best, all[0]);
                 svg(scrub, 'line', {x1: x(snap.t), x2: x(snap.t), y1: top, y2: bottom, class: 'lc-hair'});
@@ -143,6 +171,7 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
                 paintStats(rows, 'As of ' + dayLabel(snap.t));
             }
         };
+        if (!details) return;
         s.addEventListener('pointermove', at); s.addEventListener('pointerdown', at);
         s.addEventListener('pointerleave', restore); s.addEventListener('pointerup', event => {if (event.pointerType !== 'mouse') restore();});
     };

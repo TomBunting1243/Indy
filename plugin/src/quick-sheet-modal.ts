@@ -1,3 +1,6 @@
+import {mountCustomize} from './widget-actions';
+import {widgetEnabled, widgetChoice} from './widget-settings';
+import {eligibleStatusMedium, statusChoiceText, watchMediaLabels} from './movie-status-display';
 import {cardPoster} from './images';
 import {gradeSnapshot, titleGrade, type GradeSnapshot} from './title-grade';
 import {showFailure} from './failure-notice';
@@ -15,7 +18,7 @@ import {DropdownComponent,Notice,Setting,SettingGroup,TextAreaComponent,ToggleCo
 import {chooseMediaStatus,headerStatusChoices,isActiveGameMove} from './page-header-entry';
 import {assertWishlistDestination,watchWishlist} from './wishlist';
 import {GRADES,mediaStatuses} from './media-lens-schemas';
-import {displayGrade,displayStatus,plainQuickNote,gradeOffered} from './display-format';
+import {displayGrade,plainQuickNote,gradeOffered} from './display-format';
 import {stringValue} from './lens';
 import {resolveProperty} from './props';
 import {quickSheetMedia,mediaFacts,statusTone,type QuickSheetMedia} from './editor-media';
@@ -201,7 +204,7 @@ export class QuickSheetBody {
    // The plot is optional. A failed read leaves the sheet usable.
   }
  }
- private stopWishlist?:()=>void;
+ private stopStatusLabels?:()=>void;
  private completionDisabled=false;
  private statusChoices(value:string):string[]{
   const {kind,medium}=this.media;
@@ -213,12 +216,16 @@ export class QuickSheetBody {
   const {file,actions}=this.deps,media=this.media;
   // Status stays visible even when the embedded Seen pass owns an existing watch.
   if(media.medium&&this.can('setStatus')){
-   if(media.medium==='book'||media.medium==='game'){
-    this.stopWishlist?.();
-    this.stopWishlist=watchWishlist(this.deps.app,()=>{
-     if(this.active()&&!this.busy.has('status'))this.showStatusChoices(this.savedStatus??this.media.status);
-    });
-   }
+   this.stopStatusLabels?.();
+   const medium=eligibleStatusMedium(media.medium,media.fm,file.path);
+   const labels=medium?watchMediaLabels(this.deps.app,()=>{
+    for(const [value,button] of this.segments)button.textContent=statusChoiceText(value,medium,this.deps.app,this.shownStatus);
+    if(this.statusPicker)for(const option of Array.from(this.statusPicker.selectEl.options))option.textContent=statusChoiceText(option.value,medium,this.deps.app,this.shownStatus);
+   },medium):undefined;
+   const wishlist=media.medium==='book'||media.medium==='game'?watchWishlist(this.deps.app,()=>{
+    if(this.active()&&!this.busy.has('status'))this.showStatusChoices(this.savedStatus??this.media.status);
+   }):undefined;
+   this.stopStatusLabels=()=>{labels?.();wishlist?.();};
    const choose=(value:string)=>{
      const current=this.savedStatus??this.media.status;
      if(this.quiet||this.busy.has('status')||!this.active()||value===current){
@@ -269,7 +276,7 @@ export class QuickSheetBody {
    const seg=root.createDiv({cls:'library-segmented',attr:{role:'radiogroup'}});seg.createSpan({cls:'library-visually-hidden',text:'Status'});
    const choices=media.kind==='tv-season'?headerStatusChoices(media.kind,media.status,false):mediaStatuses(media.medium,media.status);
    for(const value of choices){
-    const b=seg.createEl('button',{cls:'library-segment',text:displayStatus(value,media.medium),attr:{type:'button',role:'radio','aria-checked':'false'}});this.segments.set(value,b);
+    const b=seg.createEl('button',{cls:'library-segment',text:statusChoiceText(value,medium,this.deps.app,media.status),attr:{type:'button',role:'radio','aria-checked':'false'}});this.segments.set(value,b);
     b.addEventListener('click',()=>{if(!b.hidden&&!b.disabled)choose(value);});
    }
    seg.addEventListener('keydown',event=>{
@@ -407,7 +414,7 @@ export class QuickSheetBody {
     if(!this.sameStatusOwner()||!row.isConnected||row.closest('[inert]'))return;
     if(this.noteFailure||this.noteDirty){
      if(this.active()){
-      this.setNoteHint('Couldn’t save. Your draft is still here.');
+      this.showNoteFailure();
       if(this.host.root.contains(row.ownerDocument.activeElement))this.note?.inputEl.focus();
      }
      return;
@@ -473,7 +480,7 @@ export class QuickSheetBody {
    const choices=this.statusChoices(value),select=picker.selectEl;
    if(select.options.length!==choices.length||choices.some((choice,i)=>select.options[i].value!==choice)){
     select.empty();
-    for(const choice of choices)picker.addOption(choice,displayStatus(choice,this.media.medium));
+    for(const choice of choices)picker.addOption(choice,statusChoiceText(choice,eligibleStatusMedium(this.media.medium,this.media.fm,this.deps.file.path),this.deps.app,value));
    }
    picker.setValue(value);
    select.disabled=this.busy.has('status');
@@ -638,7 +645,7 @@ export class QuickSheetBody {
    this.noteFailure=retained?.failure;
    if(retained?.failure)this.noteAttempt={value:retained.value,explicit:false,version:retained.version,owner:retained.owner};
    area.setValue(retained?.value??this.noteSaved);area.setDisabled(false);
-   if(retained?.failure)this.setNoteHint('Couldn’t save. Your draft is still here.');
+   if(retained?.failure)this.showNoteFailure();
    return;
   }
  }
@@ -696,7 +703,7 @@ export class QuickSheetBody {
     }catch(error:unknown){if(publication&&this.playlistNoteMetadata===publication)this.playlistNoteMetadata=undefined;this.noteDirty=true;if(this.live()&&!(error instanceof ProductionEditCancelledError)){this.noteFailure={error};
      const drafts=draftsFor(this.deps.app,this.deps.file),draft=drafts.get(this.notePath);
      if(draft&&draft.owner===owner&&draft.version===version&&draft.before===before)drafts.set(this.notePath,{...draft,failure:{error}});
-     this.setNoteHint('Couldn’t save. Your draft is still here.');
+     this.showNoteFailure();
      showFailure(error,draftFailure(error));}}
     next=this.noteQueued;this.noteQueued=undefined;
    }
@@ -712,6 +719,13 @@ export class QuickSheetBody {
    this.setNoteHint('Saving…');
    return writeSlot(this.deps.app,this.deps.file,this.notePath).pending?.promise;
   }
+ }
+ private showNoteFailure(message='Couldn’t save. Your draft is still here.'):void{
+  // Restore visibility before announcing the failure. Only departure or a
+  // blocked picker should move focus, never a background save or a reopen.
+  const fold=this.note?.inputEl.closest('details');
+  if(fold&&this.host.root.contains(fold))fold.open=true;
+  this.setNoteHint(message);
  }
  private setNoteHint(message?:string):void{
   const field=this.note?.inputEl;
@@ -731,7 +745,7 @@ export class QuickSheetBody {
   const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.notePath);
   if(!followUp&&(this.warned===this.noteAttempt||draft?.owner!==this.noteDraftOwner))return true;
   this.warned=this.noteAttempt;
-  this.setNoteHint('Couldn’t save. Copy your draft before closing. Closing again keeps it for this session.');
+  this.showNoteFailure('Couldn’t save. Copy your draft before closing. Closing again keeps it for this session.');
   this.note.inputEl.focus();
   return false;
  }
@@ -767,7 +781,7 @@ export class QuickSheetBody {
   const d=this.platform;if(!d)return;const current=this.currentPlatform(),choices=this.deps.actions.platformChoices?.(this.deps.file)??[];
   d.selectEl.empty();if(!current)d.addOption('','No platform');for(const name of choices.includes(current)||!current?choices:[...choices,current])d.addOption(name,name);d.addOption(OTHER,'Other platform…');d.setValue(current);
  }
- dispose():void{if(this.disposed)return;this.stopWishlist?.();this.stopWishlist=undefined;this.finishDate?.dispose();this.finishDate=undefined;this.statusReadRevision++;this.cancelStatusMetadataWait?.();this.cancelPlaylistNoteWait?.();this.stopStatusObserver();this.saveReview?.(true);this.saveNote(undefined,false,true);this.disposed=true;if(this.ref)this.deps.app.metadataCache.offref(this.ref);this.ref=null;this.syncLength=undefined;this.note=undefined;this.playlistList=undefined;this.playlistAddRow=undefined;this.platform=undefined;this.reviewRefresh=undefined;this.saveReview=undefined;}
+ dispose():void{if(this.disposed)return;this.stopStatusLabels?.();this.stopStatusLabels=undefined;this.finishDate?.dispose();this.finishDate=undefined;this.statusReadRevision++;this.cancelStatusMetadataWait?.();this.cancelPlaylistNoteWait?.();this.stopStatusObserver();this.saveReview?.(true);this.saveNote(undefined,false,true);this.disposed=true;if(this.ref)this.deps.app.metadataCache.offref(this.ref);this.ref=null;this.syncLength=undefined;this.note=undefined;this.playlistList=undefined;this.playlistAddRow=undefined;this.platform=undefined;this.reviewRefresh=undefined;this.saveReview=undefined;}
  private track<T>(promise:Promise<T>,owned=false):Promise<T>{if(owned&&this.onOwnedSettled){const settled=this.onOwnedSettled(promise);promise=Promise.all([promise,settled]).then(([value])=>value);}this.pending.add(promise);if(owned)this.ownedInFlight++;const remove=()=>{this.pending.delete(promise);if(owned)this.ownedInFlight--;};void promise.then(remove,remove);return promise;}
  /** Seen's store-only answers: after draining Review and Quick note, true when no owned write is in flight or due and none
   *  failed, so the next film can draw at once (#102 r8: 64.9 ms on battery waiting for writes this body didn't have). */
@@ -878,11 +892,23 @@ export class QuickSheet extends MobileModal {
   this.modalEl.addClass('library-finish-modal','library-quick-sheet','library-ui');
   for(const close of this.modalEl.querySelectorAll<HTMLElement>(':scope > .modal-close-button, :scope > .modal-header-button:has(svg.lucide-x)'))close.setAttribute('aria-label','Close');
   const b=this.body,root=this.contentEl;b.mountIdentity(root,true);
-  const mobile=this.modalEl.classList.contains('library-mobile-sheet');
+  const app=this.deps.app,custom=this.media.medium&&eligibleStatusMedium(this.media.medium,this.media.fm,this.deps.file.path);
+  if(custom)mountCustomize(app,root,'quick-actions','library',()=>this.body===b&&this.deps.runtimeActive?.()!==false);
+  const mobile=this.modalEl.classList.contains('library-mobile-sheet')||Boolean(custom&&widgetEnabled(app,'library','quick-actions.compact'));
   if(!mobile)b.mountStatus(root);
   const group=b.group(root);
   if(mobile)b.mountStatus(root,{pickerGroup:group});
-  b.mountFinishDate(group);b.mountGrade(group);b.mountFavourite(group);b.mountGameRows(group);b.mountNote(group);b.mountPlaylists(group);b.mountDelete(root);b.mountPrimary(root);b.start();
+  b.mountFinishDate(group);b.mountGrade(group);b.mountFavourite(group);b.mountGameRows(group);
+  const fold=custom&&!widgetEnabled(app,'library','quick-actions.fields')?group.createEl('details'):undefined;
+  const optional=fold??group;
+  if(custom&&widgetChoice(app,'library','quick-actions.order')==='playlists'){
+   b.mountPlaylists(optional);b.mountNote(optional);
+  }else{b.mountNote(optional);b.mountPlaylists(optional);}
+  if(fold){
+   if(!fold.childElementCount)fold.remove();
+   else fold.prepend(fold.createEl('summary',{text:'More actions'}));
+  }
+  b.mountDelete(root);b.mountPrimary(root);b.start();
  }
  refresh(syncLength=true,metadataChanged=false):void{this.body.refresh(syncLength,metadataChanged);}
  onClose():void{this.body.dispose();this.contentEl.empty();this.deps.closed?.();}

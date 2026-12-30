@@ -1,3 +1,4 @@
+import {mountCustomize} from './widget-actions';
 import {RECENT_KEY, recentPaths} from './recent-titles';
 import {MobileSuggestModal} from './mobile-sheet';
 // Library Search shares editor link rows for movies, TV, books and games.
@@ -20,6 +21,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     private idleLast: SearchItem | undefined;
     private request = 0;
     private stopLibraryScope?: () => void;
+    private stopControls?:()=>void;
     constructor(app: App, protected readonly search: LibraryEditorSuggest, private readonly initial = '') {
         super(app);
         this.limit = CEILING + 1;
@@ -32,6 +34,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
     }
     onOpen(): void {
         void super.onOpen();
+        if(this.constructor===LibrarySearchModal && this.inputEl.parentElement) this.stopControls=mountCustomize(this.app,this.inputEl.parentElement,'search-results');
         this.search.prime();
         this.stopLibraryScope = this.search.watchLibraryScope(movieChanged => {
             if (!this.modalEl.isConnected) return;
@@ -41,6 +44,7 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
         if (this.initial) {this.inputEl.value = this.initial; this.inputEl.dispatchEvent(new Event('input'));}
     }
     onClose(): void {
+        this.stopControls?.();
         this.stopLibraryScope?.();
         this.stopLibraryScope = undefined;
         this.request++;
@@ -65,12 +69,12 @@ export class LibrarySearchModal extends MobileSuggestModal<SearchItem> {
             });
             return pending;
         }
-        const all = this.search.searchAll(query, CEILING);
+        const all = this.search.searchAll(query, CEILING, undefined, this.expanded === query ? CEILING : SHOWN);
         this.emptyStateText = searchEmptyText(query, this.search);
         return all.length <= SHOWN || this.expanded === query ? all : [...all.slice(0, SHOWN), {kind: 'all', total: all.length}];
     }
     renderSuggestion(value: SearchItem, el: HTMLElement): void {
-        if (value.kind !== 'all') {this.search.renderSuggestion(value, el, 'search'); if (value === this.idleLast) el.addClass('library-search-idle-last'); return;}
+        if (value.kind !== 'all') {this.search.renderSuggestion(value, el, this.constructor===LibrarySearchModal?'search':'picker'); if (value === this.idleLast) el.addClass('library-search-idle-last'); return;}
         el.addClass('library-editor-suggest-row', 'library-search-all');
         const text = value.total >= CEILING ? `Show the first ${CEILING} results`
             : this.search.searchPending?.(this.inputEl.value) ? `Show ${value.total} results so far`

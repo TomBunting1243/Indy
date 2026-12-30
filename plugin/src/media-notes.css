@@ -786,6 +786,18 @@
         }
       }
     }
+    /* The optional cover owns the first grid column and the status inset.
+       Without it, keep the record in its reading and keyboard order. */
+    &.is-coverless {
+      & .library-header-id {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        & .lh-record-options { margin: 0; align-self: start; width: auto; }
+        & .library-header-crumbs { margin-inline-start: 0; }
+      }
+      & .lh-record-controls > .library-header-chips { padding-inline-start: 0; }
+    }
   }
   --record-next: color-mix(in srgb, var(--color-blue) 46%, var(--text-normal));
   --record-seen: color-mix(in srgb, var(--color-green) 36%, var(--text-normal));

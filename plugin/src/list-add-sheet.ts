@@ -16,13 +16,15 @@ import {writeList, type ListWriteResult, type ListBatchWriter} from './list-add-
 import {writeTvList} from './list-add-tv';
 import {reviewTvForList, type TvListReview} from './tv-list-review';
 import {undoToast, toastMessage, type Toast} from './undo-toast';
-import {displayStatus} from './display-format';
+import {eligibleStatusMedium, statusText, watchMediaLabels} from './movie-status-display';
+import {mediaStatusLabel} from './media-customization';
+import {movieCustomization, watchMovieCustomization} from './movie-customization';
 import type {Providers} from './providers';
 import type {MediaRow} from './lens-index';
 import type {TemplaterCompat} from './templater-compat';
 import {stringValue} from './lens';
 import {reviewBooksForList, type BookListReview} from './book-list-review';
-import {reviewMoviesForList, type MovieListReview} from './list-add-movies';
+import {MovieListSettingsChanged, reviewMoviesForList, type MovieListReview} from './list-add-movies';
 import {listPlaylistChoices, listTitleRole, type ListPlaylistChoices} from './list-add-playlists';
 import {describePlaylistDestination, playlistDestinationHint} from './native-hub-actions';
 import {captureGameCreationScope, LEGACY_MEDIA_FOLDERS, type MediaFolderRevision} from './media-folders';
@@ -252,10 +254,24 @@ export class ListAddSheet extends MobileModal {
     }
     private group(): HTMLElement {return new SettingGroup(this.body.createDiv({cls: 'library-finish-group library-sheet-group'})).listEl;}
     private drawPaste(footer: HTMLElement): void {
-        new Setting(this.group()).setName('Collection').addDropdown(drop => {
+        const group = this.group();
+        new Setting(group).setName('Collection').addDropdown(drop => {
             drop.selectEl.setAttribute('aria-label', 'Collection');
+            // Keep the explanation below the native row so it cannot displace the picker.
+            let hint: HTMLElement | undefined;
+            const explain = () => {
+                if (this.medium === 'movie' && movieCustomization(this.app).fields.some(field => field.ask)) {
+                    hint ??= describePlaylistDestination(group, drop.selectEl, 'Lists skip optional Movie questions. You can fill them in later from each note.');
+                } else if (hint) {
+                    hint.remove();
+                    hint = undefined;
+                    drop.selectEl.removeAttribute('aria-describedby');
+                }
+            };
+            explain();
+            this.unwatch = watchMovieCustomization(this.app, explain);
             for (const medium of Object.keys(LABELS) as ListMedium[]) drop.addOption(medium, LABELS[medium]);
-            drop.setValue(this.medium).onChange(value => {this.medium = value as ListMedium; this.sync();});
+            drop.setValue(this.medium).onChange(value => {this.medium = value as ListMedium; explain(); this.sync();});
         });
         const setting = new Setting(this.body).setClass('library-list-input');
         setting.addTextArea(area => {
@@ -273,7 +289,7 @@ export class ListAddSheet extends MobileModal {
             const update = () => {
                 drop.selectEl.replaceChildren();
                 const choices = wishlistChoices(this.app, this.medium, STATUSES[this.medium]);
-                for (const status of choices) drop.addOption(status, displayStatus(status, this.medium));
+                for (const status of choices) drop.addOption(status, statusText(status, this.medium, this.app));
                 drop.setValue(this.status);
                 if (this.status === 'Wishlist') {
                     const warning = new WishlistDisabledError().message;
@@ -282,9 +298,18 @@ export class ListAddSheet extends MobileModal {
                 }
             };
             update();
-            if (this.medium === 'book' || this.medium === 'game') {
-                this.unwatch = watchWishlist(this.app, () => {update(); this.sync();});
-            }
+            const stopWishlist = this.medium === 'book' || this.medium === 'game'
+                ? watchWishlist(this.app, () => {update(); this.sync();}) : undefined;
+            const stopLabels = watchMediaLabels(this.app, () => {
+                for (const option of Array.from(drop.selectEl.options)) option.textContent = statusText(option.value, this.medium, this.app);
+                this.lines.forEach((line, i) => {
+                    if (!line.library || line.state !== 'library' || this.playlist || line.error) return;
+                    const word = this.rowElements[i]?.querySelector('.library-list-state')?.firstChild;
+                    const text = 'In library · ' + this.localLabel(line.library);
+                    if (word?.nodeType === 3 && word.textContent !== text) word.textContent = text;
+                });
+            }, this.medium);
+            this.unwatch = () => {stopWishlist?.(); stopLabels();};
             drop.onChange(value => {
                 if (this.saving || !this.body.contains(drop.selectEl)) return;
                 this.status = value;
@@ -413,6 +438,11 @@ export class ListAddSheet extends MobileModal {
             this.membershipSelections.set(line, this.playlist);
         }
     }
+    private localLabel(local: MediaRow): string {
+        const value = stringValue(local.status ?? local.frontmatter.Status ?? 'Index');
+        return eligibleStatusMedium(this.medium, local.frontmatter, local.file.path)
+            ? mediaStatusLabel(this.app, this.medium, value, value) : value;
+    }
     private paintRow(i: number): void {
         const line = this.lines[i], row = this.rowElements[i]; if (!row) return;
         const candidate = line.candidate, local = line.library;
@@ -459,7 +489,7 @@ export class ListAddSheet extends MobileModal {
         const year = candidate?.year || (local ? stringValue(local.year ?? '') : line.entry.year ? String(line.entry.year) : '');
         if (year) name.createSpan({cls: 'library-list-year', text: ` ${year}`});
         const matchAction = !line.ticked && this.modalEl.classList.contains('library-mobile-sheet') ? 'Not selected' : 'Add';
-        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, matchAction].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${stringValue(local?.status ?? local?.frontmatter.Status ?? 'Index')}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
+        const state = line.error || ({looking: 'Finding…', match: [candidate?.fact, matchAction].filter(Boolean).join(' · '), library: this.playlist ? 'In library · add to playlist' : `In library · ${local ? this.localLabel(local) : 'Index'}`, 'on-playlist': `Already on ${this.playlistLabel()}`, ambiguous: 'Choose match…', chosen: [candidate?.fact, 'Chosen'].filter(Boolean).join(' · '), none: choose ? 'No selection · Choose match…' : 'No match', conflict: 'Check conflicting book identities in your library.', repeat: 'Already in this list', unchecked: 'Not checked'}[line.state]);
         const stateEl = copy.createSpan({cls: 'library-list-state', text: state});
         if (local && line.state === 'library') paintRowGlyphs(stateEl, posterSignals(local.frontmatter, this.medium));
     }
@@ -660,7 +690,7 @@ export class ListAddSheet extends MobileModal {
             checkDestination();
             const ready = selected.filter(line => line.ticked);
             if (!ready.length) return;
-            const label = listOutcomeLabel(this.medium, ready.length, playlistLabel || status);
+            const label = listOutcomeLabel(this.medium, ready.length, playlistLabel || mediaStatusLabel(this.app, this.medium, status, status));
             let confirmed = false, receipt: Toast | undefined;
             const origin = this.modalEl.ownerDocument;
             const completeReview = () => this.alive && ready.length === selected.length
@@ -705,8 +735,9 @@ export class ListAddSheet extends MobileModal {
                 if (confirmed && completeReview()) receipt?.pulseSaved?.('add', origin);
                 this.finish();
             }
-        } catch (error) {this.error = toastMessage(error, 'Couldn’t add these titles');}
-        finally {this.saving = false; if (this.alive) this.sync();}
+        } catch (error) {
+            this.error = error instanceof MovieListSettingsChanged ? error.message : toastMessage(error, 'Couldn’t add these titles');
+        } finally {this.saving = false; if (this.alive) this.sync();}
     }
 }
 export function openListAdd(deps: ListAddDeps, options: ListAddOptions = {}): void {

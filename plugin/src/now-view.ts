@@ -1,4 +1,7 @@
+import {mountCustomize} from './widget-actions';
 import {button} from './kit/button';
+import {watchMediaCustomization} from './media-customization';
+import {widgetEnabled, widgetChoice} from './widget-settings';
 import {recentChanges} from './undo-toast';
 import {renderRecentRows,updateRecentAges} from './recent-changes';
 import {paintRowGlyphs,posterSignals,type PosterSignals} from './poster-signals';
@@ -23,7 +26,8 @@ const queueMedia = ['movie', 'tv', 'book', 'game'] as const;
 type QueueMedium = typeof queueMedia[number];
 // Symbol properties survive row spreads without serializing Obsidian's cyclic file graph.
 const queueTarget = Symbol('queue target');
-const queuePreview = 5, queueStep = 10;
+const queuePreview = (deps: NowDependencies) => Number(widgetChoice(deps.app, 'library', 'now.queue'));
+const queueStep = 10;
 const queueLimits = new WeakMap<HTMLElement, number>();
 export function queueRows(index:LibraryIndex):Array<MediaRow&{medium:QueueMedium}> {return queueMedia.flatMap(medium=>index.rows(medium).filter(r=>str(r.status??r.frontmatter.Status)==='Queue').map(r=>({...r,medium}))).sort((a,b)=>(num(a.frontmatter['Queue Position'])||999999)-(num(b.frontmatter['Queue Position'])||999999)||a.title.localeCompare(b.title));}
 export function nextStep(row:MediaRow):string {const fm=row.frontmatter;if(str(fm['Next Step']))return str(fm['Next Step']);if(num(fm['Current Page'])>0)return `p. ${num(fm['Current Page'])}${num(fm.Pages)?' of '+num(fm.Pages):''}`;
@@ -55,11 +59,11 @@ export function affectsNow(paths: string[], index?: LibraryIndex): boolean {
 export function nowArtwork(images: NowDependencies['images']) {
  return (note: MediaRow | undefined, glyph: string) => ({path: note?.file.path ?? '', cover: images.display(note?.frontmatter.display_cover ?? note?.frontmatter.Cover ?? note?.frontmatter.poster_url, 'cover', note?.file.path ?? ''), glyph});
 }
-export function localNowQueue(deps: NowDependencies, limit = queuePreview): NowGroup<NowRow> {
- const artwork = nowArtwork(deps.images), queue = queueRows(deps.index);
+export function localNowQueue(deps: NowDependencies, limit = queuePreview(deps)): NowGroup<NowRow> {
+ const artwork = nowArtwork(deps.images), queue = queueRows(deps.index), step = widgetEnabled(deps.app, 'library', 'now.step');
  const pending = queueMedia.some(medium => deps.index.isMediaPending?.(medium));
  return {key: 'queue', title: 'Up next', queue: true, total: queue.length, pending,
-  rows: queue.slice(0, limit).map(r => ({[queueTarget]: {file: r.file, medium: r.medium}, key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
+  rows: queue.slice(0, limit).map(r => ({[queueTarget]: {file: r.file, medium: r.medium}, key: r.file.path, title: r.title, year: r.year, meta: [{movie: 'Movie', tv: 'TV', book: 'Book', game: 'Game'}[r.medium], step && nextStep(r)].filter(Boolean).join(' · '), ...artwork(r, ({movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'} as Record<string, string>)[r.medium]), kind: r.medium === 'tv' ? 'show' : r.medium, signals: {favorite: r.frontmatter.Favorite === true, downloaded: posterSignals(r.frontmatter, r.medium).downloaded}}))};
 }
 /** Keep order without reattaching nodes already in their place. Restore focus on older hosts when a row moves. */
 function orderNodes(parent: HTMLElement, nodes: HTMLElement[]): void {
@@ -143,18 +147,19 @@ function renderNowRecent(root:HTMLElement,deps:NowDependencies):HTMLElement|null
  const entries=recentChanges(),prior=root.querySelector<HTMLElement>('.library-now-recent');
  if(!entries.length&&!prior?.querySelector('.library-recent-row'))return null;
  const section=prior??root.createDiv({cls:'library-now-section library-now-recent'});
- if(!section.children.length){section.createDiv({cls:'library-now-section-title',text:'Recent changes'});section.createDiv({cls:'library-recent-list'});}
- const signature=JSON.stringify(entries.map(({id,label,action,at,stale,busy})=>[id,label,action,at,stale,busy]));
+ if(!section.children.length){mountCustomize(deps.app,section.createDiv({cls:'library-now-section-title',text:'Recent changes'}),'recent-changes');section.createDiv({cls:'library-recent-list'});}
+ const limit=Number(widgetChoice(deps.app,'library','recent-changes.limit'));
+ const signature=limit+JSON.stringify(entries.map(({id,label,action,at,stale,busy})=>[id,label,action,at,stale,busy]));
  if(recentSignatures.get(section)===signature)return section;
  recentSignatures.set(section,signature);
  const list=section.querySelector<HTMLElement>('.library-recent-list')!;
- renderRecentRows(list,entries.slice(0,3),()=>{if(!recentChanges().length)section.remove();});
+ renderRecentRows(list,entries.slice(0,limit),()=>{if(!recentChanges().length)section.remove();});
  const see=section.querySelector<HTMLElement>('.library-now-see');
- if(entries.length>3){const button=see??section.createEl('button',{cls:'library-now-see',attr:{type:'button'}});const text=`See all ${entries.length}`;if(button.textContent!==text)button.setText(text);button.onclick=deps.openRecent;}else see?.remove();
+ if(entries.length>limit){const button=see??section.createEl('button',{cls:'library-now-see',attr:{type:'button'}});const text=`See all ${entries.length}`;if(button.textContent!==text)button.setText(text);button.onclick=deps.openRecent;}else see?.remove();
  return section;
 }
 
-function queueControls<Row extends NowRow>(node: GroupNode<Row>, group: NowGroup<Row>, children: HTMLElement[]): void {
+function queueControls<Row extends NowRow>(node: GroupNode<Row>, group: NowGroup<Row>, children: HTMLElement[], preview: number): void {
  const shown = group.rows.length, total = group.total ?? shown;
  node.count ??= node.el.querySelector<HTMLElement>('.library-now-section-title')!.createSpan({cls: 'library-now-queue-count'});
  const count = shown < total ? `${shown} of ${total}` : String(total);
@@ -162,7 +167,7 @@ function queueControls<Row extends NowRow>(node: GroupNode<Row>, group: NowGroup
  const step = Math.min(queueStep, total - shown);
  for (const key of ['expand', 'collapse'] as const) {
   const expand = key === 'expand';
-  const label = expand ? (step > 0 ? `Show ${step} more` : '') : (shown > queuePreview ? 'Show fewer' : '');
+  const label = expand ? (step > 0 ? `Show ${step} more` : '') : (shown > preview ? 'Show fewer' : '');
   if (!label) {node[key]?.remove(); node[key] = undefined; continue;}
   const control: HTMLButtonElement = node[key] ??= button(node.list, {
    kind: 'quiet', block: true, label, identity: `now-${key}`, signal: new AbortController().signal,
@@ -180,6 +185,7 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
   let state = renderedNow.get(root);
   if (!state) {
    root.addClass('library-now', 'library-ui');const head = root.createDiv({cls: 'library-now-head'});head.createSpan({text: 'Now'});
+   mountCustomize(deps.app,head,'now');
    state = {head, groups: new Map()};renderedNow.set(root, state);
   }
   const recent = renderNowRecent(root,deps);
@@ -224,13 +230,13 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
     const list = node.list;
     node.resize = expand => {
      if (!list.isConnected || !root.contains(list)) return;
-     queueLimits.set(root, expand ? visible.length + queueStep : queuePreview);
+     queueLimits.set(root, expand ? visible.length + queueStep : queuePreview(deps));
      renderNow(root, deps);
      const target = expand ? list.querySelectorAll<HTMLElement>('.library-now-row')[visible.length] :
       list.querySelector<HTMLElement>('[data-fd-control="now-expand"]');
      target?.focus({preventScroll: true});
     };
-    queueControls(node, group, children);
+    queueControls(node, group, children, queuePreview(deps));
    }
    const action = visible.length ? deps.openQueue : group.pending ? undefined : deps.openSetup;
    if (group.queue && action) {
@@ -291,6 +297,13 @@ export class NowView extends ItemView {
   const schedule=()=>{if(!current()||frame!==undefined)return;if(win)frame=win.requestAnimationFrame(paint);};
   pane.register(()=>{if(frame!==undefined)win?.cancelAnimationFrame(frame);frame=undefined;});
   renderNow(root,deps);
+  const options = () => [widgetChoice(app,'library','recent-changes.limit'),widgetChoice(app,'library','now.queue'),widgetEnabled(app,'library','now.step')].join();
+  let previous = options(), preview = queuePreview(deps);
+  pane.register(watchMediaCustomization(app, () => {
+   const next = options();
+   if (preview !== queuePreview(deps)) {preview = queuePreview(deps); queueLimits.delete(root);}
+   if (next !== previous) {previous = next; schedule();}
+  }));
   let revision = deps.index.mediaScopeRevision;
   pane.register(deps.index.on('changed', paths => {
    if (deps.index.mediaScopeRevision !== revision || affectsNow(paths, deps.index)) schedule();

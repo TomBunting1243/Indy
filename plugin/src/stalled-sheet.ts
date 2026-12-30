@@ -1,3 +1,4 @@
+import {mediaStatusLine} from './movie-status-display';
 import {setIcon, type App, type TFile} from 'obsidian';
 import type {Medium} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
@@ -44,7 +45,7 @@ export function openStalledSheet(app: App, entries: readonly StalledEntry[], dep
         const file = row.file, write = (status: string): SheetWrite => async () => undoOf(await deps.shelve(file, status, step.edits));
         const answers = {
             finish: () => step.attempt(`${row.title} · finished`, async () => undoOf(await deps.setStatus(file, 'Completed'))),
-            backlog: () => step.commit(`${row.title} → Backlog`, [write('Backlog')]),
+            backlog: () => step.commit(mediaStatusLine(app, row.title, 'Backlog', medium), [write('Backlog')]),
             drop: () => step.commit(`${row.title} · dropped`, [write(DROP_STATUS[medium] ?? 'Index')]),
         };
         const list = body.createDiv({cls: 'library-stalled-choices'});

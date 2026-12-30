@@ -1,3 +1,9 @@
+import {SettingsEdit} from '../src/settings-edit';
+import {bindMediaCustomization,customizationDraft,defaultCustomizationDraft,mediaStatusLabel,watchMediaCustomization} from '../src/media-customization';
+import {mediaReviewContext,saveCustomizationDraft} from '../src/media-custom-actions';
+import {setWidgetPreference,widgetValue} from '../src/widget-settings';
+import {bindMovieCustomization,defaultMovieCustomization,storedMovieCustomization} from '../src/movie-customization';
+import {capturePreset} from '../src/customization-presets';
 import type {DataAdapter} from 'obsidian';
 import {describe, expect, it, vi} from 'vitest';
 import LibraryPlugin from '../src/main';
@@ -394,5 +400,183 @@ describe('current storage guards', () => {
         });
         await expect(h.ordinary()).rejects.toThrow(/changed/iu);
         expect(h.text()).toBe(arrived);
+    });
+});
+
+const fridayNight = () => {
+    const movie = defaultMovieCustomization();
+    movie.fields.push({id: 'watched_with', key: 'Watched with', type: 'text', ask: true, show: true});
+    movie.labels.Queue = 'Up next';
+    movie.widgets.stills = false;
+    return movie;
+};
+
+describe('the shared customization editor uses one guarded settings write',()=>{
+    async function setup(raw:Record<string,unknown>) {
+        const h=await fixture(raw),{plugin}=h;
+        bindMovieCustomization(plugin.app,()=>plugin.settings.movieCustomization);
+        bindMediaCustomization(plugin.app,()=>plugin.settings);
+        return {...h,reviewed:mediaReviewContext(plugin)};
+    }
+
+    it.each([null,{}])('initializes from %j, reloads and restores absent customization keys',async raw=>{
+        const h=await fixture(raw),{plugin}=h;
+        bindMediaCustomization(plugin.app,()=>plugin.settings);
+        const before=customizationDraft(plugin.app),next=structuredClone(before),reviewed=mediaReviewContext(plugin);
+        next.profiles.book.facts=['pages'];
+        await saveCustomizationDraft(plugin,before,next,reviewed);
+        await plugin.onExternalSettingsChange();
+        expect(customizationDraft(plugin.app)).toEqual(next);
+        await saveCustomizationDraft(plugin,next,before,reviewed);
+        expect(h.data()).toEqual(raw??{mediaFolders:{version:1}});
+    });
+
+    it.each(['Planning','Waiting','Not started'])('keeps a legacy Movie name %s readable during a Book edit',async name=>{
+        const c=fridayNight();
+        c.labels.Queue=name;
+        const old=storedMovieCustomization(c);
+        const {plugin,data,reviewed}=await setup({movieCustomization:old});
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        expect(mediaStatusLabel(plugin.app,'movie','Queue')).toBe(name);
+        setWidgetPreference(next.options,'book','header.cover',false);
+        await saveCustomizationDraft(plugin,before,next,reviewed);
+        expect(data().movieCustomization).toEqual(old);
+        expect(widgetValue(plugin.app,'book','header.cover')).toBe(false);
+        const repaired=structuredClone(next);
+        repaired.profiles.movie.labels.Queue='Weekend';
+        await saveCustomizationDraft(plugin,next,repaired,reviewed);
+        expect(data().movieCustomization.labels.Queue).toBe('Weekend');
+        await saveCustomizationDraft(plugin,repaired,next,reviewed,undefined,undefined,next);
+        expect(data().movieCustomization).toEqual(old);
+    });
+
+    it.each(['mediaCustomization','movieCustomization','customizationPresets'])('does not sanitize a future %s into a different unreadable document',async key=>{
+        for(const future of [{key:'Author',show:true},{label:'token: example'}]){
+            const raw={[key]:{version:2,titles:{book:{future}}}};
+            const {ordinary,data,writes}=await fixture(raw);
+            await expect(ordinary()).rejects.toThrow();
+            expect(data()).toEqual(raw);
+            expect(writes).toHaveLength(0);
+        }
+    });
+
+    it('can keep a future schema over a safe unrelated preference save',async()=>{
+        const future={version:8,titles:{game:{futureFeature:'About this game'}}};
+        const {ordinary,data}=await fixture({mediaCustomization:future});
+        await ordinary();
+        expect(data().mediaCustomization).toEqual(future);
+    });
+
+    it('saves all three areas and six types, reloads, rejects a stale proposal and restores only its own keys',async()=>{
+        const raw={futurePreference:opaque,sorted:{'One.md':['v']},hidden:{'Two.md':['p']},mediaFolders:selection};
+        const {plugin,writes,reviewed,data,ordinary}=await setup(raw);
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        expect(before).toEqual(defaultCustomizationDraft());
+        Object.assign(next.profiles.movie,fridayNight());
+        next.profiles.book.facts=['author','pages'];
+        next.profiles.game.labels['In Progress']='Playing now';
+        next.profiles['tv-show'].labels.Watching='Ongoing';
+        next.devices={mobile:{movie:{playlist:false}}};
+        next.profiles['tv-episode'].facts=['code'];
+        setWidgetPreference(next.options,'all','header.cover',false);
+        setWidgetPreference(next.options,'game','header.cover',true);
+        setWidgetPreference(next.options,'library','home.log',false);
+        next.shelf={version:1,items:[{name:'Test',id:crypto.randomUUID(),image:capturePreset(next)}]};
+        const notified=vi.fn();
+        watchMediaCustomization(plugin.app,notified);
+        await saveCustomizationDraft(plugin,before,next,reviewed);
+        expect(writes).toHaveLength(1);
+        expect(notified).toHaveBeenCalledTimes(1);
+        expect(data()).toMatchObject(raw);
+        expect(data().movieCustomization.fields[0].propertyName).toBe('Watched with');
+        expect(data().mediaCustomization.titles['tv-episode']).toEqual({facts:['code']});
+        await plugin.onExternalSettingsChange();
+        expect(notified).toHaveBeenCalledTimes(1);
+        expect(customizationDraft(plugin.app)).toEqual(next);
+        expect(mediaStatusLabel(plugin.app,'tv-season','Watching')).toBe('Ongoing');
+        await expect(saveCustomizationDraft(plugin,before,next,reviewed)).rejects.toThrow();
+        expect(writes).toHaveLength(1);
+        await ordinary();
+        await saveCustomizationDraft(plugin,next,before,reviewed);
+        expect(notified).toHaveBeenCalledTimes(2);
+        expect(data()).toMatchObject({...raw,hoverCards:false});
+        expect(data().customizationPresets).toBeUndefined();
+        expect(data().mediaCustomization).toBeUndefined();
+        expect(data().movieCustomization).toBeUndefined();
+    });
+
+    it.each(['ordinary','panel'])('carries Save and Undo into a queued %s preference write',async writer=>{
+        const h=await setup({hoverCards:true,futurePreference:opaque}),{plugin,reviewed}=h;
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        next.profiles.book.facts=['author'];
+        for(const [from,to,hoverCards] of [[before,next,false],[next,before,true]] as const) {
+            let queued!:Promise<void>;
+            h.process.mockImplementationOnce(async (file,transform)=>{
+                // Capture the previous settings while the customization is still unconfirmed.
+                queued=writer==='ordinary'?h.ordinary():new SettingsEdit(s=>{s.hoverCards=hoverCards;}).save(plugin);
+                return h.swap(file,transform);
+            });
+            await saveCustomizationDraft(plugin,from,to,reviewed);
+            await queued;
+            expect(h.writes).toHaveLength(to===next?2:4);
+            expect(h.data()).toMatchObject({hoverCards,futurePreference:opaque});
+            expect(h.data().mediaCustomization?.titles.book.facts).toEqual(to===next?['author']:undefined);
+            await plugin.onExternalSettingsChange();
+            expect(plugin.settings.hoverCards).toBe(hoverCards);
+            expect(customizationDraft(plugin.app)).toEqual(to);
+        }
+    });
+
+    it('refuses a competing queued draft based on the same Book settings',async()=>{
+        const h=await setup({}),{plugin,reviewed}=h;
+        const before=customizationDraft(plugin.app),next=structuredClone(before),other=structuredClone(before);
+        next.profiles.book.facts=['author'];
+        other.profiles.book.facts=['pages'];
+        let queued!:Promise<void>;
+        h.process.mockImplementationOnce(async (file,transform)=>{
+            queued=saveCustomizationDraft(plugin,before,other,reviewed);
+            return h.swap(file,transform);
+        });
+        await saveCustomizationDraft(plugin,before,next,reviewed);
+        await expect(queued).rejects.toThrow(/settings changed/u);
+        expect(h.writes).toHaveLength(1);
+        expect(h.data().mediaCustomization.titles.book.facts).toEqual(['author']);
+        expect(customizationDraft(plugin.app)).toEqual(next);
+    });
+
+    it('checks live review context again while the first save is pending',async()=>{
+        const h=await setup({}),{plugin,reviewed}=h;
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        next.profiles.book.facts=['author'];
+        h.exists.mockImplementationOnce(async ()=>{
+            plugin.settings.markdownOnlyNewNotes=!plugin.settings.markdownOnlyNewNotes;
+            return true;
+        });
+        await expect(saveCustomizationDraft(plugin,before,next,reviewed)).rejects.toThrow(/settings changed/u);
+        expect(h.writes).toHaveLength(0);
+    });
+
+    it('refuses Undo if the live model diverges before the queued write',async()=>{
+        const {plugin,writes,reviewed,data}=await setup({});
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        next.profiles.book.facts=['author'];
+        await saveCustomizationDraft(plugin,before,next,reviewed);
+        const old=data();
+        plugin.settings.mediaCustomization!.titles!.book!.facts=['pages'];
+        await expect(saveCustomizationDraft(plugin,next,before,reviewed)).rejects.toThrow();
+        expect(writes).toHaveLength(1);
+        expect(data()).toEqual(old);
+    });
+
+    it('does not publish any kind if another layout changed or one field is invalid',async()=>{
+        const {plugin,reviewed,writes}=await setup({});
+        const before=customizationDraft(plugin.app),next=structuredClone(before);
+        next.profiles.book.facts=['author'];
+        next.profiles['tv-episode'].facts=['bogus'];
+        await expect(saveCustomizationDraft(plugin,before,next,reviewed)).rejects.toThrow();
+        next.profiles['tv-episode'].facts=['code'];
+        plugin.settings.markdownOnlyNewNotes=!plugin.settings.markdownOnlyNewNotes;
+        await expect(saveCustomizationDraft(plugin,before,next,reviewed)).rejects.toThrow();
+        expect(writes).toHaveLength(0);
     });
 });

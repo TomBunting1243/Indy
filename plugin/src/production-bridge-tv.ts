@@ -4,7 +4,8 @@ import {reconcileMarkdownGrade} from './markdown-grade';
 import {TvLogFeedback} from './undo-feedback';
 import {checkGrade, titleGrade, type GradeSnapshot} from './title-grade';
 import {tvFinishDates} from './tv-finish-dates';
-import {MARK_FINISHED, statusLine} from './display-format';
+import {MARK_FINISHED} from './display-format';
+import {mediaStatusLine} from './movie-status-display';
 import {validGrade} from './media-lens-schemas';
 import {preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatter';
 
@@ -316,7 +317,7 @@ export class TvProductionBridge implements ProductionBridge {
         const latest = this.deps.seasonsOf(file);
         if (latest.length !== seasons.length || latest.some((season, i) => season !== seasons[i])) throw new Error('Library: the seasons changed · reopen the action');
         const items = seasons.flatMap(season => this.seasonItem(season, completing.has(season), answers.get(season)) ?? []), graded = [...answers.values()].filter(a => a.grade).length;
-        const label = `${this.title(file)} → Finished${grade ? ' · ' + grade.replace('-', '−') : ''}${seasonCount(completing.size)}${graded ? ` · ${graded} graded` : ''}`;
+        const label = `${mediaStatusLine(this.deps.app, this.title(file), 'Completed', 'tv')}${grade ? ' · ' + grade.replace('-', '−') : ''}${seasonCount(completing.size)}${graded ? ` · ${graded} graded` : ''}`;
         return this.deps.edits.editWithReview(file, patch, review, label, items, undefined, (target, current) => {
             // Earlier writes changed their own fields, but all original handles must still be present.
             for (const choice of checks.values()) choice.checkHandle();
@@ -358,7 +359,7 @@ export class TvProductionBridge implements ProductionBridge {
                     const patch: ProductionPatch = {...statusPatch(fm, 'Completed'), 'Date Completed': date, ...(grade ? {Rating: grade} : {})};
                     if (kind === 'tv-show') {show = () => this.completeShow(file, patch, review, grade, original, review !== '' || grade !== initialGrade || date !== initialDate, logged); return;}
                     validateSeason(this.fm(file));
-                    resolve(await edits.editWithReview(file, patch, review, `${this.title(file)} → Finished${grade ? ' · ' + grade.replace('-', '−') : ''}`,
+                    resolve(await edits.editWithReview(file, patch, review, `${mediaStatusLine(this.deps.app, this.title(file), 'Completed', 'tv')}${grade ? ' · ' + grade.replace('-', '−') : ''}`,
                         [], undefined, (_, current) => validateSeason(splitMediaFrontmatter(current).fm), logged).catch(gradeSaveFailure));
                 },
                 saved: () => {if (show) resolve(show());},
@@ -718,13 +719,13 @@ export class TvProductionBridge implements ProductionBridge {
             },
 
 
-            shelve: (file, status, writer) => (writer ?? edits).edit(file, statusPatch(this.fm(file), status), statusLine(this.title(file), status, 'tv')),
+            shelve: (file, status, writer) => (writer ?? edits).edit(file, statusPatch(this.fm(file), status), mediaStatusLine(this.deps.app, this.title(file), status, 'tv')),
             setStatus: (file, value) => {
                 if (value === 'Watching' && this.fm(file).Status !== 'Watching') this.deps.resumed?.(file);
                 if (value === 'Completed' && (boundLog?.kind === 'tv-show' || kindOf(file) === 'tv-show')) checkBound(file);
                 if (value === 'Completed' && ['tv-show', 'tv-season'].includes(kindOf(file)) && !this.fm(file)['Date Completed']) return this.finish(file);
                 if (value === 'Completed' && kindOf(file) === 'tv-show') return this.completeShow(file, statusPatch(this.fm(file), value), '', '');
-                return edits.edit(file, statusPatch(this.fm(file), value), statusLine(this.title(file), value, 'tv'));
+                return edits.edit(file, statusPatch(this.fm(file), value), mediaStatusLine(this.deps.app, this.title(file), value, 'tv'));
             },
             rate: (file, grade, shownGrade, expected) => personalField(file, 'Rating', grade, grade ? `${this.title(file)} → ${grade}` : `${this.title(file)} · grade cleared`, shownGrade, undefined, expected),
             favorite: (file, on) => personalField(file, 'Favorite', on, on ? 'Added to favourites' : 'Removed from favourites'),

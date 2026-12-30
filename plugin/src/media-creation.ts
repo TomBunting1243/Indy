@@ -4,6 +4,9 @@ import {reconcileMarkdownGrade} from './markdown-grade';
 import {requireTitlePath} from './hub-ownership';
 import {assertWishlistDestination} from './wishlist';
 import {prepareNewNote} from './document-layout';
+import {DocumentIssue} from './document-defaults';
+import {movieSettings} from './movie-creation-settings';
+import {applyMovieValues} from './movie-custom-properties';
 // Lazy creation backend: prepares and commits new media notes through the WriteQueue.
 import {playlistMembershipText} from './media-frontmatter';
 import {deferMovieReview} from './movie-folder-log-plan';
@@ -21,6 +24,7 @@ export type {CreationMedium,CreationTarget,CreationRequest,CreationDocument} fro
 export type {MovieCreationScope} from './media-folders';
 
 export const DISTRIBUTOR_APPROVED=false;
+const staleSettings = () => new DocumentIssue('Movie settings changed. Reopen Add to review the properties.');
 /** Pure production blueprint; preview differs only in path and provenance. */
 export async function prepareCreation(request:CreationRequest,target:CreationTarget='preview',qualify=false,peopleVault?:App['vault']):Promise<CreationDocument>{
  return prepareCreationSync(request,target,qualify,peopleVault);
@@ -29,6 +33,7 @@ export async function prepareCreation(request:CreationRequest,target:CreationTar
 export class MediaCreationWriter {
  readonly #movieCreation?:MovieCreationScope;
  readonly #playlistGuards=new WeakMap<CreationDocument,MoviePlaylistGuard>();
+ readonly #titleSettings=new WeakMap<CreationDocument,string>();
  readonly #bookCreation?:BookFolderScope;
  readonly #gameCreation?:GameCreationScope;
  readonly #posters=new WeakMap<CreationDocument,string>();
@@ -45,6 +50,10 @@ export class MediaCreationWriter {
  private live():void{if(this.disposed)throw Error('Library: writer disposed');}
  private approved():void{this.live();if(this.target==='production'&&!this.gate())throw Error('Library: this medium awaits G10 approval');}
  async prepare(request:CreationRequest,moviePlaylists?:MoviePlaylistChoices):Promise<CreationDocument>{this.live();if(request.medium!==this.medium)throw Error('Library: wrong medium');
+  const settings=this.target==='production'&&this.medium==='movie'?movieSettings(this.app):undefined;
+  const opening=request.medium==='movie'?request.movieSettingsSnapshot:undefined;
+  if(settings&&opening!==undefined&&opening!==settings.signature)throw staleSettings();
+  const values=settings&&request.medium==='movie'?structuredClone(request.movieValues):undefined;
   const movieCreation=this.#movieCreation;
   const bookCreation=this.#bookCreation;
   const gameCreation=this.#gameCreation;
@@ -92,13 +101,14 @@ export class MediaCreationWriter {
    ?currentPosterUrl(request.medium,splitMediaFrontmatter(d.content).fm):null;
   if(this.target==='production'){
    const title=request.medium==='game'?request.metadata.name:request.metadata.title;
-   const content=prepareNewNote(this.app,request.medium,d.content,title);
+   if(settings&&movieSettings(this.app).signature!==settings.signature)throw staleSettings();
+   const source=settings&&values?applyMovieValues(d.content,settings.config,values):d.content;
+   const content=prepareNewNote(this.app,request.medium,source,title);
    if(content!==d.content)d=Object.freeze({...d,content});
   }
   if(movieCreation){
    checkCurrentMovieScope(this.app.vault,movieCreation);
    const path=movieCreation.path+'/'+d.productionPath.split('/').pop()!;
-   // Scoped creation writes the same membership property that Search and existing titles read.
    let content=membership?playlistMembershipText(d.content,membership.links):d.content;
    // The link belongs to the chosen final path. Include it in the same attested create and Undo.
    if(reviewLater)content=deferMovieReview(content,path,request.today);
@@ -116,6 +126,7 @@ export class MediaCreationWriter {
    d=Object.freeze({...d,path,productionPath:path});
   }
   if(this.target==='production')requireTitlePath(d.path);
+  if(settings)this.#titleSettings.set(d,settings.signature);
   if(reviewed)this.#posters.set(d,reviewed);
   this.#prepared.add(d);return d;
  }
@@ -146,7 +157,13 @@ export class MediaCreationWriter {
    if(f)throw Error('Library: note already exists · open it');
    return {kind:'create',path:d.path,content:d.content,approved:true,guard,verifyPlaylists:this.#playlistGuards.get(d)?.verifyBytes,posterUrl:this.#posters.get(d)};
   });
-  return this.#queue.batch(operations,label,presentation);
+  if(this.medium!=='movie'||this.target!=='production'||docs.every(d=>d.before!==undefined))return this.#queue.batch(operations,label,presentation);
+  // Only forward creation depends on settings. Keep rollback and exact Undo
+  // available after a change, including after the Add sheet closes.
+  const expected=new Set(docs.filter(d=>d.before===undefined).map(d=>this.#titleSettings.get(d)));
+  const checkSettings=()=>{if(expected.size!==1||!expected.has(movieSettings(this.app).signature))throw staleSettings();};
+  checkSettings();
+  return this.#queue.batch(operations,label,{...presentation,checkCreationSettings:checkSettings});
  }
  async bookChange(file:TFile,before:string,action:{kind:'finish'|'reread'|'edit-finish';draft:FinishDraft}|{kind:'progress';draft:BookProgressDraft},today:string):Promise<CreationDocument>{
   this.live();if(this.medium!=='book'||!file.path.startsWith((this.target==='production'?CREATION_ROOTS.book:CREATION_PREVIEWS.book)+'/'))throw Error('Library: choose a book in this writer’s scope');

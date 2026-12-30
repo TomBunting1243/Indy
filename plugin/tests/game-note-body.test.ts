@@ -1,4 +1,6 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {bindWidgetSettings} from '../src/widget-settings';
+import {enableRecordControls, recordContent} from './record-layout-fixture';
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {Component, type TFile} from 'obsidian';
 import {END, START} from '../src/game-edits-core';
 import {applyLibraryGameEdit} from '../src/game-library-edits';
@@ -264,4 +266,17 @@ describe('Game note supplement', () => {
         draw();
         expect(root.children).toHaveLength(0);
     });
+});
+
+it('keeps Game facts and both recent sessions in the second grid cell with Customize enabled', () => {
+    const {m, input, root} = fixture(history, {...fields, 'Release Date': '2020-01-01', Developer: ['Studio']});
+    enableRecordControls(m.app);
+    onTestFinished(bindWidgetSettings(m.app, {read: () => ({game: {'playthroughs.recent': '3'}}), revision: () => ''}));
+    mountGameNoteBody(root, {...input, separateCredits: true});
+    for (const label of ['Progress', 'Details', 'Credits']) {
+        expect(recordContent(root, label).querySelector('dd')).not.toBeNull();
+    }
+    const sessions = recordContent(root, 'Recent sessions');
+    expect(sessions.textContent).toContain('1.5 h');
+    expect(sessions.textContent).toContain('1.25 h');
 });

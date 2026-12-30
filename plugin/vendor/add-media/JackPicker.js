@@ -85,6 +85,17 @@ function JackPicker(options = undefined) {
         // A write receipt describes the saved result, never a match for another write.
         // Keep the original rows and schema identity for selection, drafts and parsing.
         const status = config.savedStatus;
+        // A typed alias cannot replace a literal status present in the current source.
+        // Reuse the prepared rows and reset the set whenever the picker replaces them.
+        const statusField = config.labels && (schema.fields.status || schema.fields.library);
+        const seen = new Set();
+        if (statusField) {
+            statusField.format = value => {
+                const label = config.labels.label(value, value);
+                return label !== value && seen.has(Lens.fold(label)) ? `${label} (${value})` : label;
+            };
+            statusField.canonicalize = value => seen.has(Lens.fold(value)) ? value : config.labels.canonicalize(value);
+        }
         const resultsSchema = status && schema.fields.library && schema.fields.new ? {
             ...schema,
             fields: {
@@ -279,22 +290,26 @@ function JackPicker(options = undefined) {
         // (a finished `genre:crime` filters before you press space).
         // A half-typed token (`genre:cr`) doesn't filter until it names a
         // real value, so results don't blink to zero mid-word.
+        const typedFilters = (config.mediaKind === "movie" || statusField) && Lens.parseTyped;
+        const typedQuery = typedFilters || Lens.parse;
         const liveLens = () => {
             const value = input.value;
             if (config.bookSearch) {
                 const parsed = Lens.parse(value, schema);
                 return { ...state.lens, text: parsed.text, tokens: [...state.lens.tokens, ...parsed.tokens] };
             }
-            const fragment = /\s$/u.test(value) ? "" : (value.match(/(\S+)$/u)?.[1] || "");
-            const settled = Lens.parse(value.slice(0, value.length - fragment.length), schema);
+            const fragment = typedFilters ? Lens.queryFragment(value) : /\s$/u.test(value) ? "" : (value.match(/(\S+)$/u)?.[1] || "");
+            const settled = typedQuery(value.slice(0, value.length - fragment.length), schema);
             const tokens = [...state.lens.tokens, ...settled.tokens.map(canonical)];
             let text = settled.text;
             if (fragment) {
-                const typed = Lens.parse(fragment, schema);
+                const typed = typedQuery(fragment, schema);
                 const token = typed.tokens[0];
                 if (token) {
                     const field = schema.fields[token.key];
-                    const known = !["enum", "multi"].includes(field.type) || token.values.every((entry) => (state.allFacets?.[token.key] || []).some((facet) => Lens.fold(facet.value) === Lens.fold(entry)));
+                    // A freshly replaced source can have different statuses from the previous facets.
+                    const known = field === statusField ? token.values.every(entry => seen.has(Lens.fold(entry)))
+                        : !["enum", "multi"].includes(field.type) || token.values.every((entry) => (state.allFacets?.[token.key] || []).some((facet) => Lens.fold(facet.value) === Lens.fold(entry)));
                     if (known) tokens.push(canonical(token));
                 } else if (!/^-?[^\s:]+:/u.test(fragment)) text = [text, fragment].filter(Boolean).join(" ");
             }
@@ -336,7 +351,8 @@ function JackPicker(options = undefined) {
             const value = input.value;
             const fragmentMatch = keepFragment ? value.match(/(\S*)$/u) : null;
             const settled = keepFragment ? value.slice(0, value.length - (fragmentMatch?.[1]?.length || 0)) : value;
-            const parsed = Lens.parse(settled, schema);
+            if (typedFilters && Lens.queryIssue(settled, schema)) return false;
+            const parsed = typedQuery(settled, schema);
             if (!parsed.tokens.length) return false;
             state.lens.tokens.push(...parsed.tokens.map(canonical));
             input.value = [parsed.text, fragmentMatch?.[1] || ""].filter(Boolean).join(" ");
@@ -1131,8 +1147,10 @@ function JackPicker(options = undefined) {
             }
             let index = 0;
             const grouped = state.result.groups.length > 1 || state.result.groups[0]?.[0];
+            const caption = typedFilters && ["status", "library"].includes(state.lens.group)
+                ? resultsSchema.fields[state.lens.group]?.format : undefined;
             state.result.groups.forEach(([name, rows]) => {
-                if (grouped) state.flat.push({ header: name, count: rows.length });
+                if (grouped) state.flat.push({ header: caption ? caption(name) : name, count: rows.length });
                 rows.forEach((row) => state.flat.push({ row, index: index++ }));
             });
             container = results.createDiv({ cls: state.view === "grid" ? "jp-grid" : "jp-list", attr: {
@@ -1320,7 +1338,7 @@ function JackPicker(options = undefined) {
             if (detail) {
                 if (details?.facts) details = { ...details, facts: details.facts.map(pair =>
                     pair && (pair[0] === "Status" || pair[0] === "In library")
-                        ? [pair[0], displayStatus(pair[1], config.mediaKind)] : pair) };
+                        ? [pair[0], config.statusLabel ? config.statusLabel(pair[1]) : displayStatus(pair[1], config.mediaKind)] : pair) };
                 let wide, desktop;
                 token.layout = () => {
                     const next = keyFacts();
@@ -1529,7 +1547,7 @@ function JackPicker(options = undefined) {
                         });
                     }
                     footer.destinations.forEach((destination) => {
-                        const label = config.mediaKind ? displayStatus(destination, config.mediaKind) : destination;
+                        const label = config.statusLabel ? config.statusLabel(destination) : config.mediaKind ? displayStatus(destination, config.mediaKind) : destination;
                         destinationChoice?.createEl("option", { text: label, attr: { value: destination } });
                         const button = destinationSeg.createEl("button", { text: label, attr: { type: "button", "data-value": destination } });
                         button.addEventListener("click", () => {
@@ -1710,6 +1728,13 @@ function JackPicker(options = undefined) {
 
         const compute = ({ keepScroll = false } = {}) => {
             if (destroyed) return;
+            if (typedFilters && !state.prepared) {
+                state.prepared = Lens.prepare(state.rows, resultsSchema);
+                if (statusField) {
+                    seen.clear();
+                    for (const row of state.prepared) for (const value of row.folded[statusField.key]) seen.add(value);
+                }
+            }
             const lens = liveLens();
             const active = keepScroll && credits && state.result?.items[state.active];
             // Keep the provider page independent of automatic matches. It alone
@@ -2260,7 +2285,8 @@ function JackPicker(options = undefined) {
         const { Notice } = obsidian;
         const Modal = obsidian.mobileSheet?.Modal || obsidian.Modal;
         const mediaKind = /^(movie|tv|book|game)-add$/u.test(spec.id) ? spec.id.split("-")[0] : null;
-        const statusLabel = value => mediaKind ? displayStatus(value, mediaKind) : value;
+        const statusLabel = spec.statusLabel ?? spec.labels?.label ?? (value => mediaKind ? displayStatus(value, mediaKind) : value);
+        const actionLabel = value => spec.labels?.action(value) ?? String(statusLabel(value)).toLowerCase();
         const multiFor = (source) => (typeof spec.multi === "function" ? spec.multi(source) : spec.multi !== false);
         const [one, many] = spec.noun || ["item", "items"];
 
@@ -2615,7 +2641,7 @@ function JackPicker(options = undefined) {
                 this.picker = mount(this.contentEl, {
                     app: appRef, obsidian, Lens: spec.Lens,
                     id: `${spec.id}:${this.source}`,
-                    mediaKind,
+                    mediaKind, statusLabel, labels: spec.labels,
                     initialRecommendation: this.picker || !spec.initialSearch || spec.initialSearch !== this.lensBySource[this.source].text
                         ? undefined : spec.initialRecommendation,
                     singular: one,
@@ -2695,7 +2721,7 @@ function JackPicker(options = undefined) {
                             this.close();
                             sheet.app.workspace.getLeaf(false).openFile(file);
                         } })),
-                        primaryText: () => (this.busy ? `Adding ${this.selected.size}…` : (spec.primaryText?.(this.selected.size, this.destination) || (this.selected.size > 1 ? `Add ${this.selected.size} ${many} to ${String(statusLabel(this.destination)).toLowerCase()}` : `Add to ${String(statusLabel(this.destination)).toLowerCase()}`))),
+                        primaryText: () => (this.busy ? `Adding ${this.selected.size}…` : (spec.primaryText?.(this.selected.size, this.destination) || (this.selected.size > 1 ? `Add ${this.selected.size} ${many} to ${actionLabel(this.destination)}` : `Add to ${actionLabel(this.destination)}`))),
                         compactAction: spec.compactDestinationActions ? () => this.compactAction() : null,
                         blockedSaved: spec.guardSavedResults ? items => this.savedGuidance(items) : null,
                         blockedPlaythrough: mediaKind === "game" && spec.canCommit
@@ -2864,6 +2890,7 @@ function JackPicker(options = undefined) {
         }
 
         const sheet = new JackPickerSheet(appRef);
+        sheet.destinationLabel = spec.labels?.label;
         sheet.open();
         return sheet;
     };

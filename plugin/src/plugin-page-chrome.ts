@@ -1,5 +1,8 @@
 import {resolveMediaFolder} from './media-folders';
 import {refreshLiveEditor} from './live-widgets';
+import {mediaLabelSignature,TITLE_KINDS,titlePresentation,titleProfile} from './media-customization';
+import {widgetValues,widgetValue} from './widget-settings';
+import {refreshLinkDecorations} from './link-decorations';
 import {hasMovieGenres} from './movie-genre';
 import {isScopedMovieNote} from './movie-note-eligibility';
 import {sectionProperties} from './ready-section';
@@ -195,9 +198,16 @@ export function registerPageChrome(plugin: LibraryPlugin) {
         })
     );
     (plugin as unknown as {autoHeader?: AutoHeader}).autoHeader = autoHeader;
+    let folderRevision: number | undefined;
     plugin.register(plugin.watchMediaFolderRevision(() => queueMicrotask(() => {
         if (plugin.disposed || !plugin.runtimeReady) return;
+        let revision: number;
+        try {revision = plugin.readMediaFolderRevision().revision;} catch {return;}
         plugin.refreshMediaPages?.();
+        // Reloading an unrelated preference also verifies the folder snapshot.
+        // The revision changes on reassignment, even on a reverted publication.
+        if (folderRevision === revision) return;
+        folderRevision = revision;
         // Invalidate open media and theater headers, including a folder that was
         // assigned at startup and is no longer returned by the current index.
         autoHeader.invalidate(path => {
@@ -276,9 +286,38 @@ export function registerPageChrome(plugin: LibraryPlugin) {
     return {autoHeader, autoHeaderExtension, needsLibrary};
 }
 
+function pagePresentation(app: obsidian.App) {
+    const headers = new Map<string, string>(), bodies = new Map<string, string>();
+    for (const kind of TITLE_KINDS) {
+        const {header, body} = titlePresentation(app, kind);
+        headers.set(kind, header);
+        bodies.set(kind, body);
+    }
+    const labels = mediaLabelSignature(app);
+    headers.set('playlist', JSON.stringify([labels, widgetValues(app, 'playlist', () => true)]));
+    headers.set('person', JSON.stringify([labels, widgetValues(app, 'library', key => key.startsWith('person-'))]));
+    headers.set('theater', JSON.stringify([titleProfile(app, 'movie').labels,
+        widgetValues(app, 'library', key => key.startsWith('theater-'))]));
+    // Some title views are native code blocks. CodeMirror can retain the
+    // render child across a decoration pass, including in a parked editor.
+    const fences = new Map<string, string>([
+        ['book-header', headers.get('book')!],
+        ['episode-review', String(widgetValue(app, 'tv-episode', 'episode-review.edit'))]
+    ]);
+    for (const kind of ['movie', 'game'] as const) {
+        fences.set(kind+'-chart', JSON.stringify(widgetValues(app, kind, key => key.startsWith('media-chart.'))));
+    }
+    return {headers, bodies, fences};
+}
+function changedKinds(before: Map<string,string>, after: Map<string,string>) {
+    const changed = new Set<string>();
+    for (const [kind, value] of after) if (before.get(kind) !== value) changed.add(kind);
+    return changed;
+}
+
 /** Loading, external settings snapshots and successful local edits converge here.
  * Keep the existing MarkdownView and its buffer, history, caret and scroll anchor. */
-export function registerPlainMarkdown(plugin: LibraryPlugin, header: AutoHeader, refreshBlocks: () => void) {
+export function registerPlainMarkdown(plugin: LibraryPlugin, header: AutoHeader, refreshBlocks: (changed?: ReadonlySet<string>) => void) {
     // Update the existing cards, including popouts, without re-rendering the
     // Markdown view, losing a draft or waiting for the next metadata event.
     const titles = new Map<HTMLElement, () => void>();
@@ -294,31 +333,59 @@ export function registerPlainMarkdown(plugin: LibraryPlugin, header: AutoHeader,
             element.removeClass('is-inline-title-only');
         };
     };
+    const decorations = () => plugin.settings.liveDecorations?.[obsidian.Platform.isMobile ? 'mobile' : 'desktop'];
+    const titleLook = () => JSON.stringify([plugin.settings.showMediaTitles, plugin.settings.headerLinks, plugin.settings.linkIcons]);
+    let previousLook = titleLook(), previousDots = decorations();
     let previousHeader = plugin.settings.productionHeader;
+    let presentation = pagePresentation(plugin.app);
     let previousRender = plugin.settings.renderBlocks;
     let previous: Pick<LibraryPlugin['settings'], 'plainMarkdown' | 'mediaFolders'> = {plainMarkdown: false, mediaFolders: plugin.settings.mediaFolders};
     const refresh = () => {
         if (plugin.disposed || !plugin.runtimeReady) return;
-        titles.forEach(sync => sync());
-        plugin.refreshNoteBodies?.();
+        try {plugin.readMediaFolderRevision();} catch {return;} // Keep the last confirmed comparison until readback.
         const {plainMarkdown, mediaFolders, productionHeader} = plugin.settings, before = previous;
-        const headerChanged = previousHeader !== productionHeader;
         const foldersChanged = JSON.stringify(before.mediaFolders) !== JSON.stringify(mediaFolders);
         const plainChanged = before.plainMarkdown !== plainMarkdown || plainMarkdown && foldersChanged;
+        const headerChanged = previousHeader !== productionHeader;
         const renderChanged = previousRender !== plugin.settings.renderBlocks;
-        if (!headerChanged && !plainChanged && !renderChanged && !foldersChanged) return;
-        try {plugin.readMediaFolderRevision();} catch {return;} // Wait for a confirmed snapshot.
+        const next = pagePresentation(plugin.app);
+        const bodies = changedKinds(presentation.bodies, next.bodies), headers = changedKinds(presentation.headers, next.headers);
+        const fences = changedKinds(presentation.fences, next.fences);
+        presentation = next;
         previousHeader = productionHeader;
         previousRender = plugin.settings.renderBlocks;
         previous = {plainMarkdown, mediaFolders};
+        if (previousLook !== titleLook()) {
+            previousLook = titleLook();
+            titles.forEach(sync => sync());
+        }
+        if (previousDots !== decorations()) {
+            previousDots = decorations();
+            refreshLinkDecorations(plugin.app);
+        }
+        if (headers.size) {
+            header.invalidate(path => {
+                const file = plugin.app.vault.getFileByPath(path);
+                return !!file && (headers.has(interactivePageKind(plugin, file))
+                    || headers.has('theater') && isTheaterFile(plugin.app, file)
+                    || headers.has('person') && isPublicReferenceFile(plugin.app, file));
+            });
+        }
+        if (!headerChanged && !plainChanged && !renderChanged && !foldersChanged && !bodies.size) {
+            if (fences.size) refreshBlocks(fences);
+            return;
+        }
+        if (plainChanged || renderChanged || foldersChanged || headerChanged) plugin.refreshNoteBodies?.();
+        else plugin.refreshNoteBodies?.(bodies);
         for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
             if (!(view instanceof obsidian.MarkdownView) || !view.file) continue;
             const file = view.file;
             if (plugin.app.vault.getFileByPath(file.path) !== file) continue;
             const plain = plainMediaPage(plugin, file);
             if (plainMediaPage(plugin, file, before) === plain) {
-                if (plain || (!foldersChanged && !headerChanged) || isTrackingNote(plugin.app, file)) continue;
+                if (plain || isTrackingNote(plugin.app, file)) continue;
                 const active = interactivePageKind(plugin, file);
+                if (!foldersChanged && !headerChanged && !bodies.has(active)) continue;
                 const retained = view.containerEl.querySelector('.library-has-header,.library-live-widget,[data-library-section]');
                 if (!active && !retained) continue;
                 if (view.getMode() === 'source' && hasTrackingSource(editorViewOf(view)?.state.doc.toString() ?? '')) continue;
@@ -332,11 +399,20 @@ export function registerPlainMarkdown(plugin: LibraryPlugin, header: AutoHeader,
             if (preview) {
                 preview.rerender(true);
                 if (scroll !== undefined && view.file === file && view.previewMode === preview) preview.applyScroll(scroll);
+                // Reading can park an unchanged Live Preview buffer. Returning to
+                // it need not trigger a CodeMirror mode or selection transaction.
+                const parked = (bodies.size > 0 || plainChanged) && view.file === file && view.previewMode === preview
+                    ? editorViewOf(view) : null;
+                if (parked?.state.field(obsidian.editorLivePreviewField, false) === true
+                    && parked.state.field(obsidian.editorInfoField, false)?.file === file
+                    && interactivePageKind(plugin, file) && !hasTrackingSource(parked.state.doc.toString())) {
+                    refreshLiveEditor(parked);
+                }
             } else if (editor?.state.field(obsidian.editorInfoField, false)?.file === file) {
                 refreshLiveEditor(editor, anchor);
             }
         }
-        if (plainChanged || renderChanged) refreshBlocks();
+        if (plainChanged || renderChanged || fences.size) refreshBlocks(fences);
         header.schedule();
     };
     plugin.refreshMediaPages = refresh;

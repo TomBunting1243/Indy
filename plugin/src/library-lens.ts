@@ -1,5 +1,8 @@
 import {button} from './kit/button';
 import {segmented} from './kit/segmented';
+import {watchMediaLabels} from './movie-status-display';
+import {watchMediaCustomization} from './media-customization';
+import {widgetChoice,widgetEnabled} from './widget-settings';
 import {offerPlaylist, snapshotRows} from './search-playlist-entry';
 import {guardDraft, type DraftGuard} from './draft-guard';
 import {copySource} from './copy-list';
@@ -7,7 +10,7 @@ import {MobileModal} from './mobile-sheet';
 import type {Thumbnails} from './thumbnails';
 import {Notice, Platform, SettingGroup, type TFile, type App, type Component} from 'obsidian';
 import {describeToken, parse, queryIssue, run, serialize, stringValue, type Lens, type Schema} from './lens';
-import {schema as librarySchema, type LibrarySchemaRow} from './media-lens-schemas';
+import {indexMediaStatuses, schema as librarySchema, type LibrarySchemaRow} from './media-lens-schemas';
 import type {MediaRow} from './lens-index';
 import {libraryFacts, libraryItem, libraryPlaceholder, lensToBase, lensToWidget, names, type MediaDef} from './dashboard-media';
 import {leavingView, navigationVisits, returnToView} from './bases-navigation';
@@ -123,13 +126,17 @@ const searchVisits = navigationVisits<PickerPlace>();
 
 export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef, args: LibraryLensArgs, deps: LibraryLensDeps): PickerController<MediaRow> {
     const {app} = deps;
-    const schema = librarySchema(def.key) as unknown as Schema<MediaRow>;
     const mobile = Platform.isMobile || root.closest('.is-mobile') != null;
     const rows = deps.rows();
+    const statuses = indexMediaStatuses(def.key,rows);
+    const layout = widgetChoice(app,'library','collection-search.layout');
+    const show = (option:string)=>widgetEnabled(app,'library','search-results.'+option);
+    const group = widgetChoice(app,'library','collection-search.group');
+    const schema = librarySchema(def.key, app, statuses) as unknown as Schema<MediaRow>;
     const linkedNames = (value: unknown) => names(value).map(text => { const target = app.metadataCache.getFirstLinkpathDest(text, file.path); return target ? {text, link: target.path.replace(/\.md$/u, '')} : {text}; });
     const preview = async (row: MediaRow): Promise<PickerPreview> => {
         const premise = await deps.premise(row.file);
-        return {facts: libraryFacts(def, row, linkedNames, value => deps.runtimeText(value)), overview: stringValue(premise ?? '').slice(0, 500), people: []};
+        return {facts: libraryFacts(def, row, linkedNames, value => deps.runtimeText(value), app), overview: stringValue(premise ?? '').slice(0, 500), people: []};
     };
     const openRow = (row: MediaRow) => {
         if (deps.canOpen?.(row.file) === false) return;
@@ -168,10 +175,13 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         return '';
     };
     const picker = mountPicker<MediaRow>(host, {
+        customizeCollection:true,
         app, schema,
-        id: `folio-lens:${def.key}`,
+        id: `folio-lens:${def.key}`, focusKey: row => row.file,
         title: args.title ?? def.label,
-        inline: true, compact: mobile, view: mobile ? 'list' : 'grid', multi: false,
+        inline: true, compact: mobile, view: layout==='list'||layout==='grid'?layout:mobile ? 'list' : 'grid', multi: false,
+        defaultGroup:group==='status'?'status':'',
+        hideFacets:()=>!widgetEnabled(app,'library','collection-search.facets'),
         facets: def.facets, flags: def.flags,
         lens: args.lens ? {...parse(stringValue(args.lens), schema), ...(args.sort ? {sort: stringValue(args.sort)} : {})} : undefined,
         rows,
@@ -182,11 +192,21 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         },
         countLabel: (shown, total) => progress(shown) || (shown === total ? total.toLocaleString() : `${shown.toLocaleString()} of ${total.toLocaleString()}`),
         placeholder: lens => lens.tokens.length ? `Filter ${def.noun[1]}` : mobile || progress(0) ? `Search ${def.noun[1]}` : libraryPlaceholder(def, rowCount),
-        item: row => {const item = libraryItem(def, row, f => deps.cover(f)), thumbs = deps.thumbnails, width = thumbs?.width(120) ?? 360, source = thumbs?.supported ? deps.coverFile?.(row.file) ?? null : null; if (source && thumbs) {item.thumbKnown = thumbs.known(source, width); item.thumb = () => thumbs.get(source, width);}
+        item: row => {
+            const art=show('art'),item = libraryItem(def, row, f => art?deps.cover(f):'', app);
+            if (!show('year')) item.year='';
+            if (!show('creator')) item.meta=item.metaShort='';
+            if (item.signals && (!show('status')||!show('grade'))) {
+                if (!show('status')) {item.signals.word='';item.signals.done=false;}
+                if (!show('grade')) item.signals.grade='';
+                item.badge=[item.signals.word,item.signals.grade].filter(Boolean).join(' · ');
+            }
+            const thumbs = art?deps.thumbnails:undefined, width = thumbs?.width(120) ?? 360, source = thumbs?.supported ? deps.coverFile?.(row.file) ?? null : null; if (source && thumbs) {item.thumbKnown = thumbs.known(source, width); item.thumb = () => thumbs.get(source, width);}
 
             else if (width === 240) item.cover = item.cover.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w342\//u, '$1w185/');
             return item;},
         preview: mobile ? null : preview,
+        hidePreview:()=>!widgetEnabled(app,'library','collection-search.preview'),
         isSelected: () => false,
         onPick: openRow, onConfirm: openRow,
         onLensChange: () => builder?.refresh(),
@@ -421,13 +441,24 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
     // Keep results current without re-rendering (which would lose what you've typed).
     const win = root.win ?? window;
     let refreshTimer = 0;
-    const refreshRows = () => {
+    const refreshRows = (presentationChanged = false) => {
+        if (retired || deps.active?.() === false) return;
         const fresh = deps.rows();
+        indexMediaStatuses(def.key,fresh,statuses);
         rowCount = fresh.length;
         canonical = canonicalValues(schema as unknown as Schema<LibrarySchemaRow>, fresh as LibrarySchemaRow[]);
-        picker.setRows(fresh);
+        picker.setRows(fresh, presentationChanged);
         builder?.refresh();
     };
+    deps.scope.register(watchMediaLabels(app,()=>refreshRows(true),def.key));
+    const signature=()=>[show('art'),show('year'),show('creator'),show('status'),show('grade'),
+        widgetEnabled(app,'library','collection-search.facets'),widgetEnabled(app,'library','collection-search.preview')].join();
+    let previous=signature();
+    deps.scope.register(watchMediaCustomization(app,()=>{
+        if (retired || deps.active?.() === false) return;
+        const next=signature();
+        if(previous!==next){previous=next;picker.refresh();}
+    }));
     if (deps.watchRows) deps.watchRows(refreshRows);
     else deps.scope.registerEvent(app.metadataCache.on('changed', changed => {
         if (!changed.path.startsWith(`${def.folder}/`)) return;

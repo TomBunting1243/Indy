@@ -1,3 +1,5 @@
+import {mountCustomize} from './widget-actions';
+import {widgetChoice} from './widget-settings';
 import {Notice, type Component, type TFile} from 'obsidian';
 import {button} from './kit/button';
 import {bindOwnedRoot} from './mobile-sheet';
@@ -50,8 +52,12 @@ export function mountTvEpisodeReview(root: HTMLElement, season: TFile, scope: Co
             if (owned()) control.disabled = false;
         }
     };
-    const control = button(root, {kind: 'secondary', label: 'Rate & review', signal: controller.signal, onClick: () => {void review();}});
+    const style = widgetChoice(app, 'tv-episode', 'episode-review.edit');
+    const control = button(root, {kind: style === 'text' ? 'link' : 'secondary', label: style === 'icon' ? '' : 'Rate & review',
+        icon: style === 'icon' ? 'notebook-pen' : undefined, signal: controller.signal, onClick: () => {void review();}});
+    if (style === 'icon') control.setAttr('aria-label', 'Rate & review');
     control.addClass('library-tv-episode-review');
+    scope.register(mountCustomize(app,root,'episode-review','tv-episode',()=>owned()&&currentSeason()));
     const release = bindOwnedRoot(app, control);
     if (release) scope.register(release);
 }

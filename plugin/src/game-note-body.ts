@@ -1,3 +1,7 @@
+import {mountCustomize, recordHeading} from './widget-actions';
+import {titleProfile} from './media-customization';
+import {conflictingTitleFacts, gameCompanyAdditions, factIdentity, gameFactId, mergeGeneratedFacts, titleAdditions} from './title-widget-facts';
+import {widgetChoice, widgetEnabled} from './widget-settings';
 import type {DocumentBlock} from './document-derived';
 import {Keymap, type App, type Component, type TFile} from 'obsidian';
 import {displayDate} from './display-format';
@@ -22,7 +26,7 @@ const reserved = /(?:^|\/)RESUME_SESSION(?:\.md)?$/iu;
 
 /** Reading passes a block at a time. Live Preview passes the rendered play
  * section. Leave Markdown, links, folding and nested thoughts where they are. */
-export function enhanceGameSessions(el: HTMLElement, text: string, fm: Fields, lineStart?: number): void {
+export function enhanceGameSessions(el: HTMLElement, text: string, fm: Fields, lineStart?: number, app?: App): void {
     if (el.closest(native)) return;
     const titles = el.querySelectorAll<HTMLElement>(':scope > h4:not(.library-game-session)');
     if (!titles.length) return;
@@ -43,8 +47,8 @@ export function enhanceGameSessions(el: HTMLElement, text: string, fm: Fields, l
             label.createSpan({cls: 'library-game-journal', text: 'Session journal'});
             labelled = true;
         }
-        label.createEl('time', {text: displayDate(entry.date), attr: {datetime: entry.date}});
-        label.createEl('small', {text: entry.detail});
+        label.createEl('time', {text: widgetEnabled(app, 'game', 'playthroughs.dates') ? displayDate(entry.date) : entry.date, attr: {datetime: entry.date}});
+        if (widgetEnabled(app, 'game', 'playthroughs.detail')) label.createEl('small', {text: entry.detail});
         entry.count--;
     }
 }
@@ -64,8 +68,21 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
     const current = () => !signal.aborted && options.current() && file.path === path && file.stat.mtime === stamp
         && app.vault.getFileByPath(path) === file;
     if (!current()) return;
-    const {progress, details, companies, title} = gameBodyFacts(text, fm);
-    if (!progress.length && !details.length && !companies.length) return;
+    const show = (key: string) => widgetEnabled(app, 'game', 'game-progress.' + key);
+    const model = gameBodyFacts(text, fm, show, show('platform'),conflictingTitleFacts(titleProfile(app,'game'),fm));
+    const {progress, details:stock, companies, title} = model;
+    const added = new Set<GameFact>();
+    let details = stock;
+    if (includes('details') && title === 'Details') {
+        const extra = gameCompanyAdditions(model,titleAdditions(app,'game',fm));
+        details = mergeGeneratedFacts(stock,extra,widgetEnabled(app,'game','details.first'),row=>factIdentity(gameFactId(row[0],fm) ?? row[0]),({label,value})=>{
+            const fact:GameFact = [label,[value]];
+            added.add(fact);
+            return fact;
+        });
+    }
+    const limit = includes('progress') && Number(widgetChoice(app, 'game', 'playthroughs.recent'));
+    if (!limit && !progress.length && !details.length && !companies.length) return;
     const body = root.ownerDocument.createElement('div');
     body.className = 'library-game-body library-kit fd';
     const value = (parent: HTMLElement, item: string) => {
@@ -87,21 +104,44 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
     const group = (title: string, facts: GameFact[]) => {
         if (!facts.length) return;
         const section = body.createEl('section');
-        section.createEl('h2', {text: title});
+        const heading = recordHeading(section, title);
+        mountCustomize(app,heading,facts===progress?'game-progress':facts===companies?'game-credits':'details','game',current);
         const list = section.createEl('dl');
         if (facts[0][0] === 'Original release' && facts[1]?.[0] === 'First platform') list.addClass('game-release-pair');
-        for (const [label, items] of facts) {
+        for (const entry of facts) {
+            const [label, items] = entry;
             const row = list.createDiv();
             row.createEl('dt', {text: label});
             const dd = row.createEl('dd');
             for (const [i, item] of items.entries()) {
                 if (i) dd.append(', ');
-                value(dd, item);
+                if (added.has(entry)) dd.append(item);
+                else value(dd, item);
             }
         }
     };
     if (includes('progress')) group('Progress', progress);
+    if (limit) {
+        const recent = [...sessionCaptions(text, fm).captions].sort((a, b) => b[1].date.localeCompare(a[1].date)).slice(0, limit);
+        if (recent.length) {
+            const section = body.createEl('section');
+            mountCustomize(app, recordHeading(section, 'Recent sessions'), 'playthroughs', 'game', current);
+            const sessions = section.createDiv({cls: 'game-sessions'});
+            for (const [key, session] of recent) {
+                const row = sessions.createDiv();
+                const date = widgetEnabled(app, 'game', 'playthroughs.dates') ? displayDate(session.date) : session.date;
+                const label = date + (widgetEnabled(app, 'game', 'playthroughs.detail') ? ' · ' + session.detail : '');
+                // An ambiguous heading must not send the reader to a different session.
+                if (session.count !== 1 || text.indexOf(key) !== text.lastIndexOf(key) || !widgetEnabled(app, 'game', 'playthroughs.jump')) {
+                    row.setText(label + (session.count > 1 ? ' × ' + session.count : ''));
+                } else button(row, {kind: 'link', label, signal, onClick: event => {
+                    if (current()) void app.workspace.openLinkText('#' + key, path, Keymap.isModEvent(event));
+                }});
+            }
+        }
+    }
     // Keep the legacy combined record unless Credits has its own placement.
+    // These headings are the only indication of each company's role.
     if (includes('details')) group(title, separateCredits ? details : [...details, ...companies]);
     if (separateCredits && includes('credits')) group('Credits', companies);
     if (!current() || !body.childElementCount) return;

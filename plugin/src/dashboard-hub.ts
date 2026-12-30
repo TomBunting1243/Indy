@@ -1,3 +1,7 @@
+import {mountCustomize} from './widget-actions';
+import {mediaStatusLabel} from './media-customization';
+import {widgetChoice, widgetEnabled} from './widget-settings';
+import {seeAll} from './credits-widget';
 import {editorHubHeadings} from './hub-editor-headings';
 import {wishlistEnabled} from './wishlist';
 import type {HubShelf} from './document-hub';
@@ -89,6 +93,13 @@ export function beginFolio(root: HTMLElement, className: string): HTMLDivElement
     return root.createDiv({cls: `fp ${className}`});
 }
 
+// Expanding a capped shelf never promises access to the entire collection here.
+export function labelCappedShelf(button: HTMLButtonElement, label = 'Show 16') {
+    const sync = () => {if (button.getAttribute('aria-expanded') === 'false') button.setText(label);};
+    sync();
+    button.addEventListener('click', sync);
+}
+
 /** The active shelf can show a reader's place. Queue fallbacks retain their release identity. */
 function shelfDetails(def: MediaDef, row: MediaRow) {
     const fm = fmOf(row), sub = hubSub(def, row);
@@ -117,6 +128,8 @@ function positiveNumber(value: unknown): number {
 
 export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: HubDeps, section?: string, mode?: HubShelf): void {
     const {app, rows} = deps;
+    const kind = def.key === 'tv' ? 'tv-show' : def.key;
+    const enabled = (key: string) => widgetEnabled(app, kind, key);
     const includes = (key: string) => section === undefined || section === key;
     const nowMs = Date.now(), held = (path: string) => deps.heldUntil?.(path) ?? '';
     const lengths = includes('lengths') && def.key === 'game' && deps.openLens ? backlogLengths(rows) : undefined;
@@ -177,16 +190,17 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         const titles = top.createDiv({cls: 'fp-copy'});
         const title = titles.createDiv({cls: 'fp-hub-title', text: def.label});
         if (file.path === def.hubNote) title.addClass('library-index-title');
-        titles.createDiv({cls: 'fp-identity', text: hubFacts(def, rows).join(' · ')});
+        if (enabled('hub-overview.total')) titles.createDiv({cls: 'fp-identity', text: hubFacts(def, rows).join(' · ')});
 
         const actions = top.createDiv({cls: 'fp-actions fp-hub-actions library-kit'});
+        mountCustomize(app,actions,'hub-overview',kind,()=>session()&&file.path===path);
         const add = button(actions, {kind:'primary',icon:'plus',label:`Add ${def.noun[0]}`,signal,onClick:() => {
             const statusCommands = def.statusAddCommands, defaultCommand = hubAddCommand(def.addTemplate);
             if (!statusCommands) { runAdd(defaultCommand); return; }
             menuFrom(add, [
                 {label: 'Search and add…', icon: 'search', run: () => runAdd(defaultCommand)},
                 '-',
-                ...def.statuses.filter(s => statusCommands[s.status]).map(s => ({label: s.status === 'Completed' ? 'Log a watch…' : `Add to ${s.label.toLowerCase()}…`, icon: s.status === 'Completed' ? 'check-circle' : 'list-plus', run: () => runAdd(statusCommands[s.status].id)})),
+                ...def.statuses.filter(s => statusCommands[s.status]).map(s => ({label: s.status === 'Completed' ? 'Log a watch…' : `Add to ${mediaStatusLabel(app, def.key, s.status, s.label.toLowerCase())}…`, icon: s.status === 'Completed' ? 'check-circle' : 'list-plus', run: () => runAdd(statusCommands[s.status].id)})),
             ]);
         }});
         add.addClass('mod-cta');
@@ -224,9 +238,9 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         for (const entry of def.statuses) {
             const count = segmentCount(entry);
             const wishlist = entry.status === 'Wishlist';
-            if (wishlist && !count && !wishlistEnabled(app)) continue;
-            destination(segments,entry.label,`is-${entry.tone}${count ? '' : ' is-zero'}`,
-                wishlist ? openWishlist : () => jump(entry.heading),count.toLocaleString(),undefined,!count);
+            if (!count && (!enabled('hub-counts.empty') || (wishlist && !wishlistEnabled(app)))) continue;
+            destination(segments,mediaStatusLabel(app, def.key, entry.status, entry.label),`is-${entry.tone}${count ? '' : ' is-zero'}`,
+                wishlist ? openWishlist : () => jump(entry.heading),count.toLocaleString(),undefined,!count).dataset.hubStatus = entry.status;
         }
         destination(segments,def.key === 'tv' ? 'Search TV shows' : 'Search ' + def.noun[1],'is-quiet',() => {
             if (session() && file.path === path && card.isConnected && root.contains(card)) deps.openLens?.(`kind:${def.key}`);
@@ -251,6 +265,7 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
             ['A few weeks', lengths.weeks, '<=', 40],
             ['Long', lengths.long, '>', 40],
         ] as const) {
+            if (!count && !enabled('hub-lengths.empty')) continue;
             const control = destination(segments, label, `is-blue${count ? '' : ' is-zero'}`, () => {
                 if (session() && file.path === path && card.isConnected && root.contains(card)) {
                     deps.openLens?.(`kind:game status:Backlog length:${operator}${hours}`, 'length');
@@ -263,14 +278,22 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
     if (includes('attention') && deps.attention?.length) {
         const rowsEl = card.createDiv({cls: 'library-attention'});
         disclose('attention', 'Waiting on you', rowsEl);
-        for (const {text, open} of deps.attention) attentionRow(rowsEl, text, open);
+        const reasons = deps.attention.map(({text, open}) => attentionRow(rowsEl, text, open));
+        if (reasons.length > 1 && widgetChoice(app, kind, 'hub-waiting.limit') === '1') {
+            const show = (all: boolean) => reasons.slice(1).forEach(row => {row.hidden = !all;});
+            show(false);
+            seeAll(rowsEl, reasons.length, show);
+        }
     }
 
     /* ------------------------------------------------------------ now */
     if (!shelf?.rows.length) return;
     const {rows: now} = shelf;
-    const title = def.key !== 'movie' && clean(fmOf(now[0]).Status) === def.statuses[0].status ? 'Continue' : shelf.title;
+    const title = def.key !== 'movie' && clean(fmOf(now[0]).Status) === def.statuses[0].status ? mediaStatusLabel(app, def.key, def.statuses[0].status, 'Continue') : shelf.title;
     const shown = now.slice(0, 16);
+    const showDetails = enabled('hub-shelf.details');
+    const progressBars = (def.key === 'book' || def.key === 'tv') && enabled('hub-progress.bar');
+    const limit = Number(widgetChoice(app, kind, 'hub-shelf.limit'));
     const strip = card.createDiv({cls: 'fp-flow'});
     const visitKey = JSON.stringify(['hub-strip', file.path, def.key, section]);
     const compact = now.length <= 2;
@@ -311,7 +334,7 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         else fallback();
         const details = shelfDetails(def, row);
         const invalidReading = def.key === 'book' && clean(fmOf(row).Status) === def.statuses[0].status && !details.progress;
-        const progress = invalidReading ? null : hubProgress(def, row);
+        const progress = !progressBars || invalidReading ? null : hubProgress(def, row);
         function paintBar(): void {if (progress != null) cover.createDiv({cls: 'fp-cover-bar'}).createSpan({attr: {style: `width:${Math.round(Math.min(1, progress) * 100)}%`}});}
         paintBar();
         paintPosterSignals(compact ? item : cover, signals);
@@ -324,7 +347,7 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
             const release = year.match(/^\d{4}$/u)?.[0] ?? row.file.basename?.match(/\((\d{4})\)$/u)?.[1];
             item.createDiv({cls: 'lhm-identity', text: [noun.charAt(0).toUpperCase() + noun.slice(1), release].filter(Boolean).join(' · ')});
         }
-        if (details.sub) item.createDiv({cls: 'fp-season-meta', text: details.sub});
+        if (showDetails && details.sub) item.createDiv({cls: 'fp-season-meta', text: details.sub});
         chosenItems.set(row.file.path, item);
         const allowed = () => deps.canOpen?.(row.file) !== false;
         item.addEventListener('click', event => { event.preventDefault(); if (!allowed() || selectGesture(event, syncSelection(), row.file.path, eligible(row.file.path), () => order)) return; openCollectionItem(app, row.file, item, visitKey, event.metaKey || event.ctrlKey); });
@@ -334,12 +357,25 @@ export function renderHub(root: HTMLElement, file: TFile, def: MediaDef, deps: H
         const sheet = deps.quickSheet;
         if (sheet) { cardMoreButton(item, row.title, () => { if (allowed()) sheet(row.file); }, row.file.path); attachLongPress(item, () => { if (!selectionFor(item, app)?.active && allowed()) sheet(row.file); }); }
     }
+    const bodies: HTMLElement[] = [strip];
+    if (limit < order.length) {
+        const paths = [...order], extra = [...chosenItems.values()].slice(limit);
+        const fold = (open: boolean) => {
+            order.splice(limit, order.length, ...(open ? paths.slice(limit) : []));
+            extra.forEach(item => {item.hidden = !open;});
+            atEnd();
+        };
+        fold(false);
+        const more = seeAll(card, paths.length, fold);
+        if (now.length > paths.length) labelCappedShelf(more);
+        bodies.push(more);
+    }
     const syncSelection = bindStripSelection(root, strip, chosenItems, app, eligible);
     let stopRestore: (() => void) | undefined;
     const release = releaseStrip.get(root);
     releaseStrip.set(root, () => {stopRestore?.(); release?.();});
     const coverage = shown.length < now.length ? `${shown.length} of ${now.length}` : String(now.length);
-    disclose('now', title, strip, [strip], coverage, expanded => {
+    disclose('now', title, strip, bodies, coverage, expanded => {
         if (!expanded) {
             if (stopRestore) left = strip.scrollLeft;
             strip.dataset.scrollLeft = String(left);

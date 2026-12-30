@@ -1,3 +1,4 @@
+import {mediaStatusLabel} from './media-customization';
 import {logPulseFor} from './log-saved-pulse';
 import {assertWishlistDestination, watchWishlist, wishlistChoices} from './wishlist';
 import type {App, TFile} from 'obsidian';
@@ -88,7 +89,7 @@ export function createGameAddCreationHost(app: App, readSelection: () => MediaFo
             const undo = await note.save(draft, tvToday());
             const name = note.frontmatter.Title;
             if (alive()) {
-                const receipt = undoToast(`${typeof name === 'string' && name.trim() ? name.trim() : target.file.basename} · Playing`, undo, 'Undo', {active: alive});
+                const receipt = undoToast(`${typeof name === 'string' && name.trim() ? name.trim() : target.file.basename} · ${mediaStatusLabel(app, 'game', 'In Progress', 'Playing')}`, undo, 'Undo', {active: alive});
                 logged(receipt);
             }
         }

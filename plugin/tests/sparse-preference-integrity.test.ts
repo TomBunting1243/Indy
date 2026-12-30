@@ -1,7 +1,7 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {SettingsPanel} from '../src/settings-tab';
 import {bindWishlist, watchWishlist, wishlistEnabled} from '../src/wishlist';
-import {ButtonComponent, createMockApp, installObsidianDom, Notice, Setting, ToggleComponent} from './obsidian-mock';
+import {ButtonComponent, createMockApp, installObsidianDom, Notice, Platform, Setting, ToggleComponent} from './obsidian-mock';
 import {settingsReloadHarness, settle} from './settings-reload-harness';
 
 const sparse = {
@@ -258,4 +258,37 @@ it('can opt in to Wishlist before assigning any media folders', async () => {
     expect(h.data()).toStrictEqual({wishlistEnabled: true, mediaFolders: {version: 1}});
     await h.reload();
     expect(h.toggle(row).getValue()).toBe(true);
+});
+
+it.each([false,true])('persists only the active link dots preference and restores a rejected edit, mobile %s', async mobile => {
+    const prior = Platform.isMobile;
+    Platform.isMobile = mobile;
+    try {
+        const platform = mobile ? 'mobile' : 'desktop', name = 'Link status dots in Live Preview';
+        const previous = {...sparse, liveDecorations: mobile ? {desktop:false} : {mobile:true}, hoverCards:false};
+        const h = await setup(previous);
+        const pages = vi.fn(() => h.plugin.settings.liveDecorations[platform]);
+        Object.assign(h.plugin, {refreshMediaPages:pages});
+        expect(h.toggle(name).getValue()).toBe(!mobile);
+        expect(h.toggle(name).toggleEl.getAttribute('aria-label')).toBe(name);
+        h.click(name);
+        expect(h.toggle(name).disabled).toBe(true);
+        expect(h.plugin.settings.liveDecorations[platform]).toBe(!mobile);
+        expect(pages).not.toHaveBeenCalled();
+        await h.wait();
+        const changed = {...previous, liveDecorations:{...previous.liveDecorations,[platform]:mobile}};
+        expect(h.data()).toStrictEqual(changed);
+        expect(pages.mock.results.map(result => result.value)).toEqual([mobile]);
+        await h.reload();
+        expect(h.toggle(name).getValue()).toBe(mobile);
+        h.rejectBefore.add(2);
+        h.click(name);
+        await h.wait();
+        expect(h.toggle(name).getValue()).toBe(mobile);
+        expect(h.data()).toStrictEqual(changed);
+        expect(h.plugin.settings.liveDecorations[platform]).toBe(mobile);
+        h.click(name);
+        await h.wait();
+        expect(h.data()).toStrictEqual({...changed,liveDecorations:{...changed.liveDecorations,[platform]:!mobile}});
+    } finally {Platform.isMobile = prior;}
 });

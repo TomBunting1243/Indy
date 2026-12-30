@@ -1,3 +1,4 @@
+import {requestWidgetEditor} from './widget-actions';
 import * as obsidian from 'obsidian';
 import {refreshLiveWidgets} from './live-widgets';
 import {loadChunk} from './module-loader';
@@ -144,6 +145,11 @@ export function headerDeps(plugin: LibraryPlugin, readBookFolders?: () => import
         bindAppearance: root => playlistActive() ? plugin.folioAppearance?.bind(root) : undefined,
         bindTitle: (root, update) => plugin.bindMediaTitle?.(root, update),
         movieGenre: movieGenreOpener(plugin),
+        customize: (kind,widget,invoker,current=()=>true,quick=true) =>
+            requestWidgetEditor(app,invoker,widget==='header'
+                ? ['header','header-actions','title-badges','header-links',...(quick?['quick-note']:[]),
+                    ...(kind==='movie'?[{movie:'stills' as const},{movie:'playlist' as const}]:[])]
+                : widget,kind,current),
         heights: plugin.blockHeights,
         slotbox: plugin.slotbox,
         articleBook: plugin.articleBookMount,

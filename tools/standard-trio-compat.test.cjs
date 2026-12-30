@@ -83,6 +83,18 @@ for (const [file, mutate, reason] of [
   });
 }
 
+test('editing only combine-startup.mjs invalidates the packed build', t => {
+  const {root} = fixture();
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const file = 'plugin/combine-startup.mjs';
+  put(root, file, 'export const combineStartup = () => 1;');
+  const {proof} = writePackedFixture(root, VERSION);
+  assert.equal(verify(root).buildId, proof.buildId);
+  put(root, file, 'export const combineStartup = () => 2;');
+  assert.notEqual(sourceBuildId(root), proof.buildId);
+  assert.throws(() => verify(root), /source build ID/);
+});
+
 test('rejects changed asset bytes or stale build identity', t => {
   const {root} = fixture();
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));

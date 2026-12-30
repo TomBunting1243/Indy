@@ -4,7 +4,7 @@
 export interface ChartPoint {t: number; v: number; label?: string; estimate?: boolean;}
 export interface ChartSeries {id: string; label: string; tone: 'accent'|'blue'|'faint'; style: 'solid'|'dashed'|'step'; points: ChartPoint[];}
 export interface ChartStat {label: string; value: string; series?: string;}
-export interface ChartWeek {t: number; week: number; weekend: number; cumulative: number; theaters?: number;}
+export interface ChartWeek {t: number; week: number; weekend: number | null; cumulative: number; theaters?: number;}
 export interface ChartModel {note?: string; kind: 'box-office'|'sales'; stats: ChartStat[]; series: ChartSeries[]; weeks: ChartWeek[]; max: number; start: number; end: number; asOf: string; source?: {label: string; url: string}; totalsOnly: boolean; estimate: boolean;}
 
 const DAY = 86_400_000;
@@ -80,7 +80,7 @@ export function boxOfficeModel(data: unknown): ChartModel {
     for (const row of list(root.weekly).map(record)) {
         const t = time(row.weekend_ending), cumulative = num(row.domestic_cumulative), weekend = num(row.domestic_weekend);
         if (t === null || cumulative === null) continue;
-        weeks.push({t, week: num(row.week) ?? weeks.length + 1, weekend: weekend ?? 0, cumulative, theaters: num(row.theaters) ?? undefined});
+        weeks.push({t, week: num(row.week) ?? weeks.length + 1, weekend, cumulative, theaters: num(row.theaters) ?? undefined});
     }
     weeks.sort((a, b) => a.t - b.t);
     // The axis follows the continuous run. A re-release after a long gap would stretch it by a year, so it's named in the note instead.

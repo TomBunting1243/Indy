@@ -1,5 +1,8 @@
+import {mountCustomize} from './widget-actions';
 import {Keymap, DropdownComponent, SearchComponent, ToggleComponent, type App, type Component, type TFile} from 'obsidian';
 import {bindHighlightsQuestions} from './highlights-questions';
+import {watchMediaCustomization} from './media-customization';
+import {widgetChoice} from './widget-settings';
 import {beginFolio} from './dashboard-hub';
 import {hiddenLabel, hiddenText, glyph} from './dashboard-ui';
 import {attachFileMenu} from './file-menu';
@@ -47,6 +50,7 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
     let workStarted = clock.now();
     const checkpoint = async () => {if (clock.now() - workStarted >= 8) {await pause();workStarted = clock.now();}};
     const header = box.createDiv({cls: 'fp-card lhm-section'}), head = header.createDiv({cls: 'lhm-head'}), count = head.createSpan({cls: 'lhm-count'});
+    scope.register(mountCustomize(app,head,'highlights','library',active));
     count.setText('0… notes');
     head.createEl('button', {cls: 'lhm-clear', text: 'Reviews', attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, 'Reviews', event, active);});
     const controls = header.createDiv({cls: 'lrv-filters'});
@@ -74,6 +78,8 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
         if (JSON.stringify([...control.selectEl.options].map(option => [option.value, option.text])) !== JSON.stringify(desired)) {control.selectEl.replaceChildren();for (const [value, text] of desired) control.selectEl.createEl('option', {text, attr: {value}});}
         control.setValue(value);
     };
+    const perYear = () => Number(widgetChoice(app, 'library', 'highlights.limit'));
+    let yearLimit = perYear();
     const clear = () => {Object.assign(filter, {query: '', year: '', outlet: '', topic: '', questions: false});search.setValue('');clearQuestions();change();};
     function slotboxState(row: Row): Promise<void> {
         const file = app.vault.getFileByPath(row.entry.path), entry = row.entry, mine = ++row.version;
@@ -189,7 +195,7 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
         // occupy the same source line, or an explicit refresh may evict a row.
         const retained = new Set<string>();
         const visibleGroups = wanted.map(want => {
-            const limit = expanded.has(want.key) ? want.entries.length : filtered ? 100 : 20;
+            const limit = expanded.has(want.key) ? want.entries.length : filtered ? 100 : yearLimit;
             const visible = want.entries.slice(0, limit);
             for (const entry of visible) {
                 const key = want.pick ? 'pick' : identity(entry), cached = rows.get(key);
@@ -239,7 +245,7 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
                 if (!first && group.list.children.length) {metric('first-row', started);first = true;}
                 if (!intermediate && start + 25 < visible.length) {await pause();if (!current()) return;}
             }
-            if (want.entries.length > (filtered ? 100 : 20)) {
+            if (want.entries.length > (filtered ? 100 : yearLimit)) {
                 if (!group.more || group.total !== want.entries.length) {
                     group.more?.remove();const key = want.key;
                     group.more = seeAll(group.head.hidden ? group.el : group.head, want.entries.length, open => {if (open) expanded.add(key);else expanded.delete(key);void draw().catch(error => deps.failed(error));});
@@ -288,6 +294,12 @@ export function renderHighlights(root: HTMLElement, _file: TFile, deps: Highligh
             if (scroller && top !== undefined) scroller.scrollTop = top;
         }).catch(error => deps.failed(error));
     };
+    scope.register(watchMediaCustomization(app, () => {
+        const next = perYear();
+        if (!active() || yearLimit === next) return;
+        yearLimit = next;
+        if (!isFiltered()) void draw().catch(error => deps.failed(error));
+    }));
     scope.register(slotbox.subscribe(() => {for (const row of rows.values()) if (row.el.isConnected) row.ready = slotboxState(row);}));
     scope.register(index.subscribe(() => {
         if (disposed || !scanSettled) return;

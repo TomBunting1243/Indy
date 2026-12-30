@@ -213,6 +213,7 @@ button.library-stalled-choice.is-drop{color:color-mix(in srgb,var(--text-error) 
 
 .library-home .lhm-head .library-see-all{margin-left:auto}
 .library-home .lhm-row.is-hidden{display:none}
+.fp-host .fp :is(.fp-flow-item, .library-attention-row, .lhm-row-action, .lhm-row)[hidden]{display:none!important}
 .library-home .lhm-checked{padding:8px 0 0;color:var(--text-muted);font-size:var(--folio-type-12)}
 .library-home .lhm-list:has(+.lhm-checked){margin-bottom:0}
 

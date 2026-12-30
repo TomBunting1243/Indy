@@ -3,7 +3,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 // Production configuration and build inputs outside the source and vendor directories.
 const packingInputs = [
     'plugin/esbuild.config.mjs', 'plugin/lazy-bundle.mjs', 'plugin/compact-bundle.mjs',
-    'plugin/bundle-strings.mjs',
+    'plugin/bundle-strings.mjs', 'plugin/combine-startup.mjs',
     'plugin/kit-css.mjs',
     'tools/beta-notices/index.cjs', 'plugin/LICENSE',
     'plugin/package.json', 'plugin/package-lock.json', 'plugin/tsconfig.json', 'tools/source-build-id.cjs',

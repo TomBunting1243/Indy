@@ -1,3 +1,4 @@
+import {editorsAgree, UNSAVED_EDITOR} from './editor-write-guard';
 import type {App, TFile} from 'obsidian';
 import type {parseDocument} from 'yaml';
 import {isScopedGameChild, isScopedGameNote} from './game-note-eligibility';
@@ -186,6 +187,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     original();
                     verify();
                     if (current !== from) throw changed();
+                    if (kind === 'movie' && !editorsAgree(app, file, current)) throw new Error(UNSAVED_EDITOR);
                     offered = true;
                     return to;
                 });

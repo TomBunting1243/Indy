@@ -1,4 +1,7 @@
+import {mountCustomize} from './widget-actions';
 import {Keymap, Component, DropdownComponent, MarkdownRenderer, SearchComponent, ToggleComponent, TFile, type App} from 'obsidian';
+import {watchMediaCustomization} from './media-customization';
+import {widgetEnabled} from './widget-settings';
 import {reviewScope, type ReviewScope} from './reviews-scope';
 import {splitMediaFrontmatter} from './media-frontmatter';
 import type {DashboardApi, DashboardDeps} from './dashboard-views';
@@ -44,6 +47,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
     const head = header.createDiv({cls: 'lhm-head'});
     const count = head.createSpan({cls: 'lhm-count'});
     const session = ProductionEdits.sessionGuard(app);
+    scope.register(mountCustomize(app,head,'reviews','library',()=>!disposed&&session()));
     head.createEl('button', {cls: 'lhm-clear', text: 'Highlights', attr: {type: 'button'}}).addEventListener('click', event => {
         void openLibraryPage(app, 'Highlights', event, () => !disposed && session());
     });
@@ -106,6 +110,24 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
             clampFrame = 0; const items = [...clampJobs]; clampJobs.clear(); flushClamps(items);
         });
     };
+    let showGrade = widgetEnabled(app, 'library', 'reviews.grade'), showDate = widgetEnabled(app, 'library', 'reviews.date');
+    function facts(meta: HTMLElement, entry: ReviewEntry, fromArchive: boolean) {
+        if (showGrade && entry.grade) meta.createSpan({cls: 'library-review-grade', text: displayGrade(entry.grade)});
+        if (entry.label) meta.createSpan({cls: 'lrv-date', text: entry.label});
+        if (showDate && entry.date) meta.createSpan({cls: 'lrv-date', text: displayDate(entry.date, fromArchive)});
+    }
+    // Keep the title link and expanded Markdown mounted, even for cached and archive rows.
+    scope.register(watchMediaCustomization(app, () => {
+        const grade = widgetEnabled(app, 'library', 'reviews.grade'), date = widgetEnabled(app, 'library', 'reviews.date');
+        if (disposed || (grade === showGrade && date === showDate)) return;
+        showGrade = grade; showDate = date;
+        for (const {entry, item} of [...rowCache.values(), ...archiveRows]) {
+            const meta = item.querySelector<HTMLElement>('.lrv-meta')!;
+            for (const fact of meta.querySelectorAll('.library-review-grade,.lrv-date')) fact.remove();
+            facts(meta, entry, item.classList.contains('is-archive'));
+        }
+    }));
+    const archiveRows = new Set<{entry: ReviewEntry; item: HTMLElement}>();
     function row(parent: HTMLElement, entry: ReviewEntry, archiveScope?: Component): HTMLElement | null {
         const fromArchive = Boolean(archiveScope);
         const file = app.vault.getFileByPath(entry.path);
@@ -121,9 +143,7 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         if (src) cover.createEl('img', {attr: {src, alt: '', loading: 'lazy', decoding: 'async'}}).addEventListener('error', fallback, {once: true}); else fallback();
         const copy = item.createDiv({cls: 'lrv-copy'}), meta = copy.createDiv({cls: 'lrv-meta'});
         titleLink(meta, 'lrv-title', file).setText(entry.title);
-        if (entry.grade) meta.createSpan({cls: 'library-review-grade', text: displayGrade(entry.grade)});
-        if (entry.label) meta.createSpan({cls: 'lrv-date', text: entry.label});
-        if (entry.date) meta.createSpan({cls: 'lrv-date', text: displayDate(entry.date, fromArchive)});
+        facts(meta, entry, fromArchive);
         const prose = copy.createDiv({cls: 'lrv-prose is-clamped', text: previewText(entry.text)});
         const expand = copy.createEl('button', {cls: 'lhm-clear lrv-expand', text: 'Read all', attr: {type: 'button', 'aria-expanded': 'false'}});
         let expanded = false, rendering = 0;
@@ -143,7 +163,11 @@ export function renderReviews(root: HTMLElement, _file: TFile, deps: ReviewsDeps
         });
         clampChecks.set(item, {measure: () => !disposed && item.isConnected && !expanded ? prose.scrollHeight <= prose.clientHeight + 1 : null,
             apply: hidden => {if (expand.hidden !== hidden) expand.hidden = hidden;}});
-        if (archiveScope) archiveScope.register(() => {rendering++; clampJobs.delete(item);});
+        if (archiveScope) {
+            const record = {entry, item};
+            archiveRows.add(record);
+            archiveScope.register(() => {rendering++; clampJobs.delete(item); archiveRows.delete(record);});
+        }
         else rowCache.set(key, {entry, item});
         queueClamp(item);
         return item;

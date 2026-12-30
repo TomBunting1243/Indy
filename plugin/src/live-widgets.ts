@@ -1,3 +1,10 @@
+import {mountCustomize,mountDetails} from './widget-actions';
+import {supplementTable,tableFacts,type TableFacts} from './title-table-facts';
+import {highlightRefresh} from './highlight-presentation';
+import {summaryThreshold} from './title-widget-display';
+import {titleKind as isTitleKind} from './media-customization';
+import {widgetChoice,widgetEnabled,widgetRevision,widgetValues} from './widget-settings';
+import {recommendationsOn, wikipediaMode} from './related-widget-runtime';
 import {documentSlots} from './review-order';
 import {bindMovieReview} from './review-history';
 import {connectionPlacement} from './connection-placement';
@@ -21,14 +28,16 @@ import {mountTitleWikipedia, qualifies as titleWikipediaQualifies, selectedWikip
 
 
 import {loadChunk} from './module-loader';
-import {MarkdownRenderer, MarkdownView, Component, parseYaml, editorInfoField, editorLivePreviewField, setIcon, type App, type TFile} from 'obsidian';
+import {splitMediaFrontmatter} from './media-frontmatter';
+import {MarkdownRenderer, MarkdownView, Component, editorInfoField, editorLivePreviewField, setIcon, type App, type TFile} from 'obsidian';
 import {Prec, StateEffect, StateField, type EditorState, type Extension, type Range, type Transaction} from '@codemirror/state';
 import {Decoration, type DecorationSet, EditorView, WidgetType} from '@codemirror/view';
 import {episodeListEstimate, mountEpisodeList, mountSeasonGrid, seasonGridEstimate, type TvPageDeps} from './tv-page-widgets';
 import {tvGuides} from './tv-guide-content';
 import {mountPlaysList, parsePlays, playsListEstimate, type PlaysPageDeps, type ListenedDeps} from './plays-widgets';
+import {customizeMovieTable, movieDetailsKey, movieDetailsTable, overrideMovieRuntime} from './movie-widget-details';
 import {linkNativeMovieGenres, movieDetails} from './movie-display-integrity';
-import {MEDIA_TITLES as REVIEW_KINDS, HISTORY_HEADING, historyDates, sectionIsEmpty, cleanFigures, factsSkip, fieldSummary, renderFieldSummary, noteLines, headingAt, widgetHeading, hasMediaChart, notASummary, renderAwards, renderFacts, seasonImages, seasonYears, SUMMARY_KINDS, bindTitleControl, bindTitleWidget, newTitleRows} from './page-rhythm';
+import {MEDIA_TITLES as REVIEW_KINDS, HISTORY_HEADING, historyDates, sectionIsEmpty, cleanFigures, factsSkip, fieldSummary, renderFieldSummary, movieTableConfig, noteLines, headingAt, widgetHeading, hasMediaChart, notASummary, renderAwards, renderFacts, seasonImages, seasonYears, SUMMARY_KINDS, bindTitleControl, bindTitleWidget, newTitleRows} from './page-rhythm';
 import {mountChartCard, type ChartDeps} from './chart-card';
 import {enhanceCast, enhanceCrew, enhanceMovieCast, movieCastSource, renderCompanies, type CompanyIndex} from './credits-widget';
 import {enhancePlaythroughs} from './dossier-view';
@@ -38,7 +47,7 @@ import {connectionsLayout} from './section-layout';
 import {wirePeople} from './person-links';
 import {undoNotice} from './production-edits';
 import {parsePlaythroughs, playthroughStats, totalsModel} from './widget-models';
-import {hasQuickNoteContent, quickNoteBody, renderQuickNote} from './quick-note-callout';
+import {discloseQuickNote, nativeQuickNote, quickChoice, hasQuickNoteContent, quickNoteBody, renderQuickNote} from './quick-note-callout';
 import {renderReviewLine, reviewFacts} from './review-line';
 import {editorViewOf} from './host-seams';
 import {summaryCalloutOf} from './note-callouts';
@@ -49,7 +58,7 @@ import type {Highlight, SlotboxIndex} from './slotbox-note';
 import {slotboxControl} from './slotbox-control';
 
 export type LiveKind = 'history' | 'highlights' | 'document-hide' | 'field-summary' | 'title-wiki' | 'more-like' | 'listened' | 'episodes' | 'seasons' | 'facts' | 'movie-genres' | 'awards' | 'boxoffice' | 'credits' | 'companies' | 'plays' | 'played' | 'quicknote' | 'review' | 'empty-section';
-export interface LiveBlock {movieCast?: ReturnType<typeof movieCastSource>; kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; highlightLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
+export interface LiveBlock {tableFacts?:TableFacts; movieDetailsKey?: string; movieCast?: ReturnType<typeof movieCastSource>; kind: LiveKind; from: number; to: number; source: string; count: number; companyRole?: 'Developer' | 'Publisher'; highlightLine?: number; skip?: readonly string[]; personalConnections?: true; side?: number;}
 // Share a single parsed Book revision across all of its visible widgets.
 // Keep whole-note references out of the serializable LiveBlock description.
 const bookPassages = new WeakMap<LiveBlock, BookHighlightRange>();
@@ -321,6 +330,16 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
         // Credits (films and shows): the cast grid and the crew's label column. Games keep their lines (companies need the index).
         else if (head.text === 'Credits' && ['movie', 'tv-show', 'tv-season'].includes(kind) && !lines.slice(first, last).some((line, i) => note.protected.has(first + i) && /^### /u.test(line))
             && lines.slice(first, last).some(l => /^### (?:Cast|Crew|Production)\s*$/u.test(l))) range(first, last, 'credits');
+        // Episodes share Cast settings, but keep all other authored subsections native.
+        else if (head.text === 'Credits' && kind === 'tv-episode') {
+            for (let j = h + 1; j < heads.length && heads[j].i < last; j++) {
+                const part = heads[j], end = sectionEnd(j);
+                if (part.level === 3 && part.text === 'Cast' && /^### Cast[ \t]*$/u.test(lines[part.i]) &&
+                    !lines.slice(part.i + 1, end).some((line, i) => note.protected.has(part.i + i + 1) && /^### /u.test(line))) {
+                    range(part.i, end, 'credits');
+                }
+            }
+        }
         // Games: the companies rows (from the note's Developer and Publisher) and the playthrough stats over their table.
         else if (head.text === 'Credits' && kind === 'game' && companyRows(lines.slice(0, last), first, sourceFields ?? undefined)) {
             for (let j = h + 1; j < heads.length && heads[j].i < last; j++) {
@@ -398,9 +417,8 @@ function boxOfficeHasFigures(fm: Record<string, unknown>, lines: readonly string
 
 /** The editor's own frontmatter (fresher than the metadata cache while you type). */
 function liveFrontmatter(source: string): Record<string, unknown> | null {
-    const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(source);
-    if (!m) return null;
-    try {const fm: unknown = parseYaml(m[1]); return fm && typeof fm === 'object' ? fm as Record<string, unknown> : null;} catch {return null;}
+    if (!/^\uFEFF?---\r?\n/u.test(source)) return null;
+    try {return splitMediaFrontmatter(source).fm;} catch {return null;}
 }
 
 /** Identify separators without decorating or replacing them. */
@@ -446,11 +464,11 @@ function retireWidget(dom: HTMLElement): void {
 }
 
 class LiveWidget extends WidgetType {
-    constructor(private readonly block: LiveBlock, private readonly file: TFile, private readonly deps: LiveWidgetDeps, private readonly retained?: {held: boolean}, private readonly bookRevision?: symbol) {super();}
+    constructor(private readonly block: LiveBlock, private readonly file: TFile, private readonly deps: LiveWidgetDeps, private readonly retained?: {held: boolean}, private readonly bookRevision?: symbol, private readonly preferences = '') {super();}
     private get key(): string {return `${this.file.path}::live:${this.block.kind}`;}
     eq(other: LiveWidget): boolean {
         // Highlight actions capture absolute line numbers even when the passage itself stays identical.
-        return other.file === this.file && other.block.kind === this.block.kind && other.block.source === this.block.source
+        return other.preferences === this.preferences && other.block.movieDetailsKey === this.block.movieDetailsKey && other.file === this.file && other.block.kind === this.block.kind && other.block.source === this.block.source
             // Whole Highlights owns its live getter and any unacknowledged drafts.
             // Only mixed passages are tied to an immutable editor revision.
             && (other.bookRevision === this.bookRevision || (!!this.bookRevision && !!other.bookRevision && !bookPassages.has(this.block)))
@@ -481,7 +499,12 @@ class LiveWidget extends WidgetType {
     toDOM(view: EditorView): HTMLElement {
         if (this.block.kind === 'field-summary') {
             const host = createDiv({cls: 'library-field-summary markdown-rendered'});
-            host.appendChild(renderFieldSummary(this.block.source));
+            const kind = this.deps.kindOf(this.file), path = this.file.path;
+            let unfold:(()=>void)|undefined;
+            host.appendChild(renderFieldSummary(this.block.source,summaryThreshold(this.deps.app,kind),release=>{unfold=release;}));
+            const unmount = isTitleKind(kind) && mountCustomize(this.deps.app,host,'summary',kind,() => host.isConnected && this.deps.enabled()
+                && view.state.field(editorInfoField,false)?.file === this.file && this.file.path === path);
+            widgetCleanup.set(host,()=>{unfold?.();if(unmount) unmount();});
             return host;
         }
         const wrap = createDiv({cls: `library-live-widget is-${this.block.kind}`});
@@ -610,6 +633,7 @@ class LiveWidget extends WidgetType {
             return;
         }
         if (kind === 'more-like') {
+            if (!recommendationsOn(this.deps.app, this.deps.kindOf(this.file))) return;
             const deps = this.deps.moreLike?.(); if (!deps) return;
             const root = body.createDiv({cls: 'library-more-like library-ui'});
             let alive = true; scope.register(() => {alive = false; root.remove();});
@@ -623,7 +647,7 @@ class LiveWidget extends WidgetType {
         if (kind === 'review') {
             const host = body.createDiv({cls: 'library-review-host'}), medium = this.deps.kindOf(this.file);
             const facts = reviewFacts(liveFrontmatter(source) ?? this.deps.app.metadataCache.getFileCache(this.file)?.frontmatter ?? {}, medium, source.split('\n'));
-            const draw = (value: typeof facts) => renderReviewLine(host, value, query => this.deps.openLens?.(query, this.file));
+            const draw = (value: typeof facts) => renderReviewLine(host, value, query => this.deps.openLens?.(query, this.file), this.deps.app, medium);
             if (medium === 'movie') bindMovieReview(host, this.file, scope, () => facts, draw);
             else draw(facts);
             own(wrap);
@@ -640,7 +664,7 @@ class LiveWidget extends WidgetType {
             const host = body.createDiv({cls: 'library-live-companies'});
             host.createEl('p');
             const companies = newTitleRows(host);
-            if (!renderCompanies(host, this.file, {app: this.deps.app, index: this.deps.companies, connections: this.deps.connections, cover: file => this.deps.cover(file), compact: this.deps.isMobile()}, 'game', this.block.companyRole)) {
+            if (!renderCompanies(host, this.file, {app: this.deps.app, index: this.deps.companies, connections: this.deps.connections, cover: file => this.deps.cover(file), compact: this.deps.isMobile(), register: cleanup => scope.register(cleanup)}, 'game', this.block.companyRole)) {
                 host.empty();
                 await MarkdownRenderer.render(this.deps.app, source, host.createDiv({cls: 'markdown-rendered'}), this.file.path, scope);
             } else ownRows(companies);
@@ -657,17 +681,31 @@ class LiveWidget extends WidgetType {
             const md = body.createDiv({cls: 'markdown-rendered'});
             await MarkdownRenderer.render(this.deps.app, source, md, this.file.path, scope);
             const rows = newTitleRows(md);
-            enhancePlaythroughs(md, playthroughStats(parsePlaythroughs(source)));
+            enhancePlaythroughs(md, playthroughStats(parsePlaythroughs(source)), this.deps.app);
             ownRows(rows);
             const note = view.state.doc.toString();
-            enhanceGameSessions(md, note, liveFrontmatter(note) ?? {});
+            enhanceGameSessions(md, note, liveFrontmatter(note) ?? {}, undefined, this.deps.app);
         } else if (kind === 'quicknote') {
+            if (/^ {0,3}>/u.test(source)) {
+                const host = body.createDiv({cls:'library-quick-note'});
+                try {
+                    await MarkdownRenderer.render(this.deps.app, source, host, this.file.path, scope);
+                    if (!mounted) return;
+                    const callout = host.querySelector<HTMLElement>('.callout[data-callout="quick-note"]');
+                    if (callout && hasQuickNoteContent(host, source)) {
+                        discloseQuickNote(callout, quickChoice(this.deps.app, this.deps.kindOf(this.file)));
+                        return;
+                    }
+                } catch { /* Keep the exact quoted text available on renderer failure. */ }
+                if (mounted) host.textContent = source;
+                return;
+            }
             const note = quickNoteBody(source.split('\n'), 0);
             if (note) {
                 own(wrap);
                 const host = body.createDiv();
                 try {
-                    await renderQuickNote(host, note.text, this.deps.app, this.file.path, scope);
+                    await renderQuickNote(host, note.text, this.deps.app, this.file.path, scope, this.deps.kindOf(this.file));
                     if (hasQuickNoteContent(host, note.text)) return;
                 } catch { /* A partial render needs the same fallback as an empty one. */ }
                 if (!mounted) return;
@@ -685,11 +723,14 @@ class LiveWidget extends WidgetType {
                 const rows = newTitleRows(section);
                 const movieList = title === 'Cast' && this.deps.kindOf(this.file) === 'movie' && section.querySelector(':scope > ul');
                 if (movieList) {
-                    if (index === 0 && this.block.movieCast && /^### Cast\r?\n/u.test(part)) enhanceMovieCast(section, this.deps.isMobile(), this.block.movieCast);
-                } else if (title === 'Cast') enhanceCast(section, this.deps.isMobile(), lines);
+                    if (index === 0 && this.block.movieCast && /^### Cast\r?\n/u.test(part)) enhanceMovieCast(section, this.deps.isMobile(), this.block.movieCast, this.deps.app);
+                } else if (title === 'Cast') enhanceCast(section, this.deps.isMobile(), lines, this.deps.app, this.deps.kindOf(this.file));
                 else if (title === 'Crew' || title === 'Production') enhanceCrew(section, lines);
                 const medium = this.deps.kindOf(this.file);
-                if (title === 'Crew' && this.deps.kindOf(this.file) === 'movie') renderCompanies(section, this.file, {app: this.deps.app, index: this.deps.companies, connections: this.deps.connections, cover: f => this.deps.cover(f), compact: this.deps.isMobile()}, 'movie');
+                if (mounted && title === 'Crew' && medium === 'movie') renderCompanies(section, this.file, {
+                    app: this.deps.app, index: this.deps.companies, connections: this.deps.connections,
+                    cover: f => this.deps.cover(f), compact: this.deps.isMobile(), register: cleanup => scope.register(cleanup),
+                }, 'movie');
                 if (mounted && this.deps.connections && !this.block.personalConnections && ((title === 'Crew' && medium === 'movie') || (title === 'Production' && medium === 'tv-show'))) mountConnections(section, this.file, this.deps.connections, scope);
                 if (title === 'Cast' || title === 'Crew' || title === 'Production') wirePeople(section, {app: this.deps.app, sourcePath: this.file.path, notice: undoNotice});
                 ownRows(rows);
@@ -722,21 +763,29 @@ class LiveWidget extends WidgetType {
             const md = body.createDiv({cls: 'markdown-rendered'});
             await MarkdownRenderer.render(this.deps.app, source, md, this.file.path, scope);
             if (kind === 'facts' || kind === 'movie-genres') {
-                const table = md.querySelector('table');
                 const titleKind = kind === 'movie-genres' ? 'movie' : this.deps.kindOf(this.file);
+                const table = titleKind === 'movie' ? movieDetailsTable(md) : md.querySelector('table');
                 if (table) {
-                    const genres = (list: HTMLElement, nativeTable = false) => (nativeTable ? linkNativeMovieGenres : linkMovieGenreFacts)(list, this.file, this.deps.movieGenre,
+                    const genres = (list: HTMLElement, nativeTable = false) => (nativeTable ? linkNativeMovieGenres : linkMovieGenreFacts)(list, this.file, widgetEnabled(this.deps.app,'movie','linked-facts.genres') ? this.deps.movieGenre : undefined,
                         () => mounted && this.deps.enabled() && this.file.path === path && !this.deps.plainMarkdown?.(this.file)
                             && view.state.field(editorLivePreviewField, false) === true && view.state.field(editorInfoField, false)?.file === this.file,
                         dispose => scope.register(dispose));
-                    if (kind === 'movie-genres') {if (mounted) genres(table); return;}
+                    const config = titleKind === 'movie' && this.block.movieDetailsKey ? movieTableConfig(this.deps.app, view.state.doc.toString()) : undefined;
+                    const customize = (list: HTMLElement) => {
+                        if (config && mounted) customizeMovieTable(list, config, liveFrontmatter(view.state.doc.toString()) ?? {}, dispose => scope.register(dispose));
+                    };
+                    if (kind === 'movie-genres') {if (mounted) {customize(table); genres(table);} return;}
                     if (titleKind === 'movie') movieDetails(table);
-                    const converted = renderFacts(table, this.block.skip, list => {
+                    const skip = overrideMovieRuntime(config) ? this.block.skip?.filter(key => key !== 'Runtime') : this.block.skip;
+                    const converted = renderFacts(table, skip, list => {
                         if (titleKind === 'movie') movieDetails(list);
                         own(list);
-                        if (mounted && titleKind === 'movie') genres(list);
+                        if (mounted && titleKind === 'movie') {customize(list); genres(list);}
+                        else if (mounted && this.block.tableFacts) supplementTable(md,list,this.block.tableFacts,dispose=>scope.register(dispose));
                     });
-                    if (!converted && mounted && titleKind === 'movie') genres(table, true);
+                    if (converted && mounted && isTitleKind(titleKind)) scope.register(mountDetails(this.deps.app,md,titleKind,() => mounted && this.deps.enabled()
+                        && view.state.field(editorInfoField,false)?.file === this.file && this.file.path === path,!!md.querySelector('.library-movie-genre')));
+                    if (!converted && mounted && titleKind === 'movie') {customize(table); genres(table, true);}
                 }
                 if (titleKind === 'book' && mounted && this.deps.connections && !this.block.personalConnections) {
                     const rows = newTitleRows(md);
@@ -744,7 +793,7 @@ class LiveWidget extends WidgetType {
                     ownRows(rows);
                 }
             }
-            else {md.addClass('library-awards', 'library-awards-head'); renderAwards(md);}
+            else {md.addClass('library-awards', 'library-awards-head'); renderAwards(md,this.deps.app);}
         }
     }
     destroy(dom: HTMLElement): void {retireWidget(dom);}
@@ -767,9 +816,9 @@ class HighlightLinkWidget extends WidgetType {
 }
 class HighlightWidget extends WidgetType {
     private readonly path: string;
-    constructor(private file: TFile, private highlight: Highlight, private deps: LiveWidgetDeps) {super(); this.path = file.path;}
+    constructor(private file: TFile, private highlight: Highlight, private deps: LiveWidgetDeps, private preferences: string) {super(); this.path = file.path;}
     eq(other: HighlightWidget): boolean {
-        return this.file === other.file && this.path === other.path
+        return this.preferences === other.preferences && this.file === other.file && this.path === other.path
             && this.highlight.lineStart === other.highlight.lineStart && this.highlight.lineEnd === other.highlight.lineEnd
             && this.highlight.quote === other.highlight.quote && this.highlight.readwise === other.highlight.readwise;
     }
@@ -816,6 +865,7 @@ const revealed = StateField.define<ReadonlyArray<{from: number; to: number}>>({
 export function refreshLiveEditor(view: EditorView, scroll?: ReturnType<EditorView['scrollSnapshot']>): void {
     const effect = refresh.of(null);
     view.dispatch({effects: scroll ? [effect, scroll] : effect});
+    for (const host of view.dom.querySelectorAll<HTMLElement>('.library-ab-highlights')) highlightRefresh.get(host)?.();
 }
 /** Recompute Library widgets for editors admitted by both metadata and the open buffer. */
 export function refreshLiveWidgets(app: App): void {
@@ -826,12 +876,36 @@ export function refreshLiveWidgets(app: App): void {
     });
 }
 
+// A native Markdown table can omit the outside pipes. Stock Live Preview
+// leaves these alone. Claim only a complete two-column Movie table while an
+// override is active, without enabling any other Details-based widgets.
+function withMovieTable(state: EditorState, app: App, text: string, blocks: LiveBlock[]): LiveBlock[] {
+    if (blocks.some(block => block.kind === 'facts') || !movieTableConfig(app, text)) return blocks;
+    const note = noteLines(text), {lines} = note;
+    const start = lines.findIndex((line, i) => /^ {0,3}(?:Property|Fact|Field|Detail)[ \t]*\|/iu.test(line)
+        && movieTableConfig(app, text, i));
+    if (start < 0) return blocks;
+    let end = start + 2;
+    for (; end < lines.length && lines[end].trim() && !note.edges.has(end) && !/^#{1,6}\s/u.test(lines[end]); end++) {
+        const line = lines[end];
+        if (note.protected.has(end) || /^ {4}|^\t|\\\|/u.test(line)) return blocks;
+        const cells = line.trim().replace(/\|$/u, '').split('|');
+        // A following list, quote or HTML block can also contain a pipe.
+        // A plain fact label keeps those outside the replacement range.
+        if (cells.length !== 2 || !/^[\p{L}\p{N}]/u.test(cells[0]) || !cells[1].trim() || /^\d+[.)]\s/u.test(cells[0])) return blocks;
+    }
+    if (end === start + 2) return blocks;
+    const from = state.doc.line(start + 1).from, to = state.doc.line(end).to;
+    if (blocks.some(block => block.from < to && block.to > from)) return blocks;
+    return [...blocks, {kind: 'facts', from, to, source: text.slice(from, to), count: 0}];
+}
+
 export function liveWidgets(deps: LiveWidgetDeps): Extension {
     // Admission belongs to the editor's note lifetime, not a decoration rebuild on cursor movement.
     const admission = (state: EditorState, previous?: {file: TFile | null; path: string; allowed: boolean; held: boolean}) => {
         const file = state.field(editorInfoField, false)?.file ?? null, path = file?.path ?? '';
         const fm = file && !deps.plainMarkdown?.(file) && !isTrackingNote(deps.app, file) ? liveFrontmatter(state.doc.toString()) ?? {} : null;
-        const moreLike = fm && !isTrackingFrontmatter(fm) ? deps.moreLike?.() : null;
+        const moreLike = fm && file && !isTrackingFrontmatter(fm) && recommendationsOn(deps.app, deps.kindOf(file)) ? deps.moreLike?.() : null;
         const same = previous?.file === file && previous.path === path;
         const allowed = !!file && !!moreLike && qualifies(deps.kindOf(file), fm || {}) && (same && previous.allowed || !moreLike.session.empty.has(file.path));
         return same && previous.allowed === allowed ? previous
@@ -845,6 +919,10 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             return same && !tr.docChanged && !tr.effects.some(effect => effect.is(refresh)) ? value : admission(tr.state, value);
         }
     });
+    // Parse at most once per text revision. Reconsider the effective choice
+    // and source selection separately, including Save and Undo without typing.
+    let quickText: string | undefined, candidate: ReturnType<typeof nativeQuickNote>;
+    let selectedHeading: LiveBlock | undefined;
     let cacheText = '', cacheKind = '', cachePath = '', cacheRender = true, cacheBlocks: LiveBlock[] = [];
     let cacheEmptySummary: ReturnType<typeof hiddenSummaryRange> = null;
     let cacheGaps: number[] = [], calloutSpacers: number[] = [];
@@ -860,53 +938,89 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
         if (isTrackingFrontmatter(fm ?? undefined) || deps.admitted?.(file, fm) === false) return Decoration.none;
         const legacy = file.path.startsWith('Library/');
         const scopedTv = !legacy ? deps.scopedTvKind?.(file) : '';
-        if (scopedTv === 'tv-episode') {
-            // Selected external episodes only suppress an empty generated placeholder.
-            const summary = summaryCalloutOf(text);
-            if (!summary || !notASummary(summary.value)) return Decoration.none;
-            const {start: from, end: to} = summary;
-            if (state.selection.ranges.some(r => r.to >= from && r.from <= to)
-                || state.field(revealed, false)?.some(r => r.from <= from && r.to >= to)) return Decoration.none;
-            return Decoration.set([Decoration.replace({block: true}).range(from, to)]);
-        }
+        const quickRanges: Range<Decoration>[] = [];
+        const quickKind = legacy || deps.admitted ? deps.kindOf(file) : '';
+        const excerpt = quickChoice(deps.app, quickKind);
         const book = !legacy && isLocalBookHighlights(deps.app, file);
-        const kind = legacy || book ? deps.kindOf(file) : '';
+        if (excerpt !== 'all' && !fm?.jack_preview_of && !cached?.jack_preview_of) {
+            if (text !== quickText) {
+                quickText = text;
+                candidate = nativeQuickNote(text);
+                selectedHeading = undefined;
+                if (!candidate && /^ {0,3}##[ \t]+quick note/imu.test(text)) {
+                    const lines = text.split('\n');
+                    const at = lines.findIndex(line => /^ {0,3}##[ \t]+quick note/iu.test(line));
+                    const section = quickNoteBody(lines, at);
+                    if (section?.text.trim()) {
+                        const from = state.doc.line(at + 1).from, to = state.doc.line(section.end).to;
+                        selectedHeading = {kind:'quicknote',from,to,count:0,source:text.slice(from,to)};
+                    }
+                }
+            }
+            const quick: LiveBlock | undefined = candidate
+                ? candidate.length > Number(excerpt)
+                    ? {kind:'quicknote',from:candidate.from,to:candidate.to,count:0,source:text.slice(candidate.from,candidate.to)}
+                    : undefined
+                : !legacy && !book ? selectedHeading : undefined;
+            if (quick && !state.selection.ranges.some(r => r.to >= quick.from && r.from <= quick.to)
+                && !state.field(revealed, false)?.some(r => r.from <= quick.from && r.to >= quick.from)) {
+                const widget = new LiveWidget(quick,file,deps,undefined,undefined,excerpt);
+                quickRanges.push(Decoration.replace({widget,block:true}).range(quick.from,quick.to));
+            }
+        }
+        if (scopedTv === 'tv-episode') {
+            const summary = summaryCalloutOf(text);
+            if (summary && notASummary(summary.value)) {
+                const {start: from, end: to} = summary;
+                if (!state.selection.ranges.some(r => r.to >= from && r.from <= to)
+                    && !state.field(revealed, false)?.some(r => r.from <= from && r.to >= to)) {
+                    quickRanges.push(Decoration.replace({block: true}).range(from,to));
+                }
+            }
+            return Decoration.set(quickRanges, true);
+        }
+        const kind = legacy || book ? quickKind || deps.kindOf(file) : '';
         const wiki = !legacy && fm && deps.titleWikipedia && /^## (?:Details|Credits)\s*$/mu.test(text)
             ? selectedWikipediaTarget(file, deps.titleWikipedia, fm) : undefined;
         if (!legacy && !kind) {
             // Each grant is independent. In particular, the zero-length Wikipedia row must
             // not replace an authored table or activate any other Library transforms.
             const tv = scopedTv && deps.tv() ? scopedTv : '';
-            const genres = fm && deps.movieGenre && isScopedMovieNote(fm, file.path) && hasMovieGenres(text) && deps.movieGenre(file);
+            const genres = fm && deps.movieGenre && widgetEnabled(deps.app,'movie','linked-facts.genres') && isScopedMovieNote(fm, file.path) && hasMovieGenres(text) && deps.movieGenre(file);
+            const details = fm && isScopedMovieNote(fm, file.path) && deps.kindOf(file) === 'movie' && movieTableConfig(deps.app, text);
             const highlights = book && deps.slotbox && deps.articleBook;
-            const role = tv || (genres ? 'movie' : highlights ? 'book' : wiki?.kind);
-            if (!role) return Decoration.none;
-            const ranges = [];
-            for (const block of liveBlocks(text, role)) {
-                if (block.kind === 'title-wiki' && wiki?.kind === role) {
-                    ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: block.side ?? 1}).range(block.from));
+            const role = tv || (genres || details ? 'movie' : highlights ? 'book' : wiki?.kind);
+            if (!role) return Decoration.set(quickRanges, true);
+            const ranges = quickRanges;
+            const preferences = isTitleKind(role) ? widgetRevision(deps.app,role) : '';
+            const scopedBlocks = liveBlocks(text, role);
+            for (const block of details && role === 'movie' ? withMovieTable(state, deps.app, text, scopedBlocks) : scopedBlocks) {
+                if (block.kind === 'title-wiki' && wiki?.kind === role && wikipediaMode(deps.app, role) !== 'off') {
+                    ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, undefined, undefined, preferences), block: true, side: block.side ?? 1}).range(block.from));
                     continue;
                 }
+                const localDetails = block.kind === 'facts' && details && movieTableConfig(deps.app, text, state.doc.lineAt(block.from).number - 1);
                 if (!(tv && (block.kind === 'episodes' || block.kind === 'seasons') || highlights && block.kind === 'highlights'
-                    || genres && block.kind === 'facts' && hasMovieGenres(block.source))) continue;
+                    || block.kind === 'facts' && (localDetails || genres && hasMovieGenres(block.source)))) continue;
                 if (state.selection.ranges.some(r => r.to >= block.from && r.from <= block.to)
                     || state.field(revealed, false)?.some(r => r.from <= block.from && r.to >= block.from)) continue;
                 if (block.kind === 'episodes' || block.kind === 'seasons') {
                     foldTvRemainder(block, state, ranges);
                     if (block.from === block.to) {
-                        ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: 1}).range(block.from));
+                        ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, undefined, undefined, preferences), block: true, side: 1}).range(block.from));
                         continue;
                     }
                 }
                 if (block.kind === 'highlights' && state.field(bookFallback).starts.has(block.from)) continue;
-                const widget = new LiveWidget(block.kind === 'facts' ? {...block, kind: 'movie-genres'} : block, file, deps,
-                    undefined, block.kind === 'highlights' ? state.field(bookFallback).revision : undefined);
+                const widget = new LiveWidget(block.kind === 'facts' ? {...block, kind: 'movie-genres', movieDetailsKey: localDetails ? movieDetailsKey(localDetails, fm ?? {}) : undefined} : block, file, deps,
+                    undefined, block.kind === 'highlights' ? state.field(bookFallback).revision : undefined, block.kind === 'highlights' ? '' : preferences);
                 ranges.push(Decoration.replace({widget, block: true}).range(block.from, block.to));
             }
             return Decoration.set(ranges, true);
         }
         if (!kind) return Decoration.none;
         if (kind !== 'playlist' && !SUMMARY_KINDS.has(kind)) return Decoration.none;
+        const preferences = isTitleKind(kind) ? widgetRevision(deps.app,kind) : '';
         if (kind === 'playlist') {
             if (!isWorkPlaylist(deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, file.path)) return Decoration.none;
             const mounted = [...document.querySelectorAll<HTMLElement>('.library-playlist-header')].some(el => el.dataset.playlistPath === file.path);
@@ -927,8 +1041,8 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             }
             cacheEmptySummary = hiddenSummaryRange(text, []); cacheRules = transcriptMarkers(text);
         }
-        let blocks = cacheBlocks;
-        if (!legacy && wiki?.kind !== kind) blocks = blocks.filter(block => block.kind !== 'title-wiki');
+        let blocks = kind === 'movie' ? withMovieTable(state, deps.app, text, cacheBlocks) : cacheBlocks;
+        if (wikipediaMode(deps.app, kind) === 'off' || (!legacy && wiki?.kind !== kind)) blocks = blocks.filter(block => block.kind !== 'title-wiki');
         if ((blocks.some(b => b.kind === 'episodes' || b.kind === 'seasons')) && !deps.tv()) blocks = blocks.filter(b => b.kind !== 'episodes' && b.kind !== 'seasons');
         if (blocks.some(b => b.kind === 'played') && !deps.plays?.()) blocks = blocks.filter(b => b.kind !== 'played');
         if (blocks.some(b => b.kind === 'listened') && !deps.listened?.()) blocks = blocks.filter(b => b.kind !== 'listened');
@@ -937,13 +1051,13 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             const failed = state.field(bookFallback).starts;
             blocks = blocks.filter(block => block.kind !== 'highlights' || !failed.has(block.from));
         }
-        const moreLike = deps.moreLike?.(), fmLike = fm ?? {};
+        const moreLike = recommendationsOn(deps.app, kind) ? deps.moreLike?.() : null, fmLike = fm ?? {};
         if (!moreLike || !state.field(moreLikeAdmission).allowed) blocks = blocks.filter(block => block.kind !== 'more-like');
         else if (deps.app.workspace.containerEl.ownerDocument.defaultView?.navigator.onLine === false) {
             const medium = kind === 'tv-show' ? 'tv' : kind === 'game' ? 'game' : 'movie', id = Number(fmLike[medium === 'game' ? 'IGDB ID' : 'tmdb_id']);
             if (!moreLike.session.sources.has(`${medium}:${id}`)) blocks = blocks.filter(block => block.kind !== 'more-like');
         }
-        const ranges: Range<Decoration>[] = [];
+        const ranges = quickRanges;
         if (deps.slotbox && (kind === 'article' || kind === 'book')) {
             const highlights = deps.slotbox.source(file, text, kind === 'book' ? 'file' : 'all');
             // Mixed Books own only the exact blocks above. Never decorate unsupported
@@ -959,10 +1073,14 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
                     const tail = /\S+\s*$/u.exec(line.text.slice(0, suffix?.index ?? line.text.length));
                     // Include the line break so CodeMirror's side: 1 widget and cursor buffer share the final word's span.
                     if (tail) ranges.push(Decoration.mark({class: 'library-slotbox-tail', inclusiveEnd: true}).range(line.from + tail.index, Math.min(line.to + 1, state.doc.length)));
-                    if (suffix && highlight.readwise) ranges.push(Decoration.replace({widget: new HighlightLinkWidget(highlight.readwise)}).range(line.from + suffix.index, line.from + suffix.index + suffix[0].length));
+                    if (suffix && highlight.readwise) {
+                        const link = kind !== 'book' || widgetEnabled(deps.app, 'book', 'book-highlights.source');
+                        ranges.push(Decoration.replace(link ? {widget: new HighlightLinkWidget(highlight.readwise)} : {})
+                            .range(line.from + suffix.index, line.from + suffix.index + suffix[0].length));
+                    }
                     else if (/\*\*\s*$/u.test(line.text)) ranges.push(Decoration.replace({}).range(line.to - (line.text.match(/\*\*\s*$/u)?.[0].length ?? 2), line.to));
                 }
-                ranges.push(Decoration.widget({widget: new HighlightWidget(file, highlight, deps), side: 1}).range(line.to));
+                ranges.push(Decoration.widget({widget: new HighlightWidget(file, highlight, deps, widgetChoice(deps.app, 'book', 'highlight-actions.style')), side: 1}).range(line.to));
             }
         }
         for (const rule of cacheRules) if (!blocks.some(block=>(block.kind==='empty-section'||block.kind==='highlights'||block.kind==='document-hide')&&block.from<=rule.from&&block.to>=rule.to) && !state.selection.ranges.some(r => r.to >= rule.from && r.from <= rule.to)) ranges.push(Decoration.replace({block: true}).range(rule.from, rule.to));
@@ -979,17 +1097,31 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
             // The shelf renders cached properties, which can lag the open document.
             if (block.kind === 'companies' && !companyRows(block.source.split('\n'), 0, cached ?? {}, 0, block.companyRole)) continue;
             // A property fallback owns no source range: keep the heading editable and the summary visible under its caret.
-            if (block.kind === 'field-summary') {ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: -1}).range(block.from)); continue;}
-            if (block.kind === 'more-like') {ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, state.field(moreLikeAdmission)), block: true, side: kind === 'tv-show' ? -1 : 2}).range(block.from)); continue;}
+            if (block.kind === 'field-summary') {ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, undefined, undefined, preferences), block: true, side: -1}).range(block.from)); continue;}
+            if (block.kind === 'more-like') {ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, state.field(moreLikeAdmission), undefined, preferences), block: true, side: kind === 'tv-show' ? -1 : 2}).range(block.from)); continue;}
             // Live Preview's rule: the source shows while the selection is in it.
             if (block.kind !== 'title-wiki' && state.selection.ranges.some(r => r.to >= block.from && r.from <= block.to)) continue;
             if (state.field(revealed, false)?.some(r => r.from <= block.from && r.to >= block.from)) continue;
             if (block.kind === 'episodes' || block.kind === 'seasons') foldTvRemainder(block, state, ranges);
             if (block.kind === 'empty-section' || block.kind === 'document-hide') {ranges.push(Decoration.replace({block: true}).range(block.from, block.to)); continue;}
-            if (block.from === block.to) ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps), block: true, side: block.side ?? 1}).range(block.from));
+            if (block.from === block.to) ranges.push(Decoration.widget({widget: new LiveWidget(block, file, deps, undefined, undefined, preferences), block: true, side: block.side ?? 1}).range(block.from));
             else {
                 const revision = kind === 'book' && block.kind === 'highlights' ? state.field(bookFallback).revision : undefined;
-                ranges.push(Decoration.replace({widget: new LiveWidget(block, file, deps, undefined, revision), block: true}).range(block.from, block.to));
+                const config = kind === 'movie' && block.kind === 'facts' && movieTableConfig(deps.app, text, state.doc.lineAt(block.from).number - 1);
+                const extra = block.kind === 'facts' && (kind === 'book' || kind === 'game')
+                    ? tableFacts(deps.app,kind,noteLines(text),state.doc.lineAt(block.from).number-1) : undefined;
+                const presented: LiveBlock = extra ? {...block,tableFacts:extra,movieDetailsKey:JSON.stringify(extra)} : config ? {...block, movieDetailsKey: movieDetailsKey(config, fm ?? {}),
+                    kind: /^ {0,3}\|/u.test(block.source) ? 'facts' : 'movie-genres'} : block;
+                // Shelf badges repaint in place on label changes. Preserve the expanded shelf and menu target.
+                let display = block.kind === 'highlights' ? '' : preferences;
+                if ((block.kind === 'credits' || block.kind === 'companies') && isTitleKind(kind)) {
+                    const companies = block.kind === 'companies';
+                    const shelf = !!deps.connections && !block.personalConnections &&
+                        (companies ? block.companyRole === 'Developer' : kind === 'movie' || kind === 'tv-show');
+                    display = JSON.stringify(widgetValues(deps.app, kind, key =>
+                        key.startsWith(companies ? 'game-credits.' : 'credits.') || (shelf && key.startsWith('connections.'))));
+                }
+                ranges.push(Decoration.replace({widget: new LiveWidget(presented, file, deps, undefined, revision, display), block: true}).range(block.from, block.to));
             }
         }
 

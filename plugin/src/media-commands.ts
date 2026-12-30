@@ -3,6 +3,7 @@ import type {App} from 'obsidian';
 import type {TemplaterCompat} from './templater-compat';
 import {canonicalNotePath, commandContext, guardCommandApp} from './command-context';
 import {displayStatus} from './display-format';
+import {statusText} from './movie-status-display';
 export type MediaCommandDefinition = {
     id: string; name: string; kind: 'add'|'preview'; medium?: 'movie'|'tv'|'book'|'game'; targetStatus?: 'Watching'|'Index'|'Queue'|'Backlog'|'Completed'; target?: 'preview';
 };
@@ -36,7 +37,14 @@ export class MediaCommandController {
     private disposed = false;
     private pending = false;
     constructor(private readonly options: MediaCommandControllerOptions) {
-        this.definitions = options.preview ? WITH_PREVIEWS : MEDIA_COMMANDS;
+        const definitions = options.preview ? WITH_PREVIEWS : MEDIA_COMMANDS;
+        this.definitions = Object.freeze(definitions.map(command => {
+            const {targetStatus} = command;
+            const medium = command.medium;
+            if (!targetStatus || (medium !== 'movie' && medium !== 'tv')) return command;
+            // Keep the public command catalog static. A controller belongs to one loaded vault.
+            return Object.freeze({...command, get name() {return (medium === 'movie' ? 'Add movie to ' : 'Add show to ') + statusText(targetStatus, medium, options.app);}});
+        }));
     }
     dispose(): void { this.disposed = true; }
     private definition(id: string): Readonly<MediaCommandDefinition> {

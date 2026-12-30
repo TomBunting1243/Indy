@@ -1,3 +1,6 @@
+import {widgetChoice} from './widget-settings';
+import type {ConnectionKind} from './connections-core';
+import {editorsAgree, UNSAVED_EDITOR} from './editor-write-guard';
 import {motionClass} from './motion-runtime';
 import {Menu, Notice, setIcon, type Component, type TFile} from 'obsidian';
 import {ArticlePicker} from './reference-names';
@@ -14,8 +17,8 @@ import {isResearchRunPath, isTrackingPath} from './tracking-fence';
 import {isTrackingFrontmatter} from './tracking-write-retired';
 import {openBookFolderNote, readBookCandidateFrontmatter, readScopedBookBytes, replaceScopedBook} from './book-folder-replacement';
 import {withoutBom} from './note-bom';
-import {articleFromLinks, articleIdentity, articleURL, keptSection, parseArticle, parseFullArticle, type WikiArticle} from './title-wikipedia';
-import {canReadWikipedia, captureTitleWikipediaTarget, onArticleChange, type TitleWikipediaDeps, type TitleWikipediaTarget} from './title-wikipedia-row';
+import {articleIdentity, articleURL, keptSection, parseArticle, parseFullArticle, type WikiArticle} from './title-wikipedia';
+import {knownArticle, canReadWikipedia, captureTitleWikipediaTarget, onArticleChange, type TitleWikipediaDeps, type TitleWikipediaTarget} from './title-wikipedia-row';
 
 const cache = new IndexedDbProviderCache(indexedDB, 'jack-library-wikipedia-v2', 1500, 256);
 const YEAR = 365 * 86400000;
@@ -52,11 +55,9 @@ async function titleSearch(query: string, request: WikiRequest = wikipediaReques
     return choices.filter(choice => articleIdentity(articleURL(choice.title)));
 }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
-async function resolvedArticle(file: TFile, deps: TitleWikipediaDeps, text: string): Promise<string | null> {
-    const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, request = deps.request ?? wikipediaRequest;
-    const direct = articleFromLinks(fm, text); if (direct) return direct;
-    const saved = [...deps.store.keys(file.path)].find(key => key.startsWith('article:'));
-    if (saved && articleIdentity(articleURL(saved.slice(8)))) return saved.slice(8);
+async function resolvedArticle(file: TFile, deps: TitleWikipediaDeps, text: string, request: WikiRequest): Promise<string | null> {
+    const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    const direct = knownArticle(file, deps, text); if (direct) return direct;
     const providers = deps.providers(), kind = deps.kindOf(file);
     if ((kind === 'movie' || kind === 'tv-show') && Number(fm.tmdb_id) > 0 && providers) {
         // Provider errors fall through to the explicit picker. Public Wikidata failures stay retryable.
@@ -160,6 +161,7 @@ export async function keepArticle(file: TFile, deps: TitleWikipediaDeps, article
             const result = await vault.process(file, current => {
                 check();
                 if (!target.original() || current !== from) throw changed();
+                if (kind === 'movie' && !editorsAgree(app, file, current)) throw new Error(UNSAVED_EDITOR);
                 offered = true;
                 return to;
             });
@@ -254,7 +256,9 @@ function revealFloatingReturn(scroller: HTMLElement, trigger: HTMLElement, win: 
 
 export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string,
     target: TitleWikipediaTarget = captureTitleWikipediaTarget(file, deps), resume?: TitleWikipediaTarget): void {
-    const request = deps.request ?? wikipediaRequest;
+    const request: WikiRequest = url => present() && !root.hidden
+        ? (deps.request ?? wikipediaRequest)(url) : Promise.reject(new Error('Article closed'));
+    const excerpt = widgetChoice(deps.app, target.kind as ConnectionKind, 'wikipedia.excerpt');
     const summary = root.querySelector('summary')!, body = root.createDiv({cls: 'library-title-wiki-body library-kit'});
     const options = summary.createEl('button', {cls: 'clickable-icon library-title-wiki-options', attr: {type: 'button'}});
     setIcon(options, 'more-horizontal'); options.createSpan({cls: 'library-visually-hidden', text: 'Wikipedia options'});
@@ -312,7 +316,9 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
         }).open();
     };
     const paragraphs = (host: HTMLElement, value: string) => {
-        const parts = value.split(/\n\s*\n/u).filter(Boolean), shown = deps.isMobile() || root.ownerDocument.defaultView!.innerWidth < 600 ? 2 : 3;
+        const parts = value.split(/\n\s*\n/u).filter(Boolean), shown = excerpt === 'auto'
+            ? (deps.isMobile() || root.ownerDocument.defaultView!.innerWidth < 600 ? 2 : 3)
+            : Number(excerpt) || Infinity;
         parts.forEach((part, i) => {
             const p = host.createEl('p', {cls: `library-wiki-p${i >= shown ? ' is-more' : ''}`});
             if (/^\*\*.+\*\*$/u.test(part)) p.createEl('strong', {text: part.slice(2, -2)}); else p.textContent = part;
@@ -471,7 +477,7 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
         const run = ++generation, key = fingerprint();
         loading();
         try {
-            const resolved = title || await resolvedArticle(file, deps, text);
+            const resolved = title || await resolvedArticle(file, deps, text, request);
             if (!present() || run !== generation) return;
             title = resolved ?? '';
             if (!title) {

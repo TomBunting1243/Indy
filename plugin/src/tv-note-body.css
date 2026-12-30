@@ -138,6 +138,7 @@
     & small { margin-inline-start: auto; }
   }
   @container tv-body (min-width: 561px) {
+    & .tvb-record > .library-record-heading { display: block; }
     & .tvb-record { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--fd-space-4); align-items: start; }
   }
   @container tv-body (max-width: 560px) {

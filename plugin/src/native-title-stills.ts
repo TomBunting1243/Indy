@@ -1,4 +1,6 @@
+import {mountCustomize} from './widget-actions';
 import {shotPreviews} from './shot-previews';
+import {artworkGrid} from './title-widget-display';
 import {Notice, type App, type TFile} from 'obsidian';
 import {MobileModal} from './mobile-sheet';
 import {imageSection} from './image-section';
@@ -30,8 +32,9 @@ class MovieStillsPicker extends MobileModal {
     onOpen(): void {
         this.setTitle('Browse stills');
         this.modalEl.addClass('library-shots-modal');
-        const grid = this.contentEl.createDiv({cls: 'library-shots-grid'});
+        const grid = artworkGrid(this.contentEl.createDiv({cls: 'library-shots-grid'}),this.app,'movie');
         const actions = this.contentEl.createDiv({cls: 'modal-button-container'});
+        mountCustomize(this.app,actions,'artwork','movie');
         const cancel = actions.createEl('button', {text: 'Cancel', attr: {type: 'button'}});
         cancel.addEventListener('click', () => this.close());
         const save = actions.createEl('button', {text: 'Add stills', cls: 'mod-cta', attr: {type: 'button'}});

@@ -1,3 +1,7 @@
+import {mountCustomize} from './widget-actions';
+import {titleKind} from './media-customization';
+import {widgetChoice,widgetEnabled} from './widget-settings';
+import {collectionPosterSignals, watchMediaLabels} from './movie-status-display';
 
 
 
@@ -8,7 +12,7 @@
 
 import type {NoteLines} from './page-rhythm';
 import {personAt} from './person-paths';
-import {paintPosterSignals, posterSignals} from './poster-signals';
+import {paintPosterSignals} from './poster-signals';
 import {Keymap, type App, type TFile, type Menu} from 'obsidian';
 import {arrive} from './tv-page-widgets';
 import {attachFileMenu} from './file-menu';
@@ -102,16 +106,19 @@ export function creditLines(p: HTMLElement): Line[] {
 
 
 export function coversCutOff(strip: HTMLElement): boolean {
-    const box = strip.getBoundingClientRect(), last = strip.lastElementChild?.getBoundingClientRect();
+    let visible = strip.lastElementChild;
+    while (visible?.hasAttribute('hidden')) visible = visible.previousElementSibling;
+    const box = strip.getBoundingClientRect(), last = visible?.getBoundingClientRect();
     return box.width > 0 && last !== undefined && last.right > box.right + 1;
 }
 
 
-export function seeAll(parent: HTMLElement, count: number, toggle: (open: boolean) => void): HTMLButtonElement {
-    const button = parent.createEl('button', {cls: 'library-see-all library-credits-more', text: `See all ${count}`, attr: {type: 'button', 'aria-expanded': 'false'}});
+export function seeAll(parent: HTMLElement, count: number | (() => number), toggle: (open: boolean) => void): HTMLButtonElement {
+    const label = () => 'See all ' + (typeof count === 'number' ? count : count());
+    const button = parent.createEl('button', {cls: 'library-see-all library-credits-more', text: label(), attr: {type: 'button', 'aria-expanded': 'false'}});
     button.addEventListener('click', () => {
         const open = button.getAttribute('aria-expanded') !== 'true';
-        toggle(open); button.setText(open ? 'Show less' : `See all ${count}`); button.setAttr('aria-expanded', String(open));
+        toggle(open); button.setText(open ? 'Show less' : label()); button.setAttr('aria-expanded', String(open));
         if (!open) button.scrollIntoView({block: 'nearest'});
     });
     return button;
@@ -179,7 +186,7 @@ export function movieCastSource(note: NoteLines, fields: Record<string, unknown>
 }
 
 /** Validate every rendered node before changing the list. Only Obsidian's empty bullet is decorative. */
-export function enhanceMovieCast(host: HTMLElement, compact: boolean, cast: MovieCast): number {
+export function enhanceMovieCast(host: HTMLElement, compact: boolean, cast: MovieCast, app?:App): number {
     const list = host.querySelector<HTMLElement>(':scope > ul');
     if (!list || list.children.length !== cast.rows.length || host.querySelector('.library-credits-cast')) return 0;
     const heading = host.firstElementChild;
@@ -195,30 +202,37 @@ export function enhanceMovieCast(host: HTMLElement, compact: boolean, cast: Movi
         const {name, role} = cast.rows[i];
         if (nodes.some(node => node.nodeType !== 3) || item.textContent?.trim() !== `${name} · ${role}`) return 0;
     }
-    return castGrid(list, compact, cast.rows.map(({name, role}) => ({label: role, nodes: [host.ownerDocument.createTextNode(name)]})));
+    return castGrid(list, compact, cast.rows.map(({name, role}) => ({label: role, nodes: [host.ownerDocument.createTextNode(name)]})), app, 'movie');
 }
 
 /** Cast grid. With the section's source lines (`source`), roles and names come from them, not from the rendered text.
  *  Returns 1 when the paragraph was replaced. */
-export function enhanceCast(el: HTMLElement, compact: boolean, source?: readonly string[]): number {
+export function enhanceCast(el: HTMLElement, compact: boolean, source?: readonly string[], app?:App, kind = ''): number {
     const p = el.querySelector<HTMLElement>(':scope > p');
     if (!p || el.querySelector('.library-credits-cast')) return 0;
     const lines = source ? sourceLines(p, source) : creditLines(p);
     if (lines.length < 2) return 0;
-    return castGrid(p, compact, lines);
+    return castGrid(p, compact, lines, app, kind);
 }
 
-function castGrid(p: HTMLElement, compact: boolean, lines: Line[]): number {
+function castGrid(p: HTMLElement, compact: boolean, lines: Line[], app?: App, kind = ''): number {
     const grid = createDiv({cls: 'library-credits-cast library-ui'});
 
-    const limit = lines.length - (compact ? 4 : 6) >= 3 ? (compact ? 4 : 6) : lines.length;
+    const names = app && titleKind(kind) ? widgetChoice(app,kind,'credits.names') : 'auto';
+    const roles = !app || !titleKind(kind) || widgetEnabled(app,kind,'credits.roles');
+    const limit = names === 'all' ? lines.length : Number(names) || (lines.length - (compact ? 4 : 6) >= 3 ? (compact ? 4 : 6) : lines.length);
     lines.forEach((line, i) => {
         const item = grid.createDiv({cls: 'library-credit' + (i >= limit ? ' is-hidden' : '')});
         const name = item.createDiv({cls: 'library-credit-name'});
         for (const node of line.nodes) name.appendChild(node);
-        if (line.label) item.createDiv({cls: 'library-credit-role', text: line.label});
+        if (roles && line.label) item.createDiv({cls: 'library-credit-role', text: line.label});
     });
     p.replaceWith(grid);
+    if (app && titleKind(kind)) {
+        const tools=createDiv();
+        grid.before(tools);
+        mountCustomize(app,tools,'credits',kind,()=>grid.parentElement===tools.parentElement);
+    }
     if (lines.length > limit) {
         if (p.tagName === 'UL') generatedCastControls(grid, limit);
         else grid.after(seeAll(createDiv(), lines.length, open => grid.querySelectorAll<HTMLElement>('.library-credit').forEach((n, i) => n.toggleClass('is-hidden', !open && i >= limit))));
@@ -380,7 +394,7 @@ export class CompanyIndex {
     }
 }
 
-export interface CompanyDeps {app: App; index: CompanyIndex; cover(file: TFile): string; compact: boolean; connections?: ConnectionsDeps;}
+export interface CompanyDeps {register?: (cleanup: () => void) => void; app: App; index: CompanyIndex; cover(file: TFile): string; compact: boolean; connections?: ConnectionsDeps;}
 
 
 
@@ -403,8 +417,13 @@ export function renderCompanies(el: HTMLElement, file: TFile, deps: CompanyDeps,
         }
     }
     if (!rows.size) return 0;
+    // A standalone company list needs its labels. Only the Developers and
+    // Publishers sections already identify each role in their heading.
+    const roles = medium !== 'game' || !only || widgetEnabled(deps.app,'game','game-credits.roles');
+    const limit = medium === 'game' ? Number(widgetChoice(deps.app,'game','game-credits.limit')) || undefined : undefined;
     const noun = medium === 'game' ? 'games' : 'movies';
     const list = createDiv({cls: 'library-companies library-ui' + (deps.compact ? ' is-compact' : '')});
+    if(medium==='game') mountCustomize(deps.app,list,'game-credits','game');
     for (const row of rows.values()) {
         const item = list.createDiv({cls: 'library-company'});
 
@@ -413,11 +432,11 @@ export function renderCompanies(el: HTMLElement, file: TFile, deps: CompanyDeps,
         const title = head.createDiv({cls: 'library-company-title'});
         if (row.path) {const a = title.createEl('a', {cls: 'internal-link library-company-name', text: row.name, href: row.path}); a.dataset.href = row.path;}
         else title.createSpan({cls: 'library-company-name', text: row.name});
-        title.createSpan({cls: 'library-company-roles', text: row.roles.join(' · ')});
+        if (roles) title.createSpan({cls: 'library-company-roles', text: row.roles.join(' · ')});
         const others = deps.index.titlesOf(row.key, medium).filter(f => f.path !== file.path);
         if (!others.length) {head.createDiv({cls: 'library-company-count', text: `No other ${noun} in Library`}); continue;}
         const connections = deps.connections, sourcePath = file.path;
-        coverShelf(item, head, others, deps, medium, undefined, {lead: connections ? (menu, target) => dispatchCompanyConnectionMenu(menu, file, target, {
+        coverShelf(item, head, others, deps, medium, deps.register, {limit, lead: connections ? (menu, target) => dispatchCompanyConnectionMenu(menu, file, target, {
             ...connections,
             canCurate: source => source === file && file.path === sourcePath && item.isConnected && connections.canCurate?.(source) !== false,
         }) : undefined});
@@ -427,27 +446,58 @@ export function renderCompanies(el: HTMLElement, file: TFile, deps: CompanyDeps,
     return 1;
 }
 
+/** Retain only the local signal inputs, never the provider or the whole metadata object.
+ * Repaint the badge without replacing the cover, expansion controls or menu target. */
+export function paintShelfPoster(art: HTMLElement, app: App, fm: Record<string, unknown>, medium: string,
+    updates: Array<() => void>, downloaded = true): void {
+    const data = {...(Object.hasOwn(fm,'Type') ? {Type:fm.Type} : {}), ...(Object.hasOwn(fm,'type') ? {type:fm.type} : {}),
+        Status: fm.Status, Rating: fm.Rating,
+        Favorite: fm.Favorite, Downloaded: downloaded && fm.Downloaded};
+    const paint = () => paintPosterSignals(art, collectionPosterSignals(app, data, medium));
+    paint();
+    if (typeof data.Status === 'string' && data.Status.trim()) updates.push(paint);
+}
+
+const shelfHides = new WeakMap<HTMLElement,(hidden:ReadonlySet<string>)=>number>();
+
 /** The existing company cover strip, also used for people. */
-export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonly TFile[], deps: Pick<CompanyDeps, 'app' | 'cover'>, medium: CompanyMedium | PeopleMedium, register?: (cleanup: () => void) => void, options: {limit?: number; downloaded?: false; canOpenMenu?: (file: TFile) => boolean; lead?: (menu: Menu, file: TFile) => void | Promise<void>} = {}): void {
+export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonly TFile[], deps: Pick<CompanyDeps, 'app' | 'cover'>, medium: CompanyMedium | PeopleMedium, register?: (cleanup: () => void) => void, options: {limit?: number; downloaded?: false; mediumOf?: (file: TFile) => CompanyMedium | PeopleMedium; canOpenMenu?: (file: TFile) => boolean; lead?: (menu: Menu, file: TFile) => void | Promise<void>} = {}): void {
         // App Store shelf: one row of covers, and "See all" (only when the row can't show them all) expands it in place.
         const strip = item.createDiv({cls: 'library-company-strip'});
+        const updates: Array<() => void> = [];
 
-        const all = seeAll(head, titles.length, open => {strip.toggleClass('is-expanded', open); strip.querySelectorAll<HTMLElement>('.library-company-cover').forEach((tile, i) => tile.hidden = !open && i >= (options.limit ?? Infinity)); if (open) arrive(strip);});
+        let count = titles.length;
+        const limit = options.limit ?? Infinity;
+        const display = (open:boolean, hidden?:ReadonlySet<string>) => {
+            let available = 0;
+            for (const tile of strip.querySelectorAll<HTMLElement>('.library-company-cover')) {
+                if (hidden) tile.toggleAttribute('data-curated-hidden',hidden.has(tile.dataset.path ?? ''));
+                const omitted = tile.hasAttribute('data-curated-hidden');
+                tile.hidden = omitted || (!open && available >= limit);
+                if (!omitted) available++;
+            }
+            count = available;
+        };
+        const all = seeAll(head, () => count, open => {
+            strip.toggleClass('is-expanded',open);
+            display(open);
+            if (open) arrive(strip);
+        });
         all.removeClass('library-credits-more'); all.addClass('library-company-all');
         const win = item.ownerDocument.defaultView;
 
 
-        const fits = () => item.toggleClass('has-more', strip.hasClass('is-expanded') || titles.length > (options.limit ?? Infinity) || coversCutOff(strip));
+        const fits = () => item.toggleClass('has-more', count > 0 && (strip.hasClass('is-expanded') || count > limit || coversCutOff(strip)));
         if (win && typeof win.ResizeObserver === 'function') {const observer = new win.ResizeObserver(fits); observer.observe(strip); register?.(() => observer.disconnect());}
         for (const [i, title] of titles.entries()) {
 
             const tile = strip.createEl('a', {cls: 'library-company-cover', href: title.path});
 
             tile.dataset.path = title.path; tile.hidden = i >= (options.limit ?? Infinity);
-            const src = deps.cover(title), name = String(deps.app.metadataCache.getFileCache(title)?.frontmatter?.Title ?? title.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
-            const art = tile.createDiv({cls: 'library-company-art'});
             const fm = deps.app.metadataCache.getFileCache(title)?.frontmatter ?? {};
-            const ownMedium = title.path.startsWith('Library/Books/') ? 'book' : title.path.startsWith('Library/Video Games/') ? 'game' : title.path.startsWith('Library/TV/') ? 'tv' : medium;
+            const src = deps.cover(title), name = String(fm.Title ?? title.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
+            const art = tile.createDiv({cls: 'library-company-art'});
+            const ownMedium = options.mediumOf?.(title) ?? (title.path.startsWith('Library/Books/') ? 'book' : title.path.startsWith('Library/Video Games/') ? 'game' : title.path.startsWith('Library/TV/') ? 'tv' : medium);
             const fallback = () => glyph(art, {movie: 'film', tv: 'tv', game: 'gamepad-2', book: 'book-open'}[ownMedium], 'library-company-fallback');
             if (src) {
                 const image = art.createEl('img', {attr: {alt: '', loading: 'lazy', draggable: 'false'}});
@@ -458,13 +508,20 @@ export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonl
                 }, {once: true});
                 image.src = src;
             } else fallback();
-            paintPosterSignals(art, {...posterSignals(fm, ownMedium), ...(options.downloaded === false ? {downloaded: false} : {})});
+            paintShelfPoster(art, deps.app, fm, ownMedium, updates, options.downloaded !== false);
             tile.createDiv({cls: 'library-company-cover-title', text: name});
             tile.addEventListener('click', event => {event.preventDefault(); void deps.app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(title);});
             // A touch hold can outlive this paint. Revalidate at delivery, before the native menu is built.
             const menuFile = () => !options.canOpenMenu || (tile.isConnected && options.canOpenMenu(title)) ? title : null;
             attachFileMenu(deps.app, tile, menuFile, undefined, undefined, options.lead ? menu => options.lead!(menu, title) : undefined);
         }
+        shelfHides.set(item,hidden => {
+            display(strip.hasClass('is-expanded'),hidden);
+            fits();
+            return count;
+        });
+        if (options.limit) fits();
+        if (updates.length && register) register(watchMediaLabels(deps.app, () => updates.forEach(update => update())));
 }
 
 
@@ -472,13 +529,14 @@ export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonl
 export function syncCompanyHides(root: HTMLElement, hidden: ReadonlySet<string>): void {
     root.querySelectorAll<HTMLElement>('.library-companies .library-company, :scope.library-companies > .library-company').forEach(shelf => {
         const tiles = [...shelf.querySelectorAll<HTMLElement>('.library-company-cover')];
-        for (const tile of tiles) tile.hidden = hidden.has(tile.dataset.path ?? '');
-        const count = tiles.filter(tile => !tile.hidden).length;
+        const sync = shelfHides.get(shelf);
+        if (!sync) for (const tile of tiles) tile.hidden = hidden.has(tile.dataset.path ?? '');
+        const count = sync ? sync(hidden) : tiles.filter(tile => !tile.hidden).length;
         const all = shelf.querySelector<HTMLButtonElement>('.library-company-all');
         if (all && all.getAttribute('aria-expanded') !== 'true') all.setText(`See all ${count}`);
         let empty = shelf.querySelector<HTMLElement>('.library-company-count');
         if (!count && tiles.length) {empty ??= shelf.querySelector('.library-company-head')!.createDiv({cls: 'library-company-count'}); empty.setText('All hidden here');}
         else if (tiles.length) empty?.remove();
-        shelf.toggleClass('has-more', count > 0 && !!shelf.querySelector('.library-company-strip') && coversCutOff(shelf.querySelector<HTMLElement>('.library-company-strip')!));
+        if (!sync) shelf.toggleClass('has-more', count > 0 && !!shelf.querySelector('.library-company-strip') && coversCutOff(shelf.querySelector<HTMLElement>('.library-company-strip')!));
     });
 }

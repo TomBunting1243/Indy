@@ -1,3 +1,5 @@
+import {mountCustomize} from './widget-actions';
+import {widgetEnabled} from './widget-settings';
 
 
 
@@ -129,9 +131,10 @@ export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<st
     const heading = titles.createDiv({cls: 'fp-hub-title', text: Number.isInteger(year) ? `${year} in ${genre || (medium === 'tv' ? 'TV' : LABEL[medium].toLowerCase())}` : LABEL[medium]});
     if (Number.isInteger(year)) {
         const stats = yearStats(medium, year, deps.rows(medium).filter(row => !genre || names(row.frontmatter.Genres).some(name => name.toLowerCase() === genre.toLowerCase())).map(row => row.frontmatter as Record<string, unknown>), today());
-        titles.createDiv({cls: 'fp-identity', text: [`${stats.finished} ${FINISHED[medium]}`, stats.coming ? `${stats.coming} upcoming` : ''].filter(Boolean).join(' · ')});
+        titles.createDiv({cls: 'fp-identity', text: [`${stats.finished} ${FINISHED[medium]}`, stats.coming && widgetEnabled(app, 'library', 'annual.upcoming') ? `${stats.coming} upcoming` : ''].filter(Boolean).join(' · ')});
     }
     const actions = top.createDiv({cls: 'fp-actions fp-hub-actions'});
+    mountCustomize(app,actions,'annual');
     const add = actions.createEl('button', {cls: 'mod-cta', attr: {type: 'button'}});
     glyph(add, 'plus');
     add.appendText(`Add ${def.noun[0]}`);
@@ -142,7 +145,7 @@ export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<st
     });
     if (!Number.isInteger(year)) return;
     const nav = card.createDiv({cls: 'library-year-nav'});
-    const media = genre ? null : nav.createDiv({cls: 'library-year-segmented', attr: {role: 'group'}});
+    const media = genre || !widgetEnabled(app, 'library', 'annual.collections') ? null : nav.createDiv({cls: 'library-year-segmented', attr: {role: 'group'}});
     for (const other of media ? MEDIA : []) {
         const target = notes.get(`${other}:${year}`);
         if (!target && other !== medium) continue;
