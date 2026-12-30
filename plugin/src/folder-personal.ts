@@ -113,7 +113,8 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             || vault.getFileByPath(path) !== file) return null;
         const initial = read(), {selection, revision} = initial;
         if (!selection || !Number.isSafeInteger(revision) || revision < 0) return null;
-        const cached = () => role(app.metadataCache.getFileCache(file)?.frontmatter ?? {}, path);
+        const metadata = () => app.metadataCache.getFileCache(file)?.frontmatter;
+        const cached = () => role(metadata() ?? {}, path);
         const kind = cached();
         if (!kind) return null;
         const medium = kind === 'tv-show' ? 'tv' : kind;
@@ -143,8 +144,11 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             return !retired;
         };
         if (!active()) return null;
-        const check = (runtime?: () => boolean) => {
+        const checkRuntime = (runtime?: () => boolean) => {
             if (!live() || runtime?.() === false) throw new ProductionEditCancelledError();
+        };
+        const check = (runtime?: () => boolean) => {
+            checkRuntime(runtime);
             if (!active()) throw changed();
         };
         const pinRead = () => {
@@ -174,32 +178,34 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             if (role(data.fm, path) !== kind || !forward(data.fm)) throw changed();
             return data;
         };
-        const uncertain = (cause: unknown) => Object.assign(new Error('Library: could not confirm the edit. Check ' + path, {cause}),
-            {hasPartialWrites: true, uncertainPaths: [path]});
+        const uncertain = (cause: unknown): never => {
+            receipts.delete(file);
+            throw Object.assign(new Error('Library: could not confirm the edit. Check ' + path, {cause}),
+                {hasPartialWrites: true, uncertainPaths: [path]});
+        };
 
         // Only an acknowledged write with an exact readback owns compensation.
         // Never infer ownership from matching bytes after a rejected process.
-        const publish = async (from: string, to: string, verify: () => void, editorConflict?: string) => {
-            const checkEditor = (text: string) => {
-                if (editorConflict && !editorsAgree(app, file, text)) throw Error(editorConflict);
-            };
+        const checkEditor = (text: string, conflict: string | false) => {
+            if (conflict && !editorsAgree(app, file, text)) throw Error(conflict);
+        };
+        const publish = async (from: string, to: string, verify: () => void, conflict: string | false) => {
             original();
-            checkEditor(from);
+            checkEditor(from, conflict);
             let offered = false;
             try {
                 const result = await vault.process(file, current => {
                     original();
                     verify();
                     if (current !== from) throw changed();
-                    checkEditor(current);
+                    checkEditor(current, conflict);
                     offered = true;
                     return to;
                 });
                 if (!offered || result !== to || await bytes() !== to) throw changed();
             } catch (error) {
                 if (!offered) throw error;
-                receipts.delete(file);
-                throw uncertain(error);
+                uncertain(error);
             }
         };
 
@@ -209,6 +215,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                 const [before, {parseDocument}] = await readForEdit();
                 check(runtime);
                 const {fm, body} = inspect(before, parseDocument);
+                const exact = runtime?.exactBefore;
                 let after: string, label: string;
                 let review: ReturnType<typeof import('./native-title-metadata').takeTitleReview>
                     | ReturnType<typeof import('./connection-curation').takeConnectionPatch> | undefined;
@@ -225,7 +232,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     after = preserveMediaFrontmatter(before, {...fm, [spelling ?? 'Favorite']: on}, body);
                     label = on ? 'Added to favourites' : 'Removed from favourites';
                 } else {
-                    if (action.before !== undefined && action.before !== before && (action.modal || runtime?.exactBefore || action.before !== withoutBom(before))) throw changed();
+                    if (action.before !== undefined && action.before !== before && (action.modal || exact || action.before !== withoutBom(before))) throw changed();
                     const value = action.value;
                     if (typeof value !== 'string' || value.includes('\0') || /\p{Cs}|\r(?!\n)/u.test(value)) throw ambiguous();
                     quickValue(before);
@@ -234,25 +241,28 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     label = file.basename + ' · quick note saved';
                 }
                 if (after === before) {
-                    if (runtime?.exactBefore && !editorsAgree(app, file, before)) throw Error(UNSAVED_EDITOR);
+                    if (exact) checkEditor(before, UNSAVED_EDITOR);
                     return;
                 }
                 inspect(after, parseDocument);
                 check(runtime);
                 if (review) await review.verify();
                 const quickNote = 'value' in action;
-                const restoreConflict = quickNote ? NEWER_EDITOR : undefined;
-                await publish(before, after, () => {check(runtime); review?.check();}, quickNote ? UNSAVED_EDITOR : undefined);
+                const restoreConflict = quickNote && NEWER_EDITOR;
+                await publish(before, after, () => {check(runtime); review?.check();}, quickNote && UNSAVED_EDITOR);
                 try {
                     // Obsidian can briefly evict this note's cache between the
                     // acknowledged process and its metadata refresh. Wait only
                     // for missing metadata, never for a contradictory role.
-                    if (!app.metadataCache.getFileCache(file)?.frontmatter) {
+                    if (!metadata()) {
+                        // A reviewed sheet's full guard permanently retires on missing metadata.
+                        // Check session ownership here and revalidate the full guard below.
+                        const lifetime = exact ? runtime.runtimeActive : runtime;
                         for (const delay of [16, 32, 64, 128, 256]) {
                             original();
-                            if (!live() || runtime?.() === false) throw new ProductionEditCancelledError();
+                            checkRuntime(lifetime);
                             await new Promise<void>(resolve => window.setTimeout(resolve, delay));
-                            if (app.metadataCache.getFileCache(file)?.frontmatter) break;
+                            if (metadata()) break;
                         }
                         if (await bytes() !== after) throw changed();
                     }
@@ -266,8 +276,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     try {await publish(after, before, original, restoreConflict);}
                     catch (error) {
                         // Even a refusal before the restore callback leaves the acknowledged save in doubt.
-                        receipts.delete(file);
-                        throw uncertain(error);
+                        uncertain(error);
                     }
                     throw stale;
                 }

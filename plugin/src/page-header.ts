@@ -84,7 +84,7 @@ interface TvState {progress(p:unknown,M:PagesRuntime,f:TFile):ShowProgress;apply
 
 const TV:TvState={progress:(p,M,f)=>tvProgress(p as TvProgress,M,f) as unknown as ReturnType<TvState['progress']>,apply:(eps,M,f)=>applyTvState(eps as TvEpisode[],M,f) as typeof eps};
 // A reviewed Quick note owns the raw file, including any byte-order mark.
-export type QuickNoteGuard = (() => boolean) & {exactBefore?: boolean};
+export type QuickNoteGuard = (() => boolean) & {exactBefore?: boolean; runtimeActive?: () => boolean};
 export interface HeaderActions {
  bindWatchEpisode?(file:TFile,season:TFile|undefined,episode:Partial<import('./tv-model').Episode>,
   current:()=>boolean,show?:TFile):(()=>Promise<unknown>)|undefined;
