@@ -65,7 +65,7 @@ function fixture(body: string, episodes: TmdbSeason['episodes'] = [first], extra
     const seasons = newSeason ? [summary, {...summary, id: 8, season_number: 2, name: 'Season 2'}] : [summary];
     const tmdb = {
         details: async () => ({id: 5, name: 'Example', poster_path: '/p.jpg', backdrop_path: '/b.jpg',
-            seasons, number_of_seasons: seasons.length, number_of_episodes: episodes.length}),
+            networks: [{name: 'Sample Channel'}], seasons, number_of_seasons: seasons.length, number_of_episodes: episodes.length}),
         season: async (_id: number, n: number) => ({
             ...(seasons.find(item => item.season_number === n) ?? summary), season_number: n, episodes: n === 1 ? episodes : [],
         }),
@@ -517,11 +517,11 @@ describe('TV Update owns the reviewed selection and note handles', () => {
         });
 
     it('checks a reviewed but unchanged season before updating only the show', async () => {
-        const h = fixture(guide);
-        h.texts.set(h.season.path, (await h.guidePlan(h.season, true)).documents[0].content);
+        const h = fixture(review, [first], 'Cover: Local.jpg\nEpisodes: 1\nNetwork: Sample Channel\nCreated By: ["[[Rae Cruz]]"]\nDate Aired:\n');
         const sheet = await h.open(h.show);
+        expect(sheet.modal.textContent).not.toContain('Created By');
         expect(sheet.plan.documents.map(doc => doc.path)).toEqual([h.show.path]);
-        h.texts.set(h.season.path, h.texts.get(h.season.path) + 'Later review.');
+        h.texts.set(h.season.path, h.original.get(h.season.path)!.replace('Rae Cruz', 'Rae Cole') + 'Later review.');
         await refuseSave(h, sheet);
     });
 
@@ -726,6 +726,45 @@ describe('TV Update owns the reviewed selection and note handles', () => {
     });
 });
 
+describe.each(['series', 'season'] as const)('Creator credits on a %s update', mode => {
+    it.each([
+        {kind: 'missing', response: {}, replacement: ''},
+        {kind: 'empty', response: {created_by: []}, replacement: ''},
+        {kind: 'unusable', response: {created_by: [{name: '  '}, {}, {name: 4}]}, replacement: ''},
+        {kind: 'populated', response: {created_by: [{name: ' Sol Lane '}, {name: ''}, {name: 'Kit Lee'}]}, replacement: 'Sol Lane, Kit Lee'},
+    ])('reviews and saves a network change with $kind creator names', async ({response, replacement}) => {
+        const h = fixture(review, [first], 'Type: tv-season\n');
+        const details = await h.tmdb.details();
+        h.tmdb.details = async () => ({...details, ...response});
+        for (const file of [h.show, h.season]) {
+            const source = h.original.get(file.path)!.replace('Status: Completed',
+                'Network: First Station\nCreated By: Mira Park # local\nStatus: Completed');
+            h.texts.set(file.path, source);
+            h.original.set(file.path, source);
+        }
+        const target = mode === 'series' ? h.show : h.season;
+        const files = mode === 'series' ? [h.season, h.show] : [h.season];
+        const plan = await h.save(target);
+        const networks = plan.changes.filter(change => change.label.endsWith(' · Network'));
+        expect(networks).toHaveLength(files.length);
+        for (const change of networks) expect(change).toMatchObject({before: 'First Station', after: 'Sample Channel'});
+        const credits = plan.changes.filter(change => change.label.endsWith(' · Created By'));
+        expect(credits).toHaveLength(replacement ? files.length : 0);
+        for (const change of credits) expect(change).toMatchObject({before: 'Mira Park', after: replacement});
+        expect(h.writes.map(write => write.path)).toEqual(files.map(file => file.path));
+        for (const file of files) {
+            const saved = await h.app.vault.read(file);
+            const {fm, body} = splitMediaFrontmatter(saved);
+            expect(fm).toMatchObject({Network: 'Sample Channel', 'Created By': replacement || 'Mira Park', Rating: 'A', Favorite: true});
+            if (!replacement) expect(saved).toContain('Created By: Mira Park # local\n');
+            expect(body).toBe(file === h.show ? prose : review);
+        }
+        if (mode === 'season') expect(h.texts.get(h.show.path)).toBe(h.original.get(h.show.path));
+        expect((await h.guidePlan(target, mode === 'season')).documents).toEqual([]);
+        await h.undo();
+    });
+});
+
 describe('Library TV guide refresh through the reviewed Save', () => {
     it('preserves the Season Review Episode heading and saved display choices on Save and Undo when the guide is absent', async () => {
         const h = fixture(review);
@@ -754,7 +793,7 @@ describe('Library TV guide refresh through the reviewed Save', () => {
 
     it('offers Save for a new episode inside an existing guide even when no other fields change', async () => {
         const h = fixture('## Episodes\n### Episode 1: Provider title\n\n> [!success] **Provider title**\n> *TBA*\n> Guide.\n>\n',
-            [first, second], 'Cover: Local.jpg\nEpisodes: 2\nNetwork: Unknown\nCreated By: ""\nDate Aired:\n');
+            [first, second], 'Cover: Local.jpg\nEpisodes: 2\nNetwork: Sample Channel\nDate Aired:\n');
         const {modal, button, plan} = await h.open(h.season);
         expect(button.disabled, JSON.stringify({changes: plan.changes, preview: modal.textContent})).toBe(false);
         expect(plan.changes).toEqual([{group: 'Changed', label: expect.stringContaining('Episode 2 added')}]);
@@ -762,6 +801,7 @@ describe('Library TV guide refresh through the reviewed Save', () => {
         button.click();
         await vi.waitFor(() => expect(h.notices).toHaveLength(1), {interval: 5});
         expect(h.read(h.season).body).toContain('### Episode 2: Second');
+        expect(h.read(h.season).fm).not.toHaveProperty('Created By');
         await h.undo();
     });
 
@@ -788,6 +828,7 @@ describe('Library TV guide refresh through the reviewed Save', () => {
         const reopened = splitMediaFrontmatter(await h.app.vault.read(h.season));
         expect(reopened.fm).toMatchObject({Episodes: 2, Favorite: true, Updated: expect.any(String), Status: 'Completed'});
         expect(reopened.fm).not.toHaveProperty('Cover');
+        for (const file of [h.show, h.season]) expect(h.read(file).fm).not.toHaveProperty('Created By');
         expect(reopened.body).toBe(plan.documents.find(doc => doc.path === h.season.path)!.content.split('\r\n---\r\n')[1]);
         expect(reopened.body).toContain(review.replace(/\n/gu, '\r\n'));
         expect(reopened.body).toContain('> [!success] **Provider title**\r\n> ![](local-photo.jpg)\r\n> *2026-02-01 • 32m*\r\n> Synopsis.\r\n>');

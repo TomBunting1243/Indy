@@ -86,6 +86,8 @@ export function tvGuideDiff(before: TvDocument[], fresh: TvDocument[]): TvWriteP
         const current = splitTvNote(prior.content), next = splitTvNote(doc.content), patch: Record<string, unknown> = {};
         for (const key of GUIDE_FIELDS) {
             if (!Object.hasOwn(next.fm, key) || JSON.stringify(current.fm[key]) === JSON.stringify(next.fm[key])) continue;
+            // The import template emits an empty credit when TMDB supplies no names.
+            if (key === 'Created By' && !stringValue(next.fm[key] ?? '').trim()) continue;
             patch[key] = next.fm[key];
             changes.push({group: 'Changed', label: name + ' · ' + key,
                 before: stringValue(current.fm[key] ?? ''), after: stringValue(next.fm[key] ?? '')});
