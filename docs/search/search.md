@@ -1,20 +1,20 @@
 # Search
 
-Open Obsidian’s command palette and run **Library: Search** to find a title across Movies, TV, Books and Games. Type part of a title, a person’s name or a game studio’s name. Select a result to open its note.
+Open Obsidian’s command palette and run **Indy: Search** to find a title across Movies, TV, Books and Games. Type part of a title, a person’s name or a game studio’s name. Select a result to open its note.
 
-![Library Search finds the 2019 film Little Women](../images/search-whole.png)
+![Indy Search finds the 2019 film Little Women](../images/search-whole.png)
 
 ## Which search should I use?
 
 | Where | What it searches | Example |
 | --- | --- | --- |
-| **Library: Search** | Existing titles across the four collections. Start with `kind:` to use filters. | `kind:movie director:"Greta Gerwig"` |
+| **Indy: Search** | Existing titles across the four collections. Start with `kind:` to use filters. | `kind:movie director:"Greta Gerwig"` |
 | **Search** in a collection | The **Search** section of one collection. Filter, sort, group, copy or save matches. | In Movies, enter `director:"Greta Gerwig"`. |
-| **Library: Add movie**, **Library: Add TV**, **Library: Add book**, **Library: Add game** | Look up a title to add. Choose **TMDB**, **Search** for books, or **IGDB** to query a catalog. **Coming soon** shows upcoming movies, shows or games. **Library** selects existing notes. | In Add movie, enter `Little Women year:2019` on **TMDB**. |
+| **Indy: Add movie**, **Indy: Add TV**, **Indy: Add book**, **Indy: Add game** | Look up a title to add. Choose **TMDB**, **Search** for books, or **IGDB** to query a catalog. **Coming soon** shows upcoming movies, shows or games. **Library** selects existing notes. | In Add movie, enter `Little Women year:2019` on **TMDB**. |
 
 The first two searches use titles in your [selected media folders](../setup/folders.md). Movies and Games use notes directly in their folders. Books include subfolders. TV searches show notes, leaving out seasons and episodes. Searching leaves title notes unchanged. Remote covers can load as results appear. Catalog searches can send text and filters to the selected service. See [Add media](../import/add.md) for sources, selection and destinations. Use Obsidian’s own Search to find words in reviews, highlights or other note text.
 
-## Library: Search
+## Indy: Search
 
 With the field empty, the first group contains up to five recently opened titles. The second adds up to ten titles in **Watching**, **Reading** or **In Progress**, ordered by recent activity. The active note and duplicates are omitted from these suggestions.
 
@@ -24,7 +24,7 @@ With the field empty, the first group contains up to five recently opened titles
 | Result | Shows the cover or medium icon, title, year when available, medium and status. Movies can show the first director. Plain searches can show the parent folder to distinguish identical titles and years. |
 | **↑** and **↓** | Move the selection. |
 | Click, tap or **Enter** | Open the selected note. **⌘ Enter** on Mac or **Ctrl Enter** on Windows opens it in a new tab. |
-| **Show all … in Library** | Expand beyond the first 20 results. **Show … results so far** indicates indexing is still in progress. **Show first 500 in Library** is the limit. Narrow the query to reach other matches. |
+| **Show all … in Indy** | Expand beyond the first 20 results. **Show … results so far** indicates indexing is still in progress. **Show first 500 in Indy** is the limit. Narrow the query to reach other matches. |
 | **Esc** | Close Search. |
 
 Plain text ranks an exact title first, then titles beginning with the query, then titles whose words begin with all the terms. More recently modified notes win ties.
@@ -35,7 +35,7 @@ Type `Greta Gerwig` to find films she directed, wrote or appeared in. Title matc
 
 Each word must start a word in the same person’s or studio’s name. Try `Gerw`, `Jet Li` or `U K Le Guin`. A two-letter search such as `Li` matches a complete name word. A single letter on its own searches titles only.
 
-Library uses the credits saved in your notes. It checks properties and can also find additional cast in a movie’s **Credits** section and cast and production credits in a TV show’s **Credits** section. These extra results can appear as the search finishes. Library skips unrecognised layouts and sections in notes larger than 2 MiB. It doesn’t search character names, reviews or individual episode credits.
+Indy uses the credits saved in your notes. It checks properties and can also find additional cast in a movie’s **Credits** section and cast and production credits in a TV show’s **Credits** section. These extra results can appear as the search finishes. Indy skips unrecognised layouts and sections in notes larger than 2 MiB. It doesn’t search character names, reviews or individual episode credits.
 
 To narrow the results, try `kind:movie Gerwig`. For a specific property, `kind:movie cast:"Florence Pugh"` checks the **Starring** property. [Search syntax](syntax.md) lists the fields for each collection.
 
@@ -45,7 +45,7 @@ To find titles you haven’t added, type the name in the [Add catalog search](..
 
 Type `@` followed by at least two characters in ordinary note text. Type `@Gerwig` to find films by that director, for example. Choose from up to eight results to replace the typed text with a link to the **title note**. The link uses the file path and displays the title. The creator’s name is a lookup term. Undo the insertion with the editor’s **Undo** command.
 
-Start after a space or at the beginning of a line. Library skips code, existing links and email addresses. Suggestions use the same collection folders as **Library: Search**. They use credits already indexed and don’t start reading additional note sections. A result whose path or title cannot form a valid link can still open in **Library: Search**.
+Start after a space or at the beginning of a line. Indy skips code, existing links and email addresses. Suggestions use the same collection folders as **Indy: Search**. They use credits already indexed and don’t start reading additional note sections. A result whose path or title cannot form a valid link can still open in **Indy: Search**.
 
 ## Collection Search
 
@@ -58,7 +58,7 @@ Choose **Search movies**, **Search TV shows**, **Search books** or **Search game
 | Control | Effect |
 | --- | --- |
 | **Search and filter** | Type words or [field filters](syntax.md). The collection supplies the medium. Leave out `kind:`. With filters applied, the field shows a shorter hint such as **Filter movies**. **⌘ F** or **Ctrl F** inside the panel selects the field text. |
-| **Saved searches** and **Recent** | Focus an empty field with no filters. Selecting a name or query replaces the current words and filters. Opening a match records a valid nonempty query locally for this vault and collection. Library keeps six recent queries and offers up to three, skipping duplicates of saved searches. |
+| **Saved searches** and **Recent** | Focus an empty field with no filters. Selecting a name or query replaces the current words and filters. Opening a match records a valid nonempty query locally for this vault and collection. Indy keeps six recent queries and offers up to three, skipping duplicates of saved searches. |
 | Field and value suggestions | Choose a field to insert its key. Type part of a value to narrow the suggestions, or choose a numerical preset. **↑** and **↓** select a suggestion, **Enter** accepts it and **Esc** dismisses the list. **Tab** moves to the next control. |
 | **Space** after a complete filter | Moves the filter below the field. Plain words stay in the field. **Enter** also applies the query and opens the note if just one result remains and no suggestion takes precedence. |
 | **×** on a filter | Removes that filter. **Backspace** at the beginning of the field removes the last applied filter. |
@@ -111,7 +111,7 @@ With suggestions closed, press **↓** in the field to enter the results. Use **
 
 ### Sort, group and copy
 
-Open the **↑↓** button beside the view controls. The initial order is **Recently added**, newest first, with **No grouping**. Library remembers view, order and grouping locally by collection. Compact and desktop layouts keep separate view choices.
+Open the **↑↓** button beside the view controls. The initial order is **Recently added**, newest first, with **No grouping**. Indy remembers view, order and grouping locally by collection. Compact and desktop layouts keep separate view choices.
 
 | Collection | Other sort choices | Group choices |
 | --- | --- | --- |
@@ -148,6 +148,6 @@ Edit or remove the filters as in collection Search. Open a result to go to its n
 
 ## Missing results
 
-**Indexing your library…**, **Indexing…** or a count ending in **so far** means Library is still reading notes. **No library match** means the current query returned no titles. Try a shorter title prefix, check that `kind:` comes first for a whole-library filter, or remove one filter at a time. If the collection reports **Folder unavailable** or an empty folder, check [Library folders](../setup/folders.md).
+**Indexing your library…**, **Indexing…** or a count ending in **so far** means Indy is still reading notes. **No library match** means the current query returned no titles. Try a shorter title prefix, check that `kind:` comes first for a whole-library filter, or remove one filter at a time. If the collection reports **Folder unavailable** or an empty folder, check [Indy folders](../setup/folders.md).
 
 [Field names and operators](syntax.md) · [Save a search or export results](saved.md) · [Search for connections between titles](connections.md)

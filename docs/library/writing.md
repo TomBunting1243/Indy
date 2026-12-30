@@ -1,12 +1,12 @@
 # Reviews
 
-Reviews collects the writing in your media notes. Run **Library: Open Library home** in Obsidian’s command palette and select **Reviews** in **Recently finished**. The **Reviews** link appears as soon as a collection has an indexed title or `Library/Reviews.md` exists. Select **Highlights** at the top of Reviews to browse annotations on book highlights.
+Reviews collects the writing in your media notes. Run **Indy: Open Indy home** in Obsidian’s command palette and select **Reviews** in **Recently finished**. The **Reviews** link appears as soon as a collection has an indexed title or `Library/Reviews.md` exists. Select **Highlights** at the top of Reviews to browse annotations on book highlights.
 
 ![Review previews grouped by year beneath the search and filter controls](../images/writing-reviews.png)
 
-If the page is missing, open or create Library Home first. Select **Reviews** or **Highlights**, check the proposed path (`Library/Reviews.md` or `Library/Highlights.md`) and choose **Create page**. **Undo** can remove a newly created page while it remains unchanged. The writing stays in the source notes. If you created the Highlights page in an earlier version, Library can reopen it under its original filename. Existing embeds keep working. If **Another note already uses this path** appears, check the named file. Library leaves it in place.
+If the page is missing, open or create Indy Home first. Select **Reviews** or **Highlights**, check the proposed path (`Library/Reviews.md` or `Library/Highlights.md`) and choose **Create page**. **Undo** can remove a newly created page while it remains unchanged. The writing stays in the source notes. If you created the Highlights page in an earlier version, Indy can reopen it under its original filename. Existing embeds keep working. If **Another note already uses this path** appears, check the named file. Indy leaves it in place.
 
-To embed either view elsewhere, use one of these `library` blocks. If the code appears in Reading view, check **Settings → Library → Media pages → Interactive Library blocks**.
+To embed either view elsewhere, use one of these `library` blocks. If the code appears in Reading view, check **Settings → Indy → Media pages → Interactive Indy blocks**.
 
 ```library
 view library-reviews {}
@@ -18,7 +18,7 @@ view library-highlights {}
 
 ## Review filters
 
-Reviews follows your [selected collection folders](../setup/folders.md). Movies and Games use notes directly in their folders. Books and TV include subfolders. Reviews includes TV seasons and episodes and skips the `Playlists` branch directly under the selected TV folder. Changing a folder updates the open archive. Unassigned collections contribute no entries. A review needs readable prose in a distinct review section. A rating alone or a section containing only images gives no preview. For example, Library can show this section in Reviews.
+Reviews follows your [selected collection folders](../setup/folders.md). Movies and Games use notes directly in their folders. Books and TV include subfolders. Reviews includes TV seasons and episodes and skips the `Playlists` branch directly under the selected TV folder. Changing a folder updates the open archive. Unassigned collections contribute no entries. A review needs readable prose in a distinct review section. A rating alone or a section containing only images gives no preview. For example, Indy can show this section in Reviews.
 
 ```markdown
 ## Review
@@ -37,7 +37,7 @@ The final scene returns to the empty station from the opening shot.
 
 Filters combine. Return a menu to its heading to remove that restriction. **Nothing matches** offers **Clear** to remove the search text and menu filters while keeping the toggle setting. If only quick notes or episode reviews match, turn on **Quick notes and episodes**. **No reviews yet** means the selected collections have no readable entries. Counts update as notes load and include a warning if files could not be read.
 
-The unfiltered **From your archive** card can feature a review of at least 30 words after the three most recent full reviews. When more than one older review qualifies, **Another review** changes the featured entry. Year groups retain all reviews and run newest first, with **No date** last. Select the cover or title to open the source. Right-click or long-press either for the file menu. **Read all** expands a clipped preview to rendered Markdown, including images. **Show less** restores the preview. To change the text, open the source and use **Library: Edit review…** where available.
+The unfiltered **From your archive** card can feature a review of at least 30 words after the three most recent full reviews. When more than one older review qualifies, **Another review** changes the featured entry. Year groups retain all reviews and run newest first, with **No date** last. Select the cover or title to open the source. Right-click or long-press either for the file menu. **Read all** expands a clipped preview to rendered Markdown, including images. **Show less** restores the preview. To change the text, open the source and use **Indy: Edit review…** where available.
 
 ## Highlights
 

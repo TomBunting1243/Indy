@@ -1,12 +1,12 @@
-# Library settings
+# Indy settings
 
-Open **Settings → Library** in Obsidian to choose collections, configure catalog access and change how Library displays and creates notes.
+Open **Settings → Indy** in Obsidian to choose collections, configure catalog access and change how Indy displays and creates notes.
 
-Most switches and menus save as you change them. Library stores vault preferences in the plugin’s `data.json`, normally at `.obsidian/plugins/jack-library/data.json`. Those choices can travel with synced plugin settings. Library keeps the appearance, motion and key choices for this vault on this device.
+Most switches and menus save as you change them. Indy stores vault preferences in the plugin’s `data.json`, normally at `.obsidian/plugins/jack-library/data.json`. Those choices can travel with synced plugin settings. Indy keeps the appearance, motion and key choices for this vault on this device.
 
-If the panel fails to load, close and reopen Settings. If the message says this version of Obsidian can’t load Library settings, update Obsidian.
+If the panel fails to load, close and reopen Settings. If the message says this version of Obsidian can’t load Indy settings, update Obsidian.
 
-A switch may be unavailable briefly during a save. If Library reports a save error, check the value after it reloads settings. If it couldn’t confirm the change, reload Library and check again. A warning about automatic headers appears beside **Automatic headers and widgets**.
+A switch may be unavailable briefly during a save. If Indy reports a save error, check the value after it reloads settings. If it couldn’t confirm the change, reload Indy and check again. A warning about automatic headers appears beside **Automatic headers and widgets**.
 
 ## Collections
 
@@ -20,15 +20,15 @@ Select **Open** beside **Checkup** to [review duplicates and missing details](..
 
 ### Collection section commands
 
-![Collection section commands switched off in Library settings](../images/settings-section-commands.png)
+![Collection section commands switched off in Indy settings](../images/settings-section-commands.png)
 
-**Collection section commands** is off by default. Turn it on to add [section shortcuts](commands.md#collection-sections) to the command palette and **Settings → Hotkeys**. For example, **Library: Games: Playlists** opens the Playlists section on the Games page. Some shortcuts appear in the palette only when the page contains the corresponding heading.
+**Collection section commands** is off by default. Turn it on to add [section shortcuts](commands.md#collection-sections) to the command palette and **Settings → Hotkeys**. For example, **Indy: Games: Playlists** opens the Playlists section on the Games page. Some shortcuts appear in the palette only when the page contains the corresponding heading.
 
-Changes take effect immediately. The five **Open** commands, **Library: Search**, [Jump to section](#jump-to-section) within a note and [links to collection sections](links.md#collection-section-keys) work with the switch off.
+Changes take effect immediately. The five **Open** commands, **Indy: Search**, [Jump to section](#jump-to-section) within a note and [links to collection sections](links.md#collection-section-keys) work with the switch off.
 
 ## Metadata services
 
-**Where keys are kept** reports the storage Obsidian provides on this device. Select **Link…** beside a service and choose a secret. Library saves its ID on this device. The link takes effect immediately. Follow [Connect metadata services](../setup/services.md) for account setup and accepted key formats.
+**Where keys are kept** reports the storage Obsidian provides on this device. Select **Link…** beside a service and choose a secret. Indy saves its ID on this device. The link takes effect immediately. Follow [Connect metadata services](../setup/services.md) for account setup and accepted key formats.
 
 | Row | Used for |
 | --- | --- |
@@ -38,7 +38,7 @@ Changes take effect immediately. The five **Open** commands, **Library: Search**
 | **IGDB client secret** | Authenticates the same application for IGDB. Both fields are needed. |
 | **Google Books API key** | Optional. Link your own Obsidian secret to [search Google Books first](../setup/services.md#books). Unlink it here to return to keyless Open Library searches. |
 | **Open Library** | Open Library receives book searches and requests for details and covers. No key needed. |
-| **Wikipedia** | Library looks up articles by title on English Wikipedia and by ID on Wikidata. No key needed. |
+| **Wikipedia** | Indy looks up articles by title on English Wikipedia and by ID on Wikidata. No key needed. |
 | **Download posters for new titles** | Off by default: a catalog title links to its online poster or cover. Turn it on to save a supported image in the `Artwork` folder beside each new title note. If the download fails, the note keeps the online link. Existing notes and image files stay unchanged. See [automatic poster downloads](../import/artwork.md#download-posters-for-new-titles). |
 | **Metadata cache** | Sets how long this device reuses results from TMDB, IGDB and Open Library. Drag the slider from 1 to 72 hours in one-hour steps. The default is 24 hours. A lookup after expiry can request fresh data. Moving the slider doesn’t update notes. |
 
@@ -48,7 +48,7 @@ Changes take effect immediately. The five **Open** commands, **Library: Search**
 
 | Status | What it means |
 | --- | --- |
-| **Using a saved key on this device** | Library found an existing key. You can use it without linking it again. |
+| **Using a saved key on this device** | Indy found an existing key. You can use it without linking it again. |
 | **not set** | No key is available for this row. Choose **Link…** to select one. |
 | **in keychain** | Obsidian keeps this key in the encrypted keychain. |
 | **in memory only** | Encryption is unavailable. Check the key again after restarting Obsidian. |
@@ -56,7 +56,7 @@ Changes take effect immediately. The five **Open** commands, **Library: Search**
 
 Try a catalog search to check whether the service accepts the key.
 
-**Unlink** appears for a saved selection or an available key. It stops Library from using the key on this device and leaves it in Obsidian. To reconnect, choose **Link…** and select the saved secret. Configure each device separately. If Library can’t check or confirm a selection, reopen Settings. If Obsidian can’t manage API keys, update Obsidian to make the pickers available. You can still turn off daily checks, change the cache duration and use the services that need no key.
+**Unlink** appears for a saved selection or an available key. It stops Indy from using the key on this device and leaves it in Obsidian. To reconnect, choose **Link…** and select the saved secret. Configure each device separately. If Indy can’t check or confirm a selection, reopen Settings. If Obsidian can’t manage API keys, update Obsidian to make the pickers available. You can still turn off daily checks, change the cache duration and use the services that need no key.
 
 ## Notes and logging
 
@@ -65,7 +65,7 @@ Try a catalog search to check whether the service accepts the key.
 | Setting | Effect |
 | --- | --- |
 | **Note templates** | **Arrange…** opens the [template editor](../customize/templates.md). Set the section order and writing for new notes. To change existing files, [choose notes and review the changes](../customize/templates.md#choose-existing-notes) before applying them. |
-| **Markdown only for new media notes** | Off by default. Turn it on to create notes with properties and ordinary Markdown without Library or Bases blocks. Existing notes and indexes stay unchanged. Use [Media pages](#media-pages) to change how notes look. |
+| **Markdown only for new media notes** | Off by default. Turn it on to create notes with properties and ordinary Markdown without Indy or Bases blocks. Existing notes and indexes stay unchanged. Use [Media pages](#media-pages) to change how notes look. |
 | **Write letter grade in Markdown** | On by default. Writes your personal letter grade under **Grade** in the body of a Markdown-only title note as well as in its `Rating` property. Turn it off for property-only grades. The switch itself does not change any notes. [See an example](properties.md#letter-grades-in-markdown). |
 | **Default finish date** | **Today** (default) or **Release date** prefills the date when adding a finished title or recording a first finish. Edit it before saving. Existing history stays intact. |
 
@@ -75,8 +75,8 @@ Try a catalog search to check whether the service accepts the key.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| **Folio appearance** | **Obsidian** unless already set | **Obsidian** follows your theme. **Apple** groups related controls. Folio and Library share this choice in this vault on this device. |
-| **No animations** | Off | Turn it on to skip movement and fades in Library. With the switch off, the system’s reduced motion preference still applies. |
+| **Folio appearance** | **Obsidian** unless already set | **Obsidian** follows your theme. **Apple** groups related controls. Folio and Indy share this choice in this vault on this device. |
+| **No animations** | Off | Turn it on to skip movement and fades in Indy. With the switch off, the system’s reduced motion preference still applies. |
 
 If appearance or motion reports **Applied for this session**, select **Try again** to save the preference on this device.
 
@@ -86,10 +86,10 @@ If appearance or motion reports **Applied for this session**, select **Try again
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| **Plain view for media notes** | Off | Hides headers, widgets and header links on recognized media notes in Reading view and Live Preview. Embedded Library blocks on those notes appear as text. The choices below remain saved. |
-| **Automatic headers and widgets** | On | Adds a header and controls to supported notes. Turn it off to hide those controls while keeping embedded Library views available. |
+| **Plain view for media notes** | Off | Hides headers, widgets and header links on recognized media notes in Reading view and Live Preview. Embedded Indy blocks on those notes appear as text. The choices below remain saved. |
+| **Automatic headers and widgets** | On | Adds a header and controls to supported notes. Turn it off to hide those controls while keeping embedded Indy views available. |
 | **Always show titles in headers** | On | Shows the title beside the cover even when Obsidian shows the filename. Turn it off to use the inline title when available. This choice applies when headers are visible. |
-| **Interactive Library blocks** | On | Renders embedded Library views, including Home and collection pages. Turn it off to show their code. |
+| **Interactive Indy blocks** | On | Renders embedded Indy views, including Home and collection pages. Turn it off to show their code. |
 
 These controls leave your files unchanged. For examples, see [appearance and media pages](../customize/appearance.md#hide-controls-or-save-markdown-only).
 
@@ -101,7 +101,7 @@ Expand **Header links** to change which links and actions appear on titles. Your
 
 ![Header link switches for Books with Text selected](../images/settings-books-links.png)
 
-**Show links for** selects which group of switches to edit. It opens on **Movies** initially. Switching groups leaves the previous choices in place. An enabled site appears when Library has a link for that title. Selecting the link opens the external site. Turning it off keeps the saved properties.
+**Show links for** selects which group of switches to edit. It opens on **Movies** initially. Switching groups leaves the previous choices in place. An enabled site appears when Indy has a link for that title. Selecting the link opens the external site. Turning it off keeps the saved properties.
 
 | Collection | On by default | Off by default |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ For example, turning off **Wikipedia** under **TV** leaves the movie, book and g
 
 ## Jump to section
 
-Expand **Jump to section**. Use **Page type** to select a shortcut list. In Reading view, open the list-tree icon **Jump to section** or run **Library: Jump to section**. Changing this list leaves headings and their order in the file intact.
+Expand **Jump to section**. Use **Page type** to select a shortcut list. In Reading view, open the list-tree icon **Jump to section** or run **Indy: Jump to section**. Changing this list leaves headings and their order in the file intact.
 
 ![Movie menu preview with shortcut grips, arrows, switches and Reset order](../images/settings-shortcut-list.png)
 
@@ -131,9 +131,9 @@ Expand **Jump to section**. Use **Page type** to select a shortcut list. In Read
 - Use the up or down chevron to move a row one position. The first row can’t move up and the last can’t move down. On desktop you can also drag rows by the grip.
 - **Reset order** restores the default order for the selected type. Shortcuts you switched off stay off.
 
-The live menu uses visible, uniquely named level-two headings such as `## Review`. Matching ignores capitalization. A duplicate heading at another level can prevent a match. **Readwise** also recognizes `## Marginalia`. Empty sections generally disappear, though Library can include generated sections and reviews with recorded details. The page header and episode navigation never have shortcuts.
+The live menu uses visible, uniquely named level-two headings such as `## Review`. Matching ignores capitalization. A duplicate heading at another level can prevent a match. **Readwise** also recognizes `## Marginalia`. Empty sections generally disappear, though Indy can include generated sections and reviews with recorded details. The page header and episode navigation never have shortcuts.
 
-If you see **No matching section headings in this note.**, compare the headings with the selected list. **Choose section shortcuts in Library settings.** means all shortcuts for that type are off.
+If you see **No matching section headings in this note.**, compare the headings with the selected list. **Choose section shortcuts in Indy settings.** means all shortcuts for that type are off.
 
 ## About
 
@@ -141,4 +141,4 @@ If you see **No matching section headings in this note.**, compare the headings 
 
 **Credits** links to TMDB, Open Library, IGDB and Google Books and displays the TMDB attribution. These links open the providers’ websites.
 
-[Customize appearance](../customize/appearance.md) · [Explore note controls](../notes/controls.md) · [Troubleshoot Library](../help/troubleshooting.md)
+[Customize appearance](../customize/appearance.md) · [Explore note controls](../notes/controls.md) · [Troubleshoot Indy](../help/troubleshooting.md)

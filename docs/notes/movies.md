@@ -1,12 +1,12 @@
 # Movies
 
-Run **Library: Open Movies** and select a film from **Watched** or another section, or open it from Obsidian’s file explorer. The Movie note holds the film’s catalog details, your review and a record of each viewing. To add a viewing with the note active, run **Library: Log viewing…** in the command palette.
+Run **Indy: Open Movies** and select a film from **Watched** or another section, or open it from Obsidian’s file explorer. The Movie note holds the film’s catalog details, your review and a record of each viewing. To add a viewing with the note active, run **Indy: Log viewing…** in the command palette.
 
 ![The Matrix Reloaded note showing two watches, a watch date, a grade and Log rewatch](../images/movies-header.png)
 
 ## Movie controls
 
-The full set of controls below applies to movies in `Library/Movies`. In a custom folder, supported notes can offer **Log watch…**, **Log rewatch…**, **Quick note**, **Favourite**, **Edit review…** and **Update info…**. Use **Library: Page actions…** to check the actions available on the current note. For playlist membership, open the [playlist](../library/playlists.md#add-titles-from-the-playlist) and choose **Add titles…**.
+The full set of controls below applies to movies in `Library/Movies`. In a custom folder, supported notes can offer **Log watch…**, **Log rewatch…**, **Quick note**, **Favourite**, **Edit review…** and **Update info…**. Use **Indy: Page actions…** to check the actions available on the current note. For playlist membership, open the [playlist](../library/playlists.md#add-titles-from-the-playlist) and choose **Add titles…**.
 
 | Control | Effect |
 | --- | --- |
@@ -16,8 +16,8 @@ The full set of controls below applies to movies in `Library/Movies`. In a custo
 | **Quick note** | Edit the short note near the top of the page. The catalog synopsis appears separately under **Summary**. |
 | **Playlist** | View or change this film’s playlist membership. |
 | **Stills** | Open the stills picker. When banner editing is available, choose **Change banner…** or **Browse stills…** from the menu. If only banner editing is available the button reads **Banner**. |
-| **Log watch…** or **Log rewatch…** | Record one viewing. Library uses existing watch information to choose the form. A menu can show **Log viewing…** while the history is unknown. |
-| **More** (three dots) | Open actions for this note, including **Update info…**, **Change poster…** and **Change banner…** for matched films. Run **Library: Page actions…** to see the available actions with the header hidden. |
+| **Log watch…** or **Log rewatch…** | Record one viewing. Indy uses existing watch information to choose the form. A menu can show **Log viewing…** while the history is unknown. |
+| **More** (three dots) | Open actions for this note, including **Update info…**, **Change poster…** and **Change banner…** for matched films. Run **Indy: Page actions…** to see the available actions with the header hidden. |
 
 [Header links](../customize/appearance.md#header-links) use the film’s TMDB ID for **TMDB** and **Letterboxd**, and its IMDb ID for **IMDb**. **Wikipedia** and **Rotten Tomatoes** open a saved page or search by title. Turn on **Metacritic** under **Header links → Movies** to add the same option for Metacritic.
 
@@ -39,7 +39,7 @@ Choose **Save** to record the viewing. When you start from a month in the Movies
 
 For a custom Movies folder, open the movie and use **Log watch…** or **Log rewatch…**. The compact form has **Watched**, **Grade**, **Watched on** and **Viewing notes**. Keep viewing notes to one line of plain text, up to 280 characters, without links. To log a past month, enter the full date here. The month shortcut requires the standard Movies collection.
 
-To change existing review text without logging a viewing, run **Library: Edit review…**. **Save** replaces the review text and keeps the watch status. A nonempty review sets `Review Added: true`. Clearing the text leaves that property unchanged. If you close a changed draft, **Keep editing** returns to the form and **Discard changes** drops the draft.
+To change existing review text without logging a viewing, run **Indy: Edit review…**. **Save** replaces the review text and keeps the watch status. A nonempty review sets `Review Added: true`. Clearing the text leaves that property unchanged. If you close a changed draft, **Keep editing** returns to the form and **Discard changes** drops the draft.
 
 ## Watched on
 
@@ -57,21 +57,21 @@ Changing the choice can clear the name or venue in the draft. Check the selectio
 
 ![The Name field with a saved Blu-ray suggestion and its Forget button](../images/watch-reused.png)
 
-After a confirmed save, Library remembers the service or format name in this vault on this device. Undoing the viewing leaves the suggestion available. The list starts empty, survives a restart and does not sync or scan older notes. Typing part of a name shows up to three matches, most recent first. Matching ignores capitalization. Saving the same name again moves it to the top and uses the latest spelling.
+After a confirmed save, Indy remembers the service or format name in this vault on this device. Undoing the viewing leaves the suggestion available. The list starts empty, survives a restart and does not sync or scan older notes. Typing part of a name shows up to three matches, most recent first. Matching ignores capitalization. Saving the same name again moves it to the top and uses the latest spelling.
 
 Select a suggestion to fill **Name**, then edit it if needed. Nothing is selected automatically. Use **Tab** to reach a name or its **×** button and press **Enter** or **Space** to activate it. **Forget** removes that suggestion immediately and leaves the current field and saved viewings unchanged. Saving the name again brings it back.
 
 ## Where viewings are saved
 
-On a first watch, Library sets `Status` to `Completed`, shown as **Watched**, and saves `Date Completed`. A grade, source and viewing note normally go in `Rating`, `Theater` and `Viewing-Notes`. Older notes can use `Viewing Notes`. If the film already has undated personal details, Library can put the new viewing in a separate row to preserve them.
+On a first watch, Indy sets `Status` to `Completed`, shown as **Watched**, and saves `Date Completed`. A grade, source and viewing note normally go in `Rating`, `Theater` and `Viewing-Notes`. Older notes can use `Viewing Notes`. If the film already has undated personal details, Indy can put the new viewing in a separate row to preserve them.
 
 ![Rewatches table with dates, grades, viewing sources and notes](../images/movies-history.png)
 
 The **Rewatches** table includes the first dated watch and later viewings, newest first. Two viewings on the same day get two rows. The `Rewatches` property lists dates and `TimesCompleted` counts viewings. `Date Completed` records the date just submitted, even for a backdated entry. The original title grade and first source stay in place.
 
-In a default movie note, logging places the table with your viewing notes, before **Details** or the next catalog section. On the next log, Library can also move an old end-of-note table when it recognizes the original interactive layout. If it can’t distinguish that layout from a custom one, the existing table stays in place. A History block in a note takes precedence. To move a table yourself, use [Arrange → Choose existing notes…](../customize/templates.md#select-and-compare-files) and review the preview. Opening a note alone doesn’t change its Markdown.
+In a default movie note, logging places the table with your viewing notes, before **Details** or the next catalog section. On the next log, Indy can also move an old end-of-note table when it recognizes the original interactive layout. If it can’t distinguish that layout from a custom one, the existing table stays in place. A History block in a note takes precedence. To move a table yourself, use [Arrange → Choose existing notes…](../customize/templates.md#select-and-compare-files) and review the preview. Opening a note alone doesn’t change its Markdown.
 
-For example, logging a rewatch with **Grade** set to **A** on a film rated **A−** adds an **A** row. The header still shows **A−**. For a single dated watch, **Quick actions…** → **Watched** saves a date change immediately. This field cannot rewrite a Rewatches table or choose between two events with the same date. To reverse the last Library save, choose **Undo** in the notice or run **Library: Undo last change**. If Library reports that watch history needs review, compare the dates and counts in Properties with the table before logging again.
+For example, logging a rewatch with **Grade** set to **A** on a film rated **A−** adds an **A** row. The header still shows **A−**. For a single dated watch, **Quick actions…** → **Watched** saves a date change immediately. This field cannot rewrite a Rewatches table or choose between two events with the same date. To reverse the last Indy save, choose **Undo** in the notice or run **Indy: Undo last change**. If Indy reports that watch history needs review, compare the dates and counts in Properties with the table before logging again.
 
 ## Add theater
 

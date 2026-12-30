@@ -1,6 +1,6 @@
 # Timeline
 
-Timeline shows dated activity from titles in your selected Movies, TV, Books and Games folders. Run **Library: View timeline** from Obsidian’s command palette or select **Timeline** on Library home. To look up a single title, use **Library: View title history**. To record activity, use **Library: Log…**.
+Timeline shows dated activity from titles in your selected Movies, TV, Books and Games folders. Run **Indy: View timeline** from Obsidian’s command palette or select **Timeline** on Indy home. To look up a single title, use **Indy: View title history**. To record activity, use **Indy: Log…**.
 
 ![Timeline with Piranesi selected and three reading entries in the adjacent preview](../images/history-timeline.png)
 
@@ -37,7 +37,7 @@ A title header can offer **History** for its own activity. **Open note** opens t
 
 ## Log…
 
-Select **Log…** on Library home or run **Library: Log…**. With **Find a title to log** empty, the picker starts with **This note** when eligible, then active shows, books and games, followed by the movie queue and queued shows, books and games. Each title path appears once.
+Select **Log…** on Indy home or run **Indy: Log…**. With **Find a title to log** empty, the picker starts with **This note** when eligible, then active shows, books and games, followed by the movie queue and queued shows, books and games. Each title path appears once.
 
 ![Log a title picker with This note and suggestions from multiple collections](../images/history-log.png)
 

@@ -1,10 +1,10 @@
 # Search syntax
 
-Use field filters to match credits, dates, grades, status and other properties. In Obsidian’s command palette, run **Library: Search** and begin with `kind:`. In a collection’s **Search** field, start directly with the filter.
+Use field filters to match credits, dates, grades, status and other properties. In Obsidian’s command palette, run **Indy: Search** and begin with `kind:`. In a collection’s **Search** field, start directly with the filter.
 
 | Where | Query for movies lasting 82 through 112 minutes |
 | --- | --- |
-| **Library: Search** | `kind:movie runtime:82..112` |
+| **Indy: Search** | `kind:movie runtime:82..112` |
 | **Search** in Movies | `runtime:82..112` |
 
 Click **1h 37m** in the *10 Things I Hate About You* header to apply the same range.
@@ -13,7 +13,7 @@ Click **1h 37m** in the *10 Things I Hate About You* header to apply the same ra
 
 ## Scope and text
 
-In **Library: Search**, use `kind:movie`, `kind:tv`, `kind:book` or `kind:game` as the first term. Combine media without spaces, as in `kind:movie,tv year:2020`. Library applies the remaining query separately to each collection and returns them in the order listed. Use fields that both collections understand. `kind:book` alone lists indexed books, subject to the 500-result limit.
+In **Indy: Search**, use `kind:movie`, `kind:tv`, `kind:book` or `kind:game` as the first term. Combine media without spaces, as in `kind:movie,tv year:2020`. Indy applies the remaining query separately to each collection and returns them in the order listed. Use fields that both collections understand. `kind:book` alone lists indexed books, subject to the 500-result limit.
 
 Without a leading `kind:`, whole-library Search matches the beginnings of title and credit words. `director:` alone does not turn that mode on. In a collection, or after `kind:`, each plain word can occur anywhere in the following text. All words must occur, in any order. Quoting plain words does not require an exact phrase.
 
@@ -55,7 +55,7 @@ A missing number fails a positive comparison. `-runtime:>=120` therefore include
 
 There is no general `OR`, grouping with parentheses, wildcard or regular expression operator. Numeric fields take one value or range per filter. `is:` and `has:` work only with yes/no fields. `has:grade` cannot test whether a grade exists.
 
-Unknown keys stay in the text search. `title:`, `sort:` and `group:` are not Library filters. Use plain title words and the **Sort, group and copy** menu. To search literally for text that looks like a filter, quote the entire term, as in `"status:Queue"`. Collection Search checks unfinished quotes and incomplete recognized filters when you press **Enter** or choose **Save or export…**.
+Unknown keys stay in the text search. `title:`, `sort:` and `group:` are not Indy filters. Use plain title words and the **Sort, group and copy** menu. To search literally for text that looks like a filter, quote the entire term, as in `"status:Queue"`. Collection Search checks unfinished quotes and incomplete recognized filters when you press **Enter** or choose **Save or export…**.
 
 ## Fields in all four collections
 
@@ -75,7 +75,7 @@ Use `A+`, `A`, `A-` through `D+`, `D`, `D-`, or `F`. Type the regular hyphen in 
 
 ### Playlist names
 
-Use `playlist:` or `list:` with the name of a playlist. For example, in **Library: Search**, enter `kind:game playlist:"Weekend adventures"`. In Games, enter just `playlist:"Weekend adventures"`.
+Use `playlist:` or `list:` with the name of a playlist. For example, in **Indy: Search**, enter `kind:game playlist:"Weekend adventures"`. In Games, enter just `playlist:"Weekend adventures"`.
 
 - Movies and Books read the names in the title’s `Playlists` property.
 - TV and Games follow the links in `Playlists`. Use the playlist filename without `.md`, even if the link displays a different name. Search looks directly in `Playlists` under the selected TV or Games folder. The default TV playlist folder is `Library/TV/Playlists`. An older playlist in `Library/Video Games/Playlists` can also match when its `Playlist Source Folder` names your current Games folder.
@@ -86,7 +86,7 @@ If a title is missing, [check the membership link](../library/playlists.md#membe
 
 All four collections use `Queue`, `Backlog`, `Index` and `Completed`. **Watched** on a movie and **Finished** on a show, book or game correspond to `status:Completed`. TV also uses `Watching`, Books use `Reading` and Games use `"In Progress"`. For a game in progress, enter `status:"In Progress"`. To find shows you are watching, use `kind:tv status:Watching`. The `airing` filter describes the show’s broadcast status. [Sync release dates](../library/collections.md#sync-release-dates) can change an older status such as `Upcoming` to `Backlog`, which changes the results of saved status filters.
 
-Books and Games also support `Wishlist`. In **Library: Search**, enter `kind:book,game status:Wishlist` to find both. In either collection, use `status:Wishlist`. Turning off [Wishlist for books and games](../reference/settings.md#collections) leaves existing matches available.
+Books and Games also support `Wishlist`. In **Indy: Search**, enter `kind:book,game status:Wishlist` to find both. In either collection, use `status:Wishlist`. Turning off [Wishlist for books and games](../reference/settings.md#collections) leaves existing matches available.
 
 ### Names and creator links
 
@@ -158,7 +158,7 @@ Older saved searches can filter by imported movie download status, media server 
 
 ## Catalog fields in Add
 
-The **Library** source in Add uses the collection fields above. Catalog sources use their own fields. A catalog may return only a page of matches. Local filters can narrow the rows returned, so a zero count need not describe the entire catalog.
+The **Indy** source in Add uses the collection fields above. Catalog sources use their own fields. A catalog may return only a page of matches. Local filters can narrow the rows returned, so a zero count need not describe the entire catalog.
 
 ### TMDB and IGDB
 
@@ -179,8 +179,8 @@ On TMDB, title words request a title search. An exact year can travel with the t
 
 ### Book Search in Add
 
-Enter a title or author in **Search**. Library uses Google Books if you linked a key, or Open Library. See [Book services](../setup/services.md#books) for fallback behavior. Use `author` or `by` for an author, `publisher` for a publisher and `category`, `genre` or `genres` for a subject. For example, `author:"Joan Didion" publisher:Knopf` searches for books by that author with a matching publisher.
+Enter a title or author in **Search**. Indy uses Google Books if you linked a key, or Open Library. See [Book services](../setup/services.md#books) for fallback behavior. Use `author` or `by` for an author, `publisher` for a publisher and `category`, `genre` or `genres` for a subject. For example, `author:"Joan Didion" publisher:Knopf` searches for books by that author with a matching publisher.
 
-A work can have many editions. Enter an ISBN alone to look for one edition. Use the **Library** source to filter your notes by page count, publication year, grade or reading progress.
+A work can have many editions. Enter an ISBN alone to look for one edition. Use the **Indy** source to filter your notes by page count, publication year, grade or reading progress.
 
 [Search controls](search.md) · [Add media](../import/add.md) · [Save or export search](saved.md)

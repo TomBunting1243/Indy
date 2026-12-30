@@ -1,12 +1,12 @@
 # Catch up
 
-Use **Library: Open Books**, **Library: Open Games**, **Library: Open Movies** or **Library: Open TV** in Obsidian’s command palette. Select a prompt below the [collection counts](collections.md) to review matching titles one at a time. **Library: Open Library home** also groups waiting shows and games under **Continue**.
+Use **Indy: Open Books**, **Indy: Open Games**, **Indy: Open Movies** or **Indy: Open TV** in Obsidian’s command palette. Select a prompt below the [collection counts](collections.md) to review matching titles one at a time. **Indy: Open Indy home** also groups waiting shows and games under **Continue**.
 
 ![Catch up with a suggested finish date, Grade, Skip and Save](../images/catch-book.png)
 
 Each sheet shows your position in the list. **Done** closes the last screen. Closing early keeps saved answers. Use **Undo** in the notice to reverse an answer and bring the title back while the sheet is open. Newer changes can prevent Undo.
 
-Library stores answers such as **No ending** against the note path in its plugin data. They follow your plugin settings if you sync those settings. Dates, ratings, statuses and playthroughs belong to the notes themselves.
+Indy stores answers such as **No ending** against the note path in its plugin data. They follow your plugin settings if you sync those settings. Dates, ratings, statuses and playthroughs belong to the notes themselves.
 
 ## Books · Catch up
 
@@ -14,7 +14,7 @@ Library stores answers such as **No ending** against the note path in its plugin
 
 | Control | Effect on Save |
 | --- | --- |
-| **Finished** → **On a day** | **Date** writes a calendar day to `Date Completed`. Library starts with the saved finish date or suggests the day from `Date Last Read`, which may be the last highlight. |
+| **Finished** → **On a day** | **Date** writes a calendar day to `Date Completed`. Indy starts with the saved finish date or suggests the day from `Date Last Read`, which may be the last highlight. |
 | **In a month** | **Month** saves only the year and month, for example `2025-04`. Switching back to a day requires a full date. |
 | **Don’t remember** | The default without a date or suggestion. Records an unknown date in plugin data. **This removes an existing `Date Completed` value** if the reading history allows the change. |
 | **Grade** | Starts at the saved letter grade or **No grade**. A letter updates `Rating`. **No grade** dismisses a missing grade and leaves an existing rating in place. |
@@ -25,7 +25,7 @@ The grade choices for books and games are **No grade**, A+, A, A−, B+, B, B−
 
 ## Games · Sort played games
 
-Open **played but not sorted**. Games qualify with a positive playtime, no completion date, a missing or zero `In Progress Count` and a status of Index, Backlog, Queue or Wishlist. Games already on Wishlist still qualify when **Wishlist for books and games** is off. Library compares the hours recorded in `Time Played` and `Steam Playtime Hours` on each note. It uses the larger value and shows the longest played first. **Under 6 minutes** denotes a displayed value under 0.1 hours.
+Open **played but not sorted**. Games qualify with a positive playtime, no completion date, a missing or zero `In Progress Count` and a status of Index, Backlog, Queue or Wishlist. Games already on Wishlist still qualify when **Wishlist for books and games** is off. Indy compares the hours recorded in `Time Played` and `Steam Playtime Hours` on each note. It uses the larger value and shows the longest played first. **Under 6 minutes** denotes a displayed value under 0.1 hours.
 
 ![Sort played games with the four outcomes and Skip](../images/catch-games.png)
 
@@ -37,7 +37,7 @@ Open **played but not sorted**. Games qualify with a positive playtime, no compl
 | **No ending** | Removes the prompt for this game in plugin data. Leaves the note alone. |
 | **Skip** | Saves a skipped mark in plugin data. At **Caught up**, use **Go through … skipped** to return to these games. Skipping again leaves the mark in place. |
 
-If Library cannot save a playthrough, check that the game is still in the selected Games folder and reopen the list. To check the game’s existing history, open its note and run **Library: Page actions…**.
+If Indy cannot save a playthrough, check that the game is still in the selected Games folder and reopen the list. To check the game’s existing history, open its note and run **Indy: Page actions…**.
 
 All three playthrough actions clear the game’s queue position. A saved outcome clears the skipped mark. **Undo** restores it.
 
@@ -60,7 +60,7 @@ The first list excludes films with a letter grade, a recorded watch date or rewa
 | **Skip** | In the first list, saves a skipped mark. In a full pass, advances without recording a pass answer. |
 | **Recorded watch** and **Next** | In a full pass, a previously logged watch has **Next** instead of the three answers. A single confirmed watch day appears read-only. **Next** records progress without logging another watch. |
 
-After a successful **Seen** save, Library remembers a service or format in this vault on this device. Select **×** beside a suggestion to forget the name without changing a viewing. [Add theater…](../notes/movies.md#add-theater) creates a separate note. **Skip** and **Not seen** leave the theater in place. Neither saves a viewing or remembers a typed name.
+After a successful **Seen** save, Indy remembers a service or format in this vault on this device. Select **×** beside a suggestion to forget the name without changing a viewing. [Add theater…](../notes/movies.md#add-theater) creates a separate note. **Skip** and **Not seen** leave the theater in place. Neither saves a viewing or remembers a typed name.
 
 **Status**, **Grade**, **Favourite**, **Quick note**, **Review**, playlist switches and **Add to playlist…** use the [note editing controls](../notes/controls.md). On a phone, expand **More** for the review and playlists. These edits save separately. **Skip** and **Not seen** keep them.
 

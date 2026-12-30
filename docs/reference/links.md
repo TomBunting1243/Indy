@@ -1,12 +1,12 @@
 # Links and title cards
 
-Type `@` followed by at least two characters in an Obsidian note to link a title in your library. To preview an existing link, put the cursor inside it and run **Library: Show card for link under cursor** from the command palette.
+Type `@` followed by at least two characters in an Obsidian note to link a title in your library. To preview an existing link, put the cursor inside it and run **Indy: Show card for link under cursor** from the command palette.
 
 ![Title suggestions below an @ query showing years, media types and statuses](../images/links-suggest.png)
 
 ## Link a title in the editor
 
-Start with a letter or number after `@`. Spaces, apostrophes and hyphens can follow. Library searches the selected collection folders for local titles and indexed credits, including directors, writers, cast, creators, authors and developers. Use [Library Search](../search/search.md#find-titles-by-name) to pick up additional names in movie and TV credit sections. Up to eight results show a cover or media icon, title, year, medium and status. The folder helps distinguish duplicates.
+Start with a letter or number after `@`. Spaces, apostrophes and hyphens can follow. Indy searches the selected collection folders for local titles and indexed credits, including directors, writers, cast, creators, authors and developers. Use [Indy Search](../search/search.md#find-titles-by-name) to pick up additional names in movie and TV credit sections. Up to eight results show a cover or media icon, title, year, medium and status. The folder helps distinguish duplicates.
 
 Use **↑** and **↓** to move, **Enter** to link or **Esc** to close. On mobile, tap a match. **No library match** leaves the text alone. The menu skips code, existing links and addresses such as email addresses.
 
@@ -32,7 +32,7 @@ The card shows the title’s details and any recorded status, grade, favourite h
 
 ## File menu
 
-Right-click the title’s tab, its file in the file explorer or a linked Library tile or row. On touch screens, long-press the item. The menu depends on the note, its folder, current progress and the actions available for that medium.
+Right-click the title’s tab, its file in the file explorer or a linked Indy tile or row. On touch screens, long-press the item. The menu depends on the note, its folder, current progress and the actions available for that medium.
 
 ![Movie tab menu with Quick actions, Log rewatch, Set status and Grade](../images/links-file-menu.png)
 
@@ -55,7 +55,7 @@ Select two or more eligible files together. For example, select three titles and
 
 ## Catalog URLs and IDs
 
-Right-click a supported web link in a note and choose **Add to Library…** to open Add with the URL filled in. The same title URLs work in `do=add` links. Use the complete HTTP or HTTPS address. Library reads the provider and path, ignores query parameters for these addresses and rejects fragments and nonstandard ports. Use a public title URL without sign-in details.
+Right-click a supported web link in a note and choose **Add to Indy…** to open Add with the URL filled in. The same title URLs work in `do=add` links. Use the complete HTTP or HTTPS address. Indy reads the provider and path, ignores query parameters for these addresses and rejects fragments and nonstandard ports. Use a public title URL without sign-in details.
 
 | Provider | Example title URL | Identity |
 | --- | --- | --- |
@@ -64,11 +64,11 @@ Right-click a supported web link in a note and choose **Add to Library…** to o
 | Letterboxd | `https://letterboxd.com/film/the-matrix/` | Film slug |
 | IGDB | `https://www.igdb.com/games/portal` | Game slug |
 | Steam | `https://store.steampowered.com/app/400/Portal/` | App number |
-| Goodreads | `https://www.goodreads.com/book/show/234225.Dune` | Book number. Library can read the page and look up its title or ISBN. Choose the matching result. |
+| Goodreads | `https://www.goodreads.com/book/show/234225.Dune` | Book number. Indy can read the page and look up its title or ISBN. Choose the matching result. |
 | Open Library work | `https://openlibrary.org/works/OL20893680W` | ID ending in `W`. The first publication date applies to the work. |
 | Open Library edition | `https://openlibrary.org/books/OL28439584M` | ID ending in `M`. Opens the edition for review. |
 
-When pasting into search or an import that accepts identifiers, Library can also recognize these forms. They do not offer the URL menu action. Recognition identifies the input. Whether a matching title can be retrieved depends on the selected search and available catalog services.
+When pasting into search or an import that accepts identifiers, Indy can also recognize these forms. They do not offer the URL menu action. Recognition identifies the input. Whether a matching title can be retrieved depends on the selected search and available catalog services.
 
 | Pasted value | Interpretation |
 | --- | --- |
@@ -79,7 +79,7 @@ When pasting into search or an import that accepts identifiers, Library can also
 
 ## Obsidian URI actions
 
-Use `obsidian://jack-library` in a shortcut or as a Markdown link destination. Keep `jack-library` unchanged. Set `vault` to the exact vault name to choose a vault. Omit it to let Obsidian route the request. Library must be enabled there. Encode each parameter value separately, including spaces as `%20`, slashes as `%2F` and embedded ampersands as `%26`. Supply each parameter once and omit empty options.
+Use `obsidian://jack-library` in a shortcut or as a Markdown link destination. Keep `jack-library` unchanged. Set `vault` to the exact vault name to choose a vault. Omit it to let Obsidian route the request. Indy must be enabled there. Encode each parameter value separately, including spaces as `%20`, slashes as `%2F` and embedded ampersands as `%26`. Supply each parameter once and omit empty options.
 
 ```markdown
 [Find Dune](obsidian://jack-library?vault=Bookshelf&do=search&q=Dune)
@@ -99,15 +99,15 @@ Use `obsidian://jack-library` in a shortcut or as a Markdown link destination. K
 | `quick` | `file` | Opens Quick actions. |
 | `actions` | `file` | Opens the note and its page actions menu. |
 | `rate` or `status` | `file` | Opens the note’s Grade or Status control when available. Choose the value there. |
-| `log` | Optional `file` | Opens the title’s logging flow. Omit the file for **Library: Log…** and choose a title. |
+| `log` | Optional `file` | Opens the title’s logging flow. Omit the file for **Indy: Log…** and choose a title. |
 
 Use a vault-relative `file` ending in `.md`, with forward slashes, no leading slash and no `.` or `..` segments. Use the actual filename, including any year. Obsidian reserves `path` for filesystem routing. File actions require a recognized title in a selected collection. **Page actions**, **Grade** and **Status** links also need the matching header controls to be visible. If **Plain view for media notes** is on or **Automatic headers and widgets** is off, use the [note commands](commands.md#note-actions) available in the palette.
 
-For `add`, use `movie`, `tv`, `book` or `game` for `medium`. It must agree with the URL when the provider identifies the medium. All four collections accept `Index`, `Queue` and `Backlog` for `status`. Only movies and TV also accept `Completed`. To add a book or game to Wishlist, turn on **Wishlist for books and games** under **Settings → Library → Collections**, omit `status` and select **Wishlist** in the form. Review the result and finish adding the title in Library.
+For `add`, use `movie`, `tv`, `book` or `game` for `medium`. It must agree with the URL when the provider identifies the medium. All four collections accept `Index`, `Queue` and `Backlog` for `status`. Only movies and TV also accept `Completed`. To add a book or game to Wishlist, turn on **Wishlist for books and games** under **Settings → Indy → Collections**, omit `status` and select **Wishlist** in the form. Review the result and finish adding the title in Indy.
 
 ### Collection section keys
 
-Links with `do=hub` work even when [Collection section commands](settings.md#collection-section-commands) is off. Use the stored key even when the heading reads differently. For example, `completed` opens Watched in Movies and `lenses` opens Search. Use an existing Library collection page with the [matching heading](commands.md#collection-sections). The `find` key jumps to the optional `## Find` heading. A section link leaves the page unchanged.
+Links with `do=hub` work even when [Collection section commands](settings.md#collection-section-commands) is off. Use the stored key even when the heading reads differently. For example, `completed` opens Watched in Movies and `lenses` opens Search. Use an existing Indy collection page with the [matching heading](commands.md#collection-sections). The `find` key jumps to the optional `## Find` heading. A section link leaves the page unchanged.
 
 For Books or Games, `wishlist` targets an existing `## Wishlist` heading even when the Wishlist setting is off. If the page has no such heading, open a filtered search with `do=search`.
 
@@ -126,7 +126,7 @@ For Books or Games, `wishlist` targets an existing `## Wishlist` heading even wh
 
 ## Calling commands from another plugin
 
-Once Library is ready, `globalThis.JackLibrary.api.v1.commands.run(id)` accepts one command ID and returns a promise. Use it to open a single-title Add form or jump to a collection section. Section IDs also work when **Collection section commands** is off. Pass the ID alone or prefix it with `jack-library:`. File paths and extra arguments are rejected.
+Once Indy is ready, `globalThis.JackLibrary.api.v1.commands.run(id)` accepts one command ID and returns a promise. Use it to open a single-title Add form or jump to a collection section. Section IDs also work when **Collection section commands** is off. Pass the ID alone or prefix it with `jack-library:`. File paths and extra arguments are rejected.
 
 | Action | Accepted ID |
 | --- | --- |
@@ -139,7 +139,7 @@ Use [Obsidian URI actions](#obsidian-uri-actions) for search, Now or a specific 
 
 ## Optional integrations
 
-In **Settings → Library**, expand **Header links** and use **Show links for** to select a collection. Movie links include TMDB, Letterboxd, IMDb, Wikipedia, Rotten Tomatoes and Metacritic. TV uses the same list except Letterboxd. Books offer Open Library, Goodreads and Wikipedia. Games offer Metacritic, IGDB and Wikipedia. Metacritic starts off for Movies and TV. Links appear when a destination is available. **Link style** switches between **Text** and **Icons** for all collections. **Quick note** keeps its label. These switches only change the header. To link a catalog key, use [catalog services](../setup/services.md).
+In **Settings → Indy**, expand **Header links** and use **Show links for** to select a collection. Movie links include TMDB, Letterboxd, IMDb, Wikipedia, Rotten Tomatoes and Metacritic. TV uses the same list except Letterboxd. Books offer Open Library, Goodreads and Wikipedia. Games offer Metacritic, IGDB and Wikipedia. Metacritic starts off for Movies and TV. Links appear when a destination is available. **Link style** switches between **Text** and **Icons** for all collections. **Quick note** keeps its label. These switches only change the header. To link a catalog key, use [catalog services](../setup/services.md).
 
 The **Open Library** header link uses the saved edition ID, then the work ID, then a valid ISBN. Otherwise it searches by title and available year. If a note holds a work ID and an ISBN, the header opens the work. To inspect the edition, choose [Update info…](../import/updates.md#book-editions) and select **Open Library · Edition**.
 

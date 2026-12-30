@@ -1,6 +1,6 @@
-# Build and test Library
+# Build and test Indy
 
-Library is an Obsidian plugin written in TypeScript. The [user guide](docs/README.md) covers installation and note formats.
+Indy is an Obsidian plugin written in TypeScript. The [user guide](docs/README.md) covers installation and note formats.
 
 ## Build from a checkout
 

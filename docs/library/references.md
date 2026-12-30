@@ -1,6 +1,6 @@
 # People and theaters
 
-Open a linked person in a movie or TV note, or a theater in a movie’s watch history. To see the controls in Reading view and Live Preview, go to **Settings → Library → Media pages**. Turn on **Automatic headers and widgets** and leave **Plain view for media notes** off. You can still read and edit the Markdown with the controls hidden.
+Open a linked person in a movie or TV note, or a theater in a movie’s watch history. To see the controls in Reading view and Live Preview, go to **Settings → Indy → Media pages**. Turn on **Automatic headers and widgets** and leave **Plain view for media notes** off. You can still read and edit the Markdown with the controls hidden.
 
 ## Create a person note
 
@@ -11,7 +11,7 @@ In **Movies**, choose **New → New person**, enter **Person’s name** and sele
 3. In **Create person note?**, review the match, the note path in `Library/People/` and the folders used for movie and TV credits. Credits for unassigned collections stay as plain text.
 4. Choose **Create note**. **Undo** can remove the unchanged new note. If the path is occupied, check the existing note before trying another name.
 
-Creating a profile leaves your movie and TV collections unchanged. The note includes **Notes**, **In My Library**, **Filmography** and a biography when available. **Wikipedia search** opens a browser search for the name.
+Creating a profile leaves your movie and TV collections unchanged. The note includes **Notes**, **In My Indy**, **Filmography** and a biography when available. **Wikipedia search** opens a browser search for the name.
 
 ## Person profiles
 
@@ -35,13 +35,13 @@ Select **Page actions** on a sparse person header. When the header shows facts o
 
 ![Another name for a person with the proposed alias ready to select](../images/references-alias.png)
 
-The Wikipedia actions send the displayed name to English Wikipedia. A clear match can save immediately. Otherwise, use **Which …?** to choose among the search results or Esc to leave the page unchanged. Library can update `Description` and `Wikipedia` and fill `Cover` when both `Photo` and `Cover` are empty.
+The Wikipedia actions send the displayed name to English Wikipedia. A clear match can save immediately. Otherwise, use **Which …?** to choose among the search results or Esc to leave the page unchanged. Indy can update `Description` and `Wikipedia` and fill `Cover` when both `Photo` and `Cover` are empty.
 
 The introduction and source link go under `## Profile`. A refresh can replace that section up to the next level-one or level-two heading. Keep personal writing under a separate heading such as `## Notes`. **Undo** reverses an alias or profile change if the note still matches the saved version.
 
 ## Theaters
 
-Open a linked theater note. Library recognizes `Type: Movie Theater` and `Type: movie-theater`. Library reads watch history from movie notes directly in your selected Movies folder. It counts visits and distinct movies separately. A dated viewing counts as a visit when the source links to the theater note. Plain service or format text does not count. A wikilink with only the venue name must identify one theater. Use a link to the specific theater note when names overlap. **Seen here** lists each movie with its latest visit date. Select a poster to open the movie. **Open in maps** sends the saved address to Apple Maps when an address is available.
+Open a linked theater note. Indy recognizes `Type: Movie Theater` and `Type: movie-theater`. Indy reads watch history from movie notes directly in your selected Movies folder. It counts visits and distinct movies separately. A dated viewing counts as a visit when the source links to the theater note. Plain service or format text does not count. A wikilink with only the venue name must identify one theater. Use a link to the specific theater note when names overlap. **Seen here** lists each movie with its latest visit date. Select a poster to open the movie. **Open in maps** sends the saved address to Apple Maps when an address is available.
 
 ![Theater page showing visit and film counts, Log a watch here and Seen here](../images/references-theater.png)
 
@@ -53,7 +53,7 @@ In [Watched on](../notes/movies.md#watched-on), select **Theater**, then **Add t
 
 ![Add theater with a selected result, destination and separate theater save notice](../images/references-theater-add.png)
 
-If Library can’t confirm creation, check the `Theaters` folder before creating another note. If the note exists, select the result again, check the path and choose **Use theater**. Your viewing stays in the form until you save it.
+If Indy can’t confirm creation, check the `Theaters` folder before creating another note. If the note exists, select the result again, check the path and choose **Use theater**. Your viewing stays in the form until you save it.
 
 Save the viewing to link the movie to that theater. If you cancel the viewing or undo it later, a separately created theater stays in the vault.
 

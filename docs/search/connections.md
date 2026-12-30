@@ -15,7 +15,7 @@ Each group includes other titles with that value in the [selected folder](../set
 
 ## Layout and order
 
-**Cards** is the default and shows up to 24 titles per group before expansion. **Table** shows **Title**, **Year**, **Status**, **Grade** and **Views**, **Reads** or **Attempts**. It initially shows five rows per group. **See all** with the count expands a group and **Show less** collapses it. Library remembers the Connections layout on this device.
+**Cards** is the default and shows up to 24 titles per group before expansion. **Table** shows **Title**, **Year**, **Status**, **Grade** and **Views**, **Reads** or **Attempts**. It initially shows five rows per group. **See all** with the count expands a group and **Show less** collapses it. Indy remembers the Connections layout on this device.
 
 Open **Connections options** (•••) to sort the automatic groups in this view. **Your grades first** is the default. **Most watched**, **Most read** or **Most played** puts the highest count first. Games use `In Progress Count` for attempts. **Newest first** orders by year and **Title** orders alphabetically. The **Pinned** group retains its manual order.
 
@@ -39,18 +39,18 @@ Use a card’s context menu or **More** (•••) on a table row for individua
 
 Where available, **Something's wrong with this match** opens the related note and starts its catalog update. For a show this opens the series update.
 
-Library stores ordered links in `library_connections_pinned` and exclusions in `library_connections_hidden` on the open note. A pin on one page does not create a reciprocal pin. Use **Undo** in the notice to reverse the last change. If editing controls are missing, wait for indexing to finish and check that pinned and hidden titles still belong to the selected folders. Switching folders can hide a pin without changing the link in your note.
+Indy stores ordered links in `library_connections_pinned` and exclusions in `library_connections_hidden` on the open note. A pin on one page does not create a reciprocal pin. Use **Undo** in the notice to reverse the last change. If editing controls are missing, wait for indexing to finish and check that pinned and hidden titles still belong to the selected folders. Switching folders can hide a pin without changing the link in your note.
 
 ## More like this
 
-For a movie, show or game with `Status` set to `Completed` and a `Rating` of B, B+, A−, A or A+, Library can also request recommendations. Look at the end of **Details** for a movie or game and above **Credits** for a show.
+For a movie, show or game with `Status` set to `Completed` and a `Rating` of B, B+, A−, A or A+, Indy can also request recommendations. Look at the end of **Details** for a movie or game and above **Credits** for a show.
 
-Library can request recommendations automatically as the section approaches the visible part of the note. Movies and shows send `tmdb_id` to TMDB. Games send `IGDB ID` to IGDB for similar games. The service must be configured and the ID valid. Library can reuse results during the session while offline. If there are no suggestions, the row can disappear.
+Indy can request recommendations automatically as the section approaches the visible part of the note. Movies and shows send `tmdb_id` to TMDB. Games send `IGDB ID` to IGDB for similar games. The service must be configured and the ID valid. Indy can reuse results during the session while offline. If there are no suggestions, the row can disappear.
 
-Up to 12 distinct recommendations appear in provider order. Use **Show all** to expand a shelf and **Show fewer** to collapse it. A single suggestion offers **Show details** and **Show less**. Library skips the current title, hidden suggestions and titles graded C, C−, D+, D, D− or F. Select an existing title to open its note in a new tab. A **+** opens Add with the suggested title for review. When the initial results contain one exact supported edition, it can appear first with **Recommended**. Select the edition and confirm Add to save it.
+Up to 12 distinct recommendations appear in provider order. Use **Show all** to expand a shelf and **Show fewer** to collapse it. A single suggestion offers **Show details** and **Show less**. Indy skips the current title, hidden suggestions and titles graded C, C−, D+, D, D− or F. Select an existing title to open its note in a new tab. A **+** opens Add with the suggested title for review. When the initial results contain one exact supported edition, it can appear first with **Recommended**. Select the edition and confirm Add to save it.
 
 ![Add movie results for Little Women with the 1994 edition labeled Recommended and its details alongside](../images/connections-recommendations.png)
 
-Right-click or press and hold a suggestion for **Hide here**. **More like this options** (•••) also lists **Hide** followed by each title and **Show** followed by the hidden count to restore all. When every suggestion is hidden, **Show hidden** restores available suggestions. Use **Undo** in the notice to reverse the change. Library saves these exclusions in plugin settings by note path, separately from Connections links.
+Right-click or press and hold a suggestion for **Hide here**. **More like this options** (•••) also lists **Hide** followed by each title and **Show** followed by the hidden count to restore all. When every suggestion is hidden, **Show hidden** restores available suggestions. Use **Undo** in the notice to reverse the change. Indy saves these exclusions in plugin settings by note path, separately from Connections links.
 
 [Configure catalog services](../setup/services.md) · [Add a title](../import/add.md) · [Arrange note sections](../customize/templates.md)

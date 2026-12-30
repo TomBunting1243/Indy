@@ -8,11 +8,11 @@ On the collection index, choose **Search movies**, **Search TV shows**, **Search
 | --- | --- |
 | **Search** → **Save search** | The query and filters for this collection. Reopening the search uses the currently selected folder. Sort and grouping stay in the search screen. |
 | **Playlist** → **Create playlist…** | A snapshot of the current matches in result order. Later edits to the playlist leave the saved search alone. |
-| **In a note** → **Copy Markdown** | A live Library widget or embedded Obsidian Base. **Show as** and **Show up to** apply only to this export. |
+| **In a note** → **Copy Markdown** | A live Indy widget or embedded Obsidian Base. **Show as** and **Show up to** apply only to this export. |
 
 ## Saved items
 
-Choose **Saved items** on Library Home or run **Library: Browse saved searches and playlists** from Obsidian’s command palette. Select a saved search to run it against the current collection. Select a playlist to open its note. Check the full path if two playlists share a name.
+Choose **Saved items** on Indy Home or run **Indy: Browse saved searches and playlists** from Obsidian’s command palette. Select a saved search to run it against the current collection. Select a playlist to open its note. Check the full path if two playlists share a name.
 
 Keep playlists in `Playlists` inside the selected media folder. Saved items also lists eligible playlists in subfolders of the standard Movies, Books and Games playlist folders. Keep TV playlists directly in `Playlists`, normally `Library/TV/Playlists`.
 
@@ -29,7 +29,7 @@ To remove a saved search, select it from **Saved searches** in the medium’s se
 
 **Save search** stores the name, query and save time locally for this vault on this device. It creates no note. Removing a search leaves playlists, title notes and blocks containing the query intact.
 
-If this device has no local saved searches yet, Library can read an existing saved-search file from an older installation. The first time you save or remove a search, Library copies the list with your change into local storage. The original file stays untouched. Later changes on this device stay local. To share a query across devices, [copy it into a note](#use-in-a-note).
+If this device has no local saved searches yet, Indy can read an existing saved-search file from an older installation. The first time you save or remove a search, Indy copies the list with your change into local storage. The original file stays untouched. Later changes on this device stay local. To share a query across devices, [copy it into a note](#use-in-a-note).
 
 ## Create playlist
 
@@ -51,9 +51,9 @@ Choose **In a note**. **Show up to** offers **12** (default), **24** or **48** t
 
 | Show as | Result |
 | --- | --- |
-| **Library · Posters** (default) | A poster grid using the query, filters and sort. |
-| **Library · List** | The same live search in rows. Use **See all** and **Show less** in either Library layout. |
-| **Base · Cards** | An embedded `base` block with a Library poster view and a native Cards view using `Cover`. |
+| **Indy · Posters** (default) | A poster grid using the query, filters and sort. |
+| **Indy · List** | The same live search in rows. Use **See all** and **Show less** in either Indy layout. |
+| **Base · Cards** | An embedded `base` block with a Indy poster view and a native Cards view using `Cover`. |
 | **Base · Table** | An embedded `base` block with a native Table view. Both Base formats limit each view to the chosen number. |
 
 **Copy Markdown** puts a level-three heading and fenced block on the clipboard. Paste them into any Markdown note. Copying leaves the vault unchanged. For example, this widget initially shows up to 12 matching movies.
@@ -65,7 +65,7 @@ view media-lens {"medium":"movie","lens":"director:\"Greta Gerwig\"","title":"Gr
 ```
 ````
 
-The exported Library block embeds the query in `lens`, so it works on another device with Library enabled even if the saved name is missing. To look up a saved search by name, replace the `lens` field with `"saved":"Directed by Greta Gerwig"`. If the named search is unavailable, Library uses a nonempty `lens` supplied alongside it or shows an unavailable message.
+The exported Indy block embeds the query in `lens`, so it works on another device with Indy enabled even if the saved name is missing. To look up a saved search by name, replace the `lens` field with `"saved":"Directed by Greta Gerwig"`. If the named search is unavailable, Indy uses a nonempty `lens` supplied alongside it or shows an unavailable message.
 
 ### How this Base matches
 
@@ -73,7 +73,7 @@ The exported Library block embeds the query in `lens`, so it works on another de
 
 A Base keeps the folder path at export time. Movies and Games search the folder directly. Books and TV include subfolders. Choose a valid media folder before exporting a Base.
 
-Each word must occur in the stored title or one of the following fields. Different words can match different fields. A Base can miss names saved only in a movie or TV show’s **Credits** section. Choose **Library · Posters** or **Library · List** to include those matches.
+Each word must occur in the stored title or one of the following fields. Different words can match different fields. A Base can miss names saved only in a movie or TV show’s **Credits** section. Choose **Indy · Posters** or **Indy · List** to include those matches.
 
 | Medium | Other text fields | Filter keys the Base can translate |
 | --- | --- | --- |
@@ -84,6 +84,6 @@ Each word must occur in the stored title or one of the following fields. Differe
 
 Expand **How this Base matches** to check the exported comparisons and sort. Text can match part of a value. Links and accents can affect matches. Choices use exact values, checkboxes use stored values and numeric filters compare stored numbers. **Watched** checks movie status alone. Readwise checks for `mapped` in `Readwise Sync Status`. A Base may sort by file creation time or filename in place of Date Added or title.
 
-If a filter cannot be translated, the window lists it. The example omits `-runtime:<120`, so the Base can include films shorter than 120 minutes. Check **Export without the listed filters** to enable **Copy Markdown**. To keep every filter, choose **Library · Posters** or **Library · List**. For example, use one of these layouts to keep a TV or Games playlist filter.
+If a filter cannot be translated, the window lists it. The example omits `-runtime:<120`, so the Base can include films shorter than 120 minutes. Check **Export without the listed filters** to enable **Copy Markdown**. To keep every filter, choose **Indy · Posters** or **Indy · List**. For example, use one of these layouts to keep a TV or Games playlist filter.
 
 [Search syntax](syntax.md) · [Playlists](../library/playlists.md) · [Bases](../bases/bases.md)

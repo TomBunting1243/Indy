@@ -1,8 +1,8 @@
 # Media folders
 
-Choose where Library looks for titles and saves new ones in the current vault. Run **Library: Set up collections** from Obsidian’s command palette. To go straight to the folder list, open **Settings → Library → Collections** and select **Choose folders…** beside **Media folders**.
+Choose where Indy looks for titles and saves new ones in the current vault. Run **Indy: Set up collections** from Obsidian’s command palette. To go straight to the folder list, open **Settings → Indy → Collections** and select **Choose folders…** beside **Media folders**.
 
-## How Library works
+## How Indy works
 
 Each title you add gets a note, whether you choose a catalog match or enter it by hand. A collection is a folder of related notes, like Movies.
 
@@ -30,27 +30,27 @@ Use **Quick note** to remember who recommended it. You can change the text later
 - [*The Hobbit*](https://www.penguinrandomhouse.com/books/179206/the-hobbit-by-jrr-tolkien/) (1937) — Choose **Update progress…**, change page 84 to **126** and select **Save**. You’re 39% through the 320-page Del Rey edition (1986), with 194 pages left.
 - [*A Short Hike*](https://www.ashorthike.com/press/) (2019) — Select **Backlog** on the note to change its status. To [add a screenshot](../images/welcome-artwork.png), open **… → Choose screenshots…**, select an image and choose **Use 1 screenshot**.
 
-With the standard Games folder, Library saves your real screenshots in `Library/Video Games/Screenshots/`. Posters stay online unless you download them to `Library/Video Games/Artwork/`.
+With the standard Games folder, Indy saves your real screenshots in `Library/Video Games/Screenshots/`. Posters stay online unless you download them to `Library/Video Games/Artwork/`.
 
 ### Return to setup
 
 Choose **Skip to setup** before practicing or **Set up collections** after your first save. On a phone, tap **Set up**. Close practice with **×** to leave without setting up folders.
 
-From setup, **How Library works** resumes practice. **Back to setup** returns to your unsaved folder choices. Practice notes stay in the window. To save a real movie, set up Movies, then run [**Library: Add movie**](../import/add.md).
+From setup, **How Indy works** resumes practice. **Back to setup** returns to your unsaved folder choices. Practice notes stay in the window. To save a real movie, set up Movies, then run [**Indy: Add movie**](../import/add.md).
 
-Choose **Reset** to start over. On a phone, open **Handbook** to find it. Later, run **Library: Open handbook** and select **Try adding Vertigo** in the first guide.
+Choose **Reset** to start over. On a phone, open **Handbook** to find it. Later, run **Indy: Open handbook** and select **Try adding Vertigo** in the first guide.
 
 ## Set up your library
 
-The first time you enable Library in a new vault, review the proposed locations. **Not now**, Escape or × before saving leaves every collection unassigned, even after restart. A folder named `Library/Movies` can already contain films without becoming your Movies collection. To return later, run **Library: Set up collections**.
+The first time you enable Indy in a new vault, review the proposed locations. **Not now**, Escape or × before saving leaves every collection unassigned, even after restart. A folder named `Library/Movies` can already contain films without becoming your Movies collection. To return later, run **Indy: Set up collections**.
 
-When Library can create all four folders and you haven’t saved a folder choice, setup lists the four [standard paths](#create-a-standard-folder). All four start checked. Use **Deselect all** or **Select all** and adjust individual collections. Choose at least one.
+When Indy can create all four folders and you haven’t saved a folder choice, setup lists the four [standard paths](#create-a-standard-folder). All four start checked. Use **Deselect all** or **Select all** and adjust individual collections. Choose at least one.
 
 In the source build, **Choose your collections** shows the standard paths. Check a collection to see its example folder and note. Toggle **Download posters for new titles** to see where a supported image would go.
 
-- Check **Markdown only for new media notes** (**Markdown only** in the source build) to save new titles without Library or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
-- In the source build, leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Google Books covers stay online. Save your folder choices to apply the setting. You can change it later in [Settings → Library → Metadata services](../reference/settings.md#metadata-services).
-- Select **Set up 4 collections** or the count shown to create the selected folders and save your choices. Library creates the parent `Library` folder if needed. If setup stops partway through, check which folders exist and review your saved choices before continuing.
+- Check **Markdown only for new media notes** (**Markdown only** in the source build) to save new titles without Indy or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
+- In the source build, leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Google-owned notes store bibliographic facts and a source link, not Google Books covers or descriptions. Save your folder choices to apply the setting. You can change it later in [Settings → Indy → Metadata services](../reference/settings.md#metadata-services).
+- Select **Set up 4 collections** or the count shown to create the selected folders and save your choices. Indy creates the parent `Library` folder if needed. If setup stops partway through, check which folders exist and review your saved choices before continuing.
 - Choose **Use existing or custom folders…** to [pick folders individually](#choose-a-folder).
 
 If a standard folder already exists or you have saved assignments, setup offers these choices.
@@ -81,7 +81,7 @@ If the standard path exists, select it in the picker. Otherwise select **Create 
 
 ![Confirmation lists the two missing folders for Movies before either is created](../images/folders-standard.png)
 
-**Back** returns to the picker without creating a folder. **Create folder** takes effect immediately, even if you cancel later. **Save folders** applies the assignment. If Library can’t confirm creation, check the file explorer and reopen the picker. Select an existing folder or confirm only the paths still missing.
+**Back** returns to the picker without creating a folder. **Create folder** takes effect immediately, even if you cancel later. **Save folders** applies the assignment. If Indy can’t confirm creation, check the file explorer and reopen the picker. Select an existing folder or confirm only the paths still missing.
 
 | Collection | Standard folder | In a custom folder |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ If the standard path exists, select it in the picker. Otherwise select **Create 
 | Books | `Library/Books` | Recognized notes support progress, reviews, grade and playlists. Artwork commands are limited. |
 | Games | `Library/Video Games` | Supported notes offer **Start playing…** or **Log session…**. Use the playlist page to add titles. The header has no editing controls for status, grade or artwork. |
 
-Use **Library: Page actions…** on a title to check which controls are available. To add a movie or game without the title’s **Playlist** button, open the playlist and select **Add titles…**.
+Use **Indy: Page actions…** on a title to check which controls are available. To add a movie or game without the title’s **Playlist** button, open the playlist and select **Add titles…**.
 
 ### Create a custom folder
 
@@ -103,7 +103,7 @@ From the picker, select **Create custom folder…**. Set **Parent folder** to **
 ### Folder limits
 
 - Choose one directory per collection within this vault. Siblings such as `Media/Films` and `Media/Books` work. Two collections can’t share a directory or use one another’s subdirectories. Capitalization alone doesn’t distinguish paths.
-- The vault root is a parent only. Library excludes the top-level `Library` directory itself, the vault configuration folder and protected paths such as the old Articles, Podcast and YouTube folders under `Library`. Existing defaults such as `Library/Movies` can still be selected.
+- The vault root is a parent only. Indy excludes the top-level `Library` directory itself, the vault configuration folder and protected paths such as the old Articles, Podcast and YouTube folders under `Library`. Existing defaults such as `Library/Movies` can still be selected.
 - Each name must fit in 255 UTF-8 bytes. Avoid leading or trailing spaces or dots, control characters, reserved device names such as `CON`, and the characters `< > : " / \ | ? *`. If a folder already exists, select it in the picker. If a file occupies the path, choose a different name.
 - Obsidian needs access to list the folders. Creating a directory requires write access to its parent. Saving assignments requires write access to the plugin’s settings. Previewing a title doesn’t establish that Obsidian can write to its note.
 
@@ -138,7 +138,7 @@ In the source build, expand **Link catalog keys** to see services for your selec
 
 Movies and TV share one TMDB key. Games use IGDB. To search Google Books first, link your own key. [Daily TV checks](services.md#movies-and-tv) are off by default.
 
-Select **How to get API keys** for the built-in guide. Select **Link…** to choose an existing Obsidian secret or **Add secret**. Links take effect immediately. You can also [connect services later](services.md) in **Settings → Library → Metadata services**.
+Select **How to get API keys** for the built-in guide. Select **Link…** to choose an existing Obsidian secret or **Add secret**. Links take effect immediately. You can also [connect services later](services.md) in **Settings → Indy → Metadata services**.
 
 ## Home and collection pages
 
@@ -148,9 +148,9 @@ For interactive notes, guided setup preselects available pages for Home and your
 
 Open **Home and collection pages** directly from setup to see all five paths without the guided illustration. Choose **Set up** for a collection without a folder.
 
-1. Review the paths. **Open** displays a recognized page. If another note occupies the destination, Library leaves it untouched. Check the path before trying again. With custom folders, **Titles** and **Page** show separate locations. Creating a page leaves titles in place.
-2. Adjust the checks or choose **Select all**. Select **Create 1 page** or the displayed count once. Library creates missing parent folders as needed.
-3. Review the result. Use **Choose more pages** for pages you left unchecked. In the source build, this says **Choose pages** if none exist. **Library: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
+1. Review the paths. **Open** displays a recognized page. If another note occupies the destination, Indy leaves it untouched. Check the path before trying again. With custom folders, **Titles** and **Page** show separate locations. Creating a page leaves titles in place.
+2. Adjust the checks or choose **Select all**. Select **Create 1 page** or the displayed count once. Indy creates missing parent folders as needed.
+3. Review the result. Use **Choose more pages** for pages you left unchecked. In the source build, this says **Choose pages** if none exist. **Indy: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
 
 ![Your library is ready with collection and page counts, Open actions and Add a title](../images/setup-ready.png)
 
@@ -160,7 +160,7 @@ On **Your library is ready**, select **Done**, **Open** beside a page or **Add a
 
 ## Change or reconnect a collection
 
-On a new installation, **Existing folder** marks a suggested path you can keep, change or clear. On upgrade, Library keeps your saved assignments and any collections you left blank. If an older settings file has no folder choices, Library continues using the standard folders that already exist until you save a selection. It leaves the notes in place.
+On a new installation, **Existing folder** marks a suggested path you can keep, change or clear. On upgrade, Indy keeps your saved assignments and any collections you left blank. If an older settings file has no folder choices, Indy continues using the standard folders that already exist until you save a selection. It leaves the notes in place.
 
 **Save folders** stores all selected paths together in the vault’s plugin settings, normally `.obsidian/plugins/jack-library/data.json`. After that, a blank card stays unassigned even if the standard folder exists. Leave at least one folder selected. An unchanged saved selection needs no further save.
 
@@ -169,12 +169,12 @@ On a new installation, **Existing folder** marks a suggested path you can keep, 
 | The titles are in a different folder | Select **Change**, choose the new location and preview it. Save to switch the collection. To switch back, choose the old path again. |
 | **Folder unavailable** | If a folder is still syncing, wait for it to appear in Obsidian. Select **Reconnect** and choose its current location, or **Clear** the card if you no longer use that collection. Resolve every unavailable or overlapping path before saving. |
 | **Your folder choices changed. Review them before saving.** | Select **Review current folders** to replace the draft with the latest saved choices. Reapply the changes you still want and preview again. |
-| **This version of Library can’t edit these folder choices.** | Folder editing is disabled. Open the vault with a version that supports the saved settings. |
-| Library can’t confirm a save | Reopen **Choose folders…** and check which folders are selected before making any further changes. |
+| **This version of Indy can’t edit these folder choices.** | Folder editing is disabled. Open the vault with a version that supports the saved settings. |
+| Indy can’t confirm a save | Reopen **Choose folders…** and check which folders are selected before making any further changes. |
 
 ### What follows the new path?
 
-Library’s title search, existing-note picker, Home, collection views and saved Library searches use the selected folders. New titles go to the selected collection. Reopen any pending add or update if the location changed during review. A recognized note still needs the properties and related files required by the individual action.
+Indy’s title search, existing-note picker, Home, collection views and saved Indy searches use the selected folders. New titles go to the selected collection. Reopen any pending add or update if the location changed during review. A recognized note still needs the properties and related files required by the individual action.
 
 Changing a path leaves notes in their original locations. It also leaves Home at `Library/Library.md` and the collection pages at their own displayed paths. New Bases exports include the selected path in their filters. Check the filters in existing Bases separately or export them again.
 
@@ -191,7 +191,7 @@ The playlist is saved before the picker opens. Closing the picker leaves the lis
 
 Changing the collection folder leaves the original playlist, its `Playlist Source Folder`, Base filters and title links in place. The playlist header can show a folder warning instead of counts and actions. Open **Choose folders…**, select **Change** beside the collection (**Reconnect** if unavailable), choose the original title folder named in the warning and select **Save folders**. Reopen the playlist to see its members and controls. This switches the whole collection back. To keep the new folder selected, [create a separate playlist](../library/playlists.md) there.
 
-Older lists in `Library/Books/Playlists` or `Library/Video Games/Playlists` can stay there when Library can verify their original source. Select that source even if the playlist file itself is elsewhere.
+Older lists in `Library/Books/Playlists` or `Library/Video Games/Playlists` can stay there when Indy can verify their original source. Select that source even if the playlist file itself is elsewhere.
 
 ### Logging in a custom folder
 
@@ -202,4 +202,4 @@ Older lists in `Library/Books/Playlists` or `Library/Video Games/Playlists` can 
 | **Books** | **Update progress…** requires a recognized book that supports progress updates. Completed books don’t offer this action. |
 | **Games** | **Start playing…** applies to `Queue`, `Backlog`, `Wishlist` and `Index`. **Log session…** applies to `In Progress`. For other statuses the log picker can open the note without changing it. |
 
-[Connect metadata services](services.md) · [Add titles](../import/add.md) · [Use Library with Bases](../bases/bases.md)
+[Connect metadata services](services.md) · [Add titles](../import/add.md) · [Use Indy with Bases](../bases/bases.md)

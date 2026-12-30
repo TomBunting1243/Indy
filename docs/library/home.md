@@ -1,10 +1,10 @@
-# Library home and Now
+# Indy home and Now
 
-Run **Library: Open Library home** in Obsidian’s command palette to see current activity and finish history for titles in your selected Movies, TV, Books and Games folders. Home opens `Library/Library.md`. If the note is missing, **Create note** adds it. To create Home and several collection pages together, use [Home and collection pages](../setup/folders.md#home-and-collection-pages). For the first five titles in your queue, use **Library: Open Now** or the Library ribbon icon to reveal the Now pane in the right sidebar.
+Run **Indy: Open Indy home** in Obsidian’s command palette to see current activity and finish history for titles in your selected Movies, TV, Books and Games folders. Home opens `Library/Library.md`. If the note is missing, **Create note** adds it. To create Home and several collection pages together, use [Home and collection pages](../setup/folders.md#home-and-collection-pages). For the first five titles in your queue, use **Indy: Open Now** or the Indy ribbon icon to reveal the Now pane in the right sidebar.
 
-![Library totals, four collection tiles, Search Library and Saved items](../images/home-overview.png)
+![Indy totals, four collection tiles, Search Indy and Saved items](../images/home-overview.png)
 
-## Library
+## Indy
 
 | Control | What it shows or opens |
 | --- | --- |
@@ -14,7 +14,7 @@ Run **Library: Open Library home** in Obsidian’s command palette to see curren
 | **Timeline** | Opens dated activity across the collections. |
 | **Log…** | Opens the picker for recording activity on an existing title. |
 | **Add** | Choose **Movie…**, **Show…**, **Book…** or **Game…** to open its catalog and add sheet. |
-| **Search Library** | Opens search across collections. |
+| **Search Indy** | Opens search across collections. |
 | **Saved items** | Opens saved searches and playlists. |
 
 Obsidian remembers **All** or **Not started** on this device. The **Libraries** chevron by the title opens the page menu, with a check beside the current page and counts for indexed collections. With the count switch focused, use the arrow keys to cycle, Home for **All** or End for **Not started**.
@@ -23,7 +23,7 @@ Obsidian remembers **All** or **Not started** on this device. The **Libraries** 
 
 ### Title menus
 
-Select a title to open its note. On Home, hold Command or Ctrl while opening a title or collection to use a new tab. Right-click or long-press a title on Home or in Now for Obsidian’s file menu. Available Library actions depend on the note type, status and folder.
+Select a title to open its note. On Home, hold Command or Ctrl while opening a title or collection to use a new tab. Right-click or long-press a title on Home or in Now for Obsidian’s file menu. Available Indy actions depend on the note type, status and folder.
 
 | Menu action | Result |
 | --- | --- |
@@ -44,14 +44,14 @@ Select a title to open its note. On Home, hold Command or Ctrl while opening a t
 
 | Card | Contents and controls |
 | --- | --- |
-| **New episodes** | Up to five shows at first, newest air date first. **Latest aired** gives the air date. A count tells you how many episodes are ahead in the same season. **Season … is out** appears when the next season has begun. Library needs viewing progress and a latest regular episode within the past 90 days. |
+| **New episodes** | Up to five shows at first, newest air date first. **Latest aired** gives the air date. A count tells you how many episodes are ahead in the same season. **Season … is out** appears when the next season has begun. Indy needs viewing progress and a latest regular episode within the past 90 days. |
 | **Highlighted lately** | Up to five books with a `Date Last Read` in the last 30 days that aren’t Reading or Completed. **Start reading** changes the book to Reading and moves it into Continue. **Undo** reverses the change. |
 | **Recently added** | Starts with the newest 16 titles by `Date Added`, using the file’s creation day when the property is missing or invalid. **Show 𝑛 more** reveals up to 16 more. From three titles, choose **Covers** or **List**. |
 | **Coming up** | Up to eight entries at first, earliest date first. Includes releases, series debuts and upcoming episodes from today through 30 days ahead. A season premiere can appear up to 180 days ahead. Set `Suppress From Upcoming` to `true` on the title to hide it. |
 
 **See all …** expands New episodes or Coming up. **Show less** restores the shorter list. Empty cards disappear. Coming up skips ordinary release dates for completed or abandoned titles. A returning show can still have an upcoming episode.
 
-Ordinary release dates come from your notes. To get episode schedule updates, connect [TMDB](../setup/services.md) and turn on **Settings → Library → Metadata services → Check for new TV episodes**. This is off by default. Library sends eligible show IDs from the selected TV folder to TMDB daily, including queued and completed shows. Failed checks retry hourly. The schedule is stored on this device. **Checked … days ago** appears from three days onward.
+Ordinary release dates come from your notes. To get episode schedule updates, connect [TMDB](../setup/services.md) and turn on **Settings → Indy → Metadata services → Check for new TV episodes**. This is off by default. Indy sends eligible show IDs from the selected TV folder to TMDB daily, including queued and completed shows. Failed checks retry hourly. The schedule is stored on this device. **Checked … days ago** appears from three days onward.
 
 ## This year and the last twelve months
 
@@ -59,7 +59,7 @@ Ordinary release dates come from your notes. To get episode schedule updates, co
 
 The **… so far** section counts finishes from January 1 through today. **Movies watched**, **Shows finished**, **Books finished** and **Games finished** compare with the same point last year. **Hours of film** adds available runtimes for this year’s watches, rounds to whole hours and gives a weekly average. It appears when the result is positive.
 
-Library uses `Date Completed`, plus movie `Rewatches` and book `Rereads`. A month such as `2025-04` counts in April and sorts after that month’s dated entries. An undated finish contributes no month.
+Indy uses `Date Completed`, plus movie `Rewatches` and book `Rereads`. A month such as `2025-04` counts in April and sorts after that month’s dated entries. An undated finish contributes no month.
 
 - Hover over or focus a bar to preview the month’s breakdown by collection. On a touch screen, drag across the bars and release on a month.
 - Select a bar to replace **Recently finished** with all finishes in that month. On a narrow chart, choose a month from **Last 12 months**. Select the bar again, choose **Last 12 months** on a narrow chart or use **Show recent** for the latest eight finishes, with dates, grades and repeat labels where available.
@@ -67,7 +67,7 @@ Library uses `Date Completed`, plus movie `Rewatches` and book `Rereads`. A mont
 - **Reviews** opens [your reviews](writing.md) at `Library/Reviews.md`. The button appears when a collection has titles or the Reviews note already exists.
 - **Your 2026** appears under **2026 so far** after the first dated finish of the year. The year changes with the calendar.
 
-If a page is missing, check the destination beside Library home and choose **Create page**. **Cancel** leaves the vault unchanged. **Undo** on the creation notice removes an unchanged new page. If another note already uses the path, Library leaves it alone. Check the existing note in Obsidian before deciding whether to move it.
+If a page is missing, check the destination beside Indy home and choose **Create page**. **Cancel** leaves the vault unchanged. **Undo** on the creation notice removes an unchanged new page. If another note already uses the path, Indy leaves it alone. Check the existing note in Obsidian before deciding whether to move it.
 
 ## Your year
 
@@ -85,7 +85,7 @@ For example, **Your 2026** opens `Library/Your 2026.md`. The year switch offers 
 
 ![Two identical lines from Little Women distinguished by Movie and Book and their dates](../images/recap-line.png)
 
-If the recap or the source review changes while you’re choosing a line, Library can refuse to save it. Reopen **Pick a line…** to load the current text. **Undo** in [Recent changes](../help/undo.md) restores the previous recap.
+If the recap or the source review changes while you’re choosing a line, Indy can refuse to save it. Reopen **Pick a line…** to load the current text. **Undo** in [Recent changes](../help/undo.md) restores the previous recap.
 
 ## Annual collection pages (manual setup)
 
@@ -106,7 +106,7 @@ view library-year {"medium":"movie"}
 ```
 ````
 
-Turn on **Settings → Library → Media pages → Interactive Library blocks** and open the note in Reading view. The header counts completed movies from that release year. **Upcoming** counts releases dated today or later. **Add movie** opens the catalog. **Your 2026** opens the recap. To list or rank individual films, embed a Base filtered to the release year below the block.
+Turn on **Settings → Indy → Media pages → Interactive Indy blocks** and open the note in Reading view. The header counts completed movies from that release year. **Upcoming** counts releases dated today or later. **Add movie** opens the catalog. **Your 2026** opens the recap. To list or rank individual films, embed a Base filtered to the release year below the block.
 
 - To add a TV, Books or Games page, create the note in that collection’s selected folder. Use `tv`, `book` or `game` in both `Media Type` and the block’s `medium`.
 - The collection buttons open other pages for the same year. The arrows open the previous or next calendar year when that page exists.
@@ -117,7 +117,7 @@ Turn on **Settings → Library → Media pages → Interactive Library blocks** 
 
 ![Now shows five of seven queued titles and Show 2 more](../images/home-now.png)
 
-**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, creator, network or platform information. Choose the row to open the note. When more titles are queued, **Show 𝑛 more** reveals the next group and **Show fewer** returns to five. **Nothing queued yet** offers **Set up Library**. Add a title to Queue from a collection or title note to populate this list.
+**Up next** combines the four queues. The first five titles appear by numeric `Queue Position`, with unnumbered titles after numbered ones and ties in title order. A row shows the medium and the first available detail from `Next Step`, page progress, creator, network or platform information. Choose the row to open the note. When more titles are queued, **Show 𝑛 more** reveals the next group and **Show fewer** returns to five. **Nothing queued yet** offers **Set up Indy**. Add a title to Queue from a collection or title note to populate this list.
 
 **Recent changes** shows up to three changes from the current session. Use the action beside an entry, such as **Undo**, while available. **See all …** opens the longer list when there are more than three.
 
