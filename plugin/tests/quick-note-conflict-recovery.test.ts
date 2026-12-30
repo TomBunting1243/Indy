@@ -1,5 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MarkdownView, type App, type TFile, type WorkspaceLeaf} from 'obsidian';
+import {captureBookFolderScope} from '../src/book-folder-scope';
+import {openQuickSheet, retainedQuickNoteDraft} from '../src/quick-sheet-modal';
 import {NEWER_EDITOR, UNSAVED_EDITOR} from '../src/editor-write-guard';
 import {captureFolderPersonal, personalNoteActions} from '../src/folder-personal';
 import {splitMediaFrontmatter} from '../src/media-frontmatter';
@@ -343,10 +345,11 @@ function selectedTitle(kind: 'book' | 'movie') {
     const original = '\uFEFF---\r\nType: ' + kind + '\r\nTitle: Glass Lake\r\nStatus: Queue\r\n---\r\n## Notes\r\n\r\nBlue heron.  \r\n';
     const file = h.addFile(root + '/Glass Lake.md', original) as unknown as TFile;
     const disk = () => h.texts.get(file.path)!;
+    const readBinary = vi.fn(async () => new TextEncoder().encode(disk()).buffer);
     Object.assign(h.raw.vault, {
         configDir: '.obsidian',
         getFolderByPath: (path: string) => path === root ? folder : null,
-        readBinary: async () => new TextEncoder().encode(disk()).buffer,
+        readBinary,
     });
     h.raw.metadataCache.getFileCache = () => ({frontmatter: splitMediaFrontmatter(disk()).fm});
     const readSelection = () => ({revision: 1, selection: {version: 1 as const, paths: {[kind]: root}}});
@@ -370,6 +373,27 @@ function selectedTitle(kind: 'book' | 'movie') {
     const panes = [pane('preview', () => original), pane('source', saved), pane('source', editor)];
     Object.assign(h.raw.workspace, {getLeavesOfType: () => panes});
     const process = h.raw.vault.process;
+    Object.assign(h.raw.metadataCache, {on: h.raw.vault.on, offref: h.raw.vault.offref});
+    const quickNote = vi.spyOn(actions, 'quickNote');
+    const inline = async () => {
+        const sheet = openQuickSheet({app, file, kind, actions: {...actions, supports: name => name === 'note:note'}, live: alive, runtimeActive: alive,
+            bookScope: kind === 'book' ? captureBookFolderScope(app.vault, readSelection) : undefined,
+            primary: null, images: {display: () => null}})!;
+        const root = sheet.contentEl, input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Quick note"]')!;
+        await vi.waitFor(() => expect(input.disabled).toBe(false));
+        const button = (name: string) => [...root.querySelectorAll('button')].find(b => b.textContent === name);
+        const type = (value: string) => {
+            input.focus();
+            input.value = value;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+        };
+        const review = async (choice = 'Save draft') => {
+            button('Review draft')!.click();
+            await vi.waitFor(() => expect(button(choice)).toBeDefined());
+            return button(choice)!;
+        };
+        return {root, input, type, button, review, close: () => sheet.close()};
+    };
     const publish = vi.spyOn(h.raw.vault, 'process');
     const conflict = (when: 'before' | 'during') => {
         const next = saved() + 'The bird returns at dusk.\n';
@@ -382,7 +406,17 @@ function selectedTitle(kind: 'book' | 'movie') {
         return next;
     };
     return {
-        original, disk, editor, conflict, publish, writes: h.writes,
+        original, disk, editor, conflict, publish, writes: h.writes, inline, quickNote, file, process,
+        readBinary, retained: () => retainedQuickNoteDraft(app, file),
+        refusedDraft: async (value = draft) => {
+            const view = await inline();
+            conflict('before');
+            view.type(value);
+            view.input.blur();
+            await vi.waitFor(() => expect(view.button('Review draft')).toBeDefined());
+            return view;
+        },
+        peerSave: (text: string) => {h.texts.set(file.path, text); pending = undefined;},
         save: () => actions.quickNote!(file, 'Watch the reflection.', original),
         open: () => actions.noteControls(file, 'note'),
         cancelAfterWrite: () => publish.mockImplementationOnce(async (target, change) => {
@@ -398,7 +432,223 @@ function selectedTitle(kind: 'book' | 'movie') {
     };
 }
 
+it.each(['blocked', 'restored', 'refused'])('keeps Movie Undo only for a known original after a %s second save', async outcome => {
+    const f = selectedTitle('movie');
+    await f.save();
+    const first = f.disk(), [entry] = recentChanges();
+    let current = true;
+    if (outcome === 'refused') f.conflict('before');
+    else {
+        const {process} = f;
+        f.publish.mockImplementationOnce(async (target, change) => {
+            const result = await process(target, change);
+            current = false; // Only this second request expires. The session and the first Undo stay live.
+            if (outcome === 'blocked') f.conflict('before');
+            return result;
+        });
+    }
+    const second = f.quickNote(f.file, 'Follow the reeds.', first, () => current);
+    if (outcome === 'blocked') {
+        await expect(second).rejects.toMatchObject({hasPartialWrites: true, cause: Error(NEWER_EDITOR)});
+        expect(f.disk()).toContain('> Follow the reeds.');
+    } else {
+        if (outcome === 'restored') await expect(second).rejects.toBeInstanceOf(ProductionEditCancelledError);
+        else await expect(second).rejects.toThrow(UNSAVED_EDITOR);
+        expect(f.disk()).toBe(first);
+    }
+    f.peerSave(first);
+    const count = f.writes.length;
+    await undoRecent(entry.id);
+    if (outcome === 'blocked') {
+        expect(f.writes).toHaveLength(count);
+        expect(f.disk()).toBe(first);
+        expect(recentChanges()).toMatchObject([{id: entry.id, stale: true}]);
+    } else expect(f.disk()).toBe(f.original);
+});
+
 describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', kind => {
+    it('reviews a retained inline draft after a prose edit and restores the reviewed file on Undo', async () => {
+        const f = selectedTitle(kind), first = await f.refusedDraft();
+        expect(first.input.value).toBe(draft);
+        first.close();
+        expect(first.root.textContent).toContain('Copy your draft');
+        first.close();
+        expect(first.root.isConnected).toBe(false);
+        f.reconcile();
+        const reviewed = f.disk(), next = await f.inline();
+        expect(next.input.value).toBe(draft);
+        expect(next.root.textContent).toContain('unsaved changes in another editor');
+        next.input.focus();
+        next.input.blur();
+        const save = await next.review();
+        expect(next.root.textContent).toContain('Saved Quick note');
+        expect(next.root.textContent).toContain('Empty');
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        expect(f.writes).toEqual([]);
+        save.click();
+        save.click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        expect(f.quickNote).toHaveBeenCalledTimes(2);
+        expect(f.quickNote).toHaveBeenLastCalledWith(f.file, draft, reviewed, expect.any(Function));
+        expect(f.disk()).toBe(writeQuickNote(reviewed, draft));
+        expect(f.disk()).toContain('The bird returns at dusk.');
+        next.close();
+        await undoRecent(recentChanges()[0].id);
+        expect(f.disk()).toBe(reviewed);
+        expect(f.writes).toHaveLength(2);
+    });
+
+    it('requires explicit replacement of a changed Quick note, even for an empty draft', async () => {
+        const f = selectedTitle(kind), original = writeQuickNote(f.original, 'First thought');
+        f.peerSave(original);
+        const first = await f.refusedDraft('');
+        first.close();
+        first.close();
+        const peer = '<strong>Different</strong> & [[Lake]]', reviewed = writeQuickNote(original, peer);
+        f.peerSave(reviewed);
+        const next = await f.inline();
+        expect(next.input.value).toBe('');
+        const replace = await next.review('Replace saved Quick note');
+        expect(next.button('Save draft')).toBeUndefined();
+        expect(next.root.textContent).toContain(peer);
+        expect(next.root.textContent).toContain('Compare');
+        expect(next.root.querySelector('strong')).toBeNull();
+        next.input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', metaKey: true, bubbles: true}));
+        next.close();
+        expect(next.root.isConnected).toBe(true);
+        expect(f.retained()).toMatchObject({before: original, value: ''});
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        replace.click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        next.close();
+        expect(f.disk()).toBe(writeQuickNote(reviewed, ''));
+        await undoRecent(recentChanges()[0].id);
+        expect(f.disk()).toBe(reviewed);
+    });
+
+    it('invalidates a late read, an older sheet’s choice and its close after new input', async () => {
+        const f = selectedTitle(kind), first = await f.refusedDraft();
+        f.peerSave(f.original);
+        const save = await first.review(), next = await f.inline();
+        let release!: () => void;
+        const delay = new Promise<void>(resolve => {release = resolve;});
+        f.readBinary.mockImplementationOnce(async () => {await delay; return new TextEncoder().encode(f.original).buffer;});
+        next.button('Review draft')!.click();
+        next.type('Newer thought');
+        release();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(next.button('Save draft')).toBeUndefined();
+        save.click();
+        first.close();
+        next.input.blur();
+        expect(f.retained()).toMatchObject({value: 'Newer thought', before: f.original});
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        (await next.review()).click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        expect(f.disk()).toBe(writeQuickNote(f.original, 'Newer thought'));
+        expect(f.writes).toHaveLength(1);
+        next.close();
+    });
+
+    it('does not drain an earlier sheet that loaded the draft just before the conflict', async () => {
+        const f = selectedTitle(kind), first = await f.inline();
+        first.type('Old draft');
+        f.conflict('before');
+        const second = await f.inline();
+        first.input.blur();
+        await vi.waitFor(() => expect(first.button('Review draft')).toBeDefined());
+        f.peerSave(f.original);
+        first.type('Latest draft');
+        second.close();
+        const reopened = await f.inline();
+        expect(reopened.input.value).toBe('Latest draft');
+        expect(f.writes).toEqual([]);
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        first.close();
+        first.close();
+        reopened.close();
+        reopened.close();
+    });
+
+    it('guards a pending retry against new input and waits for it before reading again', async () => {
+        const f = selectedTitle(kind), view = await f.refusedDraft();
+        f.reconcile();
+        let release!: () => void;
+        const delay = new Promise<void>(resolve => {release = resolve;});
+        f.publish.mockImplementationOnce(async (target, change) => {await delay; return f.process(target, change);});
+        (await view.review()).click();
+        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+        view.type('New thought');
+        const reads = f.readBinary.mock.calls.length;
+        view.button('Review draft')!.click();
+        expect(f.readBinary).toHaveBeenCalledTimes(reads);
+        release();
+        await vi.waitFor(() => expect(view.button('Save draft')).toBeDefined());
+        expect(f.writes).toEqual([]);
+        expect(f.retained()).toMatchObject({value: 'New thought', before: f.original});
+        view.button('Save draft')!.click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        expect(f.disk()).toContain('> New thought');
+        view.close();
+    });
+
+    it('requires a fresh review after even a BOM-only change and refuses ambiguous text', async () => {
+        const f = selectedTitle(kind), view = await f.refusedDraft();
+        f.peerSave(f.original.slice(1));
+        const stale = await view.review();
+        f.file.stat.mtime++;
+        stale.click();
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        const save = await view.review();
+        f.peerSave(f.original);
+        save.click();
+        await vi.waitFor(() => expect(view.button('Review draft')).toBeDefined());
+        expect(f.retained()).toMatchObject({value: draft, before: f.original});
+        f.peerSave(writeQuickNote(f.original, 'Saved') + '## Quick note\r\n\r\nConflicting text\r\n');
+        view.button('Review draft')!.click();
+        await vi.waitFor(() => expect(view.button('Review draft')?.disabled).toBe(false));
+        expect(view.button('Replace saved Quick note')).toBeUndefined();
+        expect(view.button('Save draft')).toBeUndefined();
+        expect(f.writes).toEqual([]);
+        expect(view.input.value).toBe(draft);
+        view.close();
+        view.close();
+    });
+
+    it('keeps review protection while retrying and consumes a matching no-op without Undo', async () => {
+        const f = selectedTitle(kind), view = await f.refusedDraft('Already here');
+        const reviewed = writeQuickNote(f.original, 'Already here');
+        f.peerSave(reviewed);
+        const replace = await view.review('Replace saved Quick note');
+        f.conflict('before');
+        replace.click();
+        view.close();
+        await vi.waitFor(() => expect(view.root.textContent).toContain('Copy your draft'));
+        expect(f.retained()?.value).toBe('Already here');
+        view.close();
+        f.peerSave(reviewed);
+        const next = await f.inline();
+        (await next.review('Replace saved Quick note')).click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        next.close();
+        expect(f.writes).toEqual([]);
+        expect(recentChanges()).toEqual([]);
+    });
+
+    it('still autosaves ordinary input and never offers review for a formatting refusal', async () => {
+        const f = selectedTitle(kind), view = await f.inline();
+        view.type('Ordinary edit');
+        view.input.blur();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        view.type('## Heading');
+        view.input.blur();
+        await vi.waitFor(() => expect(view.root.textContent).toContain('Couldn’t save'));
+        expect(view.button('Review draft')).toBeUndefined();
+        expect(f.disk()).toBe(writeQuickNote(f.original, 'Ordinary edit'));
+        view.close();
+        view.close();
+    });
+
     it.each(['before', 'during'] as const)('refuses Save when a second pane changes %s publication', async when => {
         const f = selectedTitle(kind);
         const pending = f.conflict(when);

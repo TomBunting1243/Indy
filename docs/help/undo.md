@@ -51,7 +51,10 @@ When **Discard changes?** appears, **Keep editing** returns to your draft. **Dis
 
 ![Character Limit Quick note after an unconfirmed save, with Copy draft and Discard draft](../images/undo-draft.png)
 
-If **Quick note** reports unsaved changes in another editor, copy the draft before closing the sheet. Finish or discard the edits in the other pane, then reopen **Quick note** and compare the saved text with your copy. **Undo** also stops if a pane has newer edits.
+If **Quick note** reports unsaved changes in another editor, save or discard the edits in that pane. **Undo** also stops if a pane has newer edits.
+
+- In **Quick actions** for a book or movie in a custom folder, choose **Review draft**. Compare **Saved Quick note** with your draft. Choose **Save draft** if the saved Quick note is unchanged, or **Replace saved Quick note** only if you want to overwrite the changed text. An empty draft clears it. You can reopen Quick actions in the same session to review the draft. Copy it before closing if you need it later.
+- In the separate **Quick note** window, choose **Copy draft** before closing. Reopen **Quick note** and compare the saved text with your copy before editing.
 
 If Quick note reports **Couldn't confirm the save** or a TV review says **This draft may be the only copy**, keep the sheet open.
 

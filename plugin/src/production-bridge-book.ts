@@ -444,7 +444,7 @@ export class BookProductionBridge implements ProductionBridge {
                 verify();
                 const note = await this.scopedNote(file, bookFolder);
                 verify();
-                if (before !== undefined && before !== note.before && before !== withoutBom(note.before)) {
+                if (before !== undefined && before !== note.before && (runtimeActive?.exactBefore || before !== withoutBom(note.before))) {
                     throw new Error('Library: the Book changed; reopen Quick note');
                 }
                 return this.saveScoped({...note, replace: note.replaceQuickNote}, writeQuickNote(note.before, value),

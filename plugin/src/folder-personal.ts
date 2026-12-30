@@ -8,7 +8,7 @@ import {preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatt
 import {isScopedMovieChild, isScopedMovieNote} from './movie-note-eligibility';
 import {withoutBom} from './note-bom';
 import {ProductionEditCancelledError, ProductionEdits} from './production-edits';
-import type {HeaderActions} from './page-header';
+import type {HeaderActions, QuickNoteGuard} from './page-header';
 import {resolveProperty} from './props';
 import {captureQuickNoteOwner, QuickNoteModal} from './quick-note-modal';
 import {readQuickNote, writeQuickNote} from './quick-note-text';
@@ -27,7 +27,7 @@ export interface FolderPersonal {
     saveConnection?(ticket: object): Promise<unknown>;
     saveReviewedTitle?(ticket: object): Promise<unknown>;
     favorite(on: boolean): Promise<unknown>;
-    quickNote(value: string, before?: string, runtimeActive?: () => boolean): Promise<unknown>;
+    quickNote(value: string, before?: string, runtimeActive?: QuickNoteGuard): Promise<unknown>;
     openQuickNote(invoking?: HTMLElement): Promise<unknown>;
 }
 
@@ -203,7 +203,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             }
         };
 
-        const save = (action: {connection: object} | {ticket: object} | {favorite: boolean} | {value: string; before?: string; modal?: boolean}, runtime?: () => boolean) =>
+        const save = (action: {connection: object} | {ticket: object} | {favorite: boolean} | {value: string; before?: string; modal?: boolean}, runtime?: QuickNoteGuard) =>
             exclusive(file, async () => {
                 check(runtime);
                 const [before, {parseDocument}] = await readForEdit();
@@ -225,7 +225,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     after = preserveMediaFrontmatter(before, {...fm, [spelling ?? 'Favorite']: on}, body);
                     label = on ? 'Added to favourites' : 'Removed from favourites';
                 } else {
-                    if (action.before !== undefined && action.before !== before && (action.modal || action.before !== withoutBom(before))) throw changed();
+                    if (action.before !== undefined && action.before !== before && (action.modal || runtime?.exactBefore || action.before !== withoutBom(before))) throw changed();
                     const value = action.value;
                     if (typeof value !== 'string' || value.includes('\0') || /\p{Cs}|\r(?!\n)/u.test(value)) throw ambiguous();
                     quickValue(before);
@@ -233,7 +233,10 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     if (words(quickValue(after)) !== words(value)) throw new Error('Library: check the Quick note formatting before saving.');
                     label = file.basename + ' · quick note saved';
                 }
-                if (after === before) return;
+                if (after === before) {
+                    if (runtime?.exactBefore && !editorsAgree(app, file, before)) throw Error(UNSAVED_EDITOR);
+                    return;
+                }
                 inspect(after, parseDocument);
                 check(runtime);
                 if (review) await review.verify();
@@ -261,7 +264,11 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                 }
                 catch (stale) {
                     try {await publish(after, before, original, restoreConflict);}
-                    catch (error) {throw uncertain(error);}
+                    catch (error) {
+                        // Even a refusal before the restore callback leaves the acknowledged save in doubt.
+                        receipts.delete(file);
+                        throw uncertain(error);
+                    }
                     throw stale;
                 }
 
