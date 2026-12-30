@@ -1,3 +1,4 @@
+import {ProductionEdits} from '../src/production-edits';
 import {readFileSync} from 'node:fs';
 import * as feedback from '../src/save-feedback';
 import {bindWishlist} from '../src/wishlist';
@@ -383,6 +384,21 @@ describe('Game sheet clarity', () => {
     });
 });
 
+async function dismissFailedFinish(pending: Promise<unknown>, uncertain = false) {
+    await vi.waitFor(() => expect(document.body.textContent).toContain(
+        uncertain ? 'Couldn’t confirm the save' : 'Couldn’t finish this playthrough'));
+    expect(primary().disabled).toBe(uncertain);
+    if (uncertain) {
+        type(actionSelector, 'session');
+        type('input[type=number]', '1');
+        expect(primary().disabled).toBe(true);
+        primary().dispatchEvent(new MouseEvent('click'));
+    }
+    document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+    discardDraft();
+    expect(await pending).toBeUndefined();
+}
+
 describe('Finish this playthrough within the scoped Game session sheet', () => {
     it('leaves Finish out of ordinary session sheets and a conflicting scoped note', async () => {
         const f = fixture(), before = startedBytes().replace('Status: In Progress', 'Status: In Progress\r\nQueue Position: 3');
@@ -416,6 +432,22 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         expect(recentChanges()).toEqual([]);
     });
 
+    it('retries a date-only finish after a refusal before the transform', async () => {
+        const f = fixture(), before = sessionBytes(), file = f.addFile(before);
+        const pending = f.bridge().playInFolder(file, f.scope(), 'session');
+        await chooseFinish();
+        vi.spyOn(f.raw.vault, 'process').mockRejectedValueOnce(new Error('Busy'));
+        primary().click();
+        await vi.waitFor(() => expect(primary().disabled).toBe(false));
+        expect(f.writes).toEqual([]);
+        expect(f.texts.get(path)).toBe(before);
+        primary().click();
+        const undo = await pending as () => Promise<void>;
+        expect(f.writes).toHaveLength(1);
+        await undo();
+        expect(f.texts.get(path)).toBe(before);
+    });
+
     it('rereads the original after confirmation and refuses changed bytes before requesting a write', async () => {
         const f = fixture(), before = sessionBytes(), file = f.addFile(before);
         const process = vi.spyOn(f.raw.vault, 'process');
@@ -424,7 +456,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         const changed = before.replace('A session', 'A more recent thought');
         f.texts.set(path, changed);
         primary().click();
-        await expect(pending).rejects.toThrow(/Game changed/u);
+        await dismissFailedFinish(pending);
         expect(f.read.mock.calls.map(([target]) => target)).toEqual([file, file]);
         expect(process).not.toHaveBeenCalled();
         expect(f.texts.get(path)).toBe(changed);
@@ -449,7 +481,7 @@ describe('Finish this playthrough within the scoped Game session sheet', () => {
         if (change === 'replacement') f.addFile(before);
         if (change === 'stamp') file.stat.mtime++;
         wait.release();
-        await expect(pending).rejects.toThrow();
+        await dismissFailedFinish(pending);
         expect(process).not.toHaveBeenCalled();
         expect(f.texts.get(path)).toBe(before);
         expect(recentChanges()).toEqual([]);
@@ -1128,7 +1160,8 @@ describe.each([...modes, 'finish'] as const)('%s publication and exact recovery'
             });
             const pending = f.bridge().playInFolder(file, f.scope(), mode);
             await submit(action);
-            await expect(pending).rejects.toThrow();
+            if (action === 'finish') await dismissFailedFinish(pending);
+            else await expect(pending).rejects.toThrow();
             expect(f.texts).toEqual(initial);
             expect(f.writes).toEqual([]);
             expect(recentChanges()).toEqual([]);
@@ -1146,7 +1179,8 @@ describe.each([...modes, 'finish'] as const)('%s publication and exact recovery'
         if (scenario === 'moved') file.path = root + '/Renamed.md';
         const expected = new Map(f.texts);
         await submit(action);
-        await expect(pending).rejects.toThrow();
+        if (action === 'finish') await dismissFailedFinish(pending);
+        else await expect(pending).rejects.toThrow();
         expect(f.writes).toEqual([]);
         expect(f.texts).toEqual(expected);
         expect(recentChanges()).toEqual([]);
@@ -1185,11 +1219,13 @@ describe.each([...modes, 'finish'] as const)('%s publication and exact recovery'
                 return;
             }
             if (scenario === 'revision' || scenario === 'unload') {
-                await expect(pending).rejects.toThrow();
+                if (action === 'finish') await dismissFailedFinish(pending);
+                else await expect(pending).rejects.toThrow();
                 expect(f.texts.get(path)).toBe(before);
                 expect(f.writes.map(write => write.content)).toEqual([after, before]);
             } else {
-                await expect(pending).rejects.toMatchObject({hasPartialWrites: true});
+                if (action === 'finish') await dismissFailedFinish(pending, true);
+                else await expect(pending).rejects.toMatchObject({hasPartialWrites: true});
                 expect(f.writes).toHaveLength(1);
                 expect(f.texts.get(path)).toBe(scenario === 'newer edit' ? after + ' External edit' : after);
             }
@@ -1210,7 +1246,8 @@ describe.each([...modes, 'finish'] as const)('%s publication and exact recovery'
         });
         const pending = f.bridge().playInFolder(file, f.scope(), mode);
         await submit(action);
-        await expect(pending).rejects.toMatchObject({hasPartialWrites: true});
+        if (action === 'finish') await dismissFailedFinish(pending, true);
+        else await expect(pending).rejects.toMatchObject({hasPartialWrites: true});
         expect(f.writes.map(write => write.content)).toEqual([after]);
         expect(f.texts.get(path)).toBe(after + ' Handwritten');
         expect(pulse).not.toHaveBeenCalled();
@@ -1370,4 +1407,203 @@ it.each(['finish', 'complete'] as const)('keeps a %s Review editable when it con
     expect(primary().disabled).toBe(false);
     primary().click();
     expect(await pending).toMatchObject({mode, review: '> Playthrough 7 was terrific.'});
+});
+
+describe('Finish playthrough drafts', () => {
+    function open(status = false, edit = (text: string) => text, cachedStatus?: string) {
+        const f = fixture();
+        const before = edit(applyLibraryGameEdit(withoutBom(sessionBytes()),
+            {mode: 'session', date: '2026-12-03', hours: '0.5', notes: 'Found the gate'}, today));
+        const file = f.addFile(before, legacy + '/Signal.md');
+        Object.assign(f.raw.metadataCache, {getFileCache: () => ({frontmatter: cachedStatus ? {Type: 'game', Status: cachedStatus} : splitMediaFrontmatter(before).fm})});
+        const actions = new GameProductionBridge({
+            app: f.app, kindOf: () => 'game', edits: new ProductionEdits(f.app),
+            playSheet: f.playSheet, alive: () => true, today: () => today,
+        }).actions({} as never);
+        const pending = status ? actions.setStatus!(file, 'Completed') : actions.playthrough!(file, 'finish');
+        return {...f, before, file, pending};
+    }
+
+    it.each(['Backlog', 'Completed'])('uses the active note for Finished when the cache still says %s', async cached => {
+        const f = open(true, text => text.replaceAll(today, '2026-12-10'), cached);
+        await vi.waitFor(() => expect(f.playSheet).toHaveBeenCalledOnce());
+        expect(f.playSheet.mock.calls[0][1]).toBe('finish');
+        type('input[type=date]', '2026-12-06');
+        type('[aria-label="Review"]', 'A narrow escape');
+        expect(primary().disabled).toBe(true);
+        expect(document.body.textContent).toContain('played on 10 Dec 2026');
+        expect(f.writes).toEqual([]);
+        type('input[type=date]', '2026-12-10');
+        primary().click();
+        await f.pending;
+        expect(f.writes).toHaveLength(1);
+        expect(f.texts.get(f.file.path)).toContain('A narrow escape');
+    });
+
+    it.each(['In Progress', 'Backlog'])('keeps Log finished for an unplayed note with cached status %s', async cached => {
+        const f = open(true, () => withoutBom(fresh()), cached);
+        await vi.waitFor(() => expect(f.playSheet).toHaveBeenCalledOnce());
+        expect(f.playSheet.mock.calls[0][1]).toBe('complete');
+        await shown('Log finished');
+        primary().click();
+        await f.pending;
+        const {body, fm} = splitMediaFrontmatter(f.texts.get(f.file.path)!);
+        expect(parseGameRuns(body, fm)).toMatchObject([{status: 'Completed', started: '', ended: today}]);
+    });
+
+    it('leaves an already finished game alone even when the cache says it is running', async () => {
+        const f = open(true, text => applyLibraryGameEdit(text, {mode: 'finish', date: today}, today), 'In Progress');
+        f.playSheet.mockResolvedValueOnce(null);
+        expect(await f.pending).toBeUndefined();
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it.each([
+        ['picker', 'history'], ['picker', 'mirror'],
+        ['direct', 'history'], ['direct', 'mirror'], ['direct', 'missing run'],
+    ])('refuses %s finish before opening the sheet (%s)', async (route, conflict) => {
+        const picker = route === 'picker';
+        const f = open(picker, text => {
+            if (conflict === 'missing run') return withoutBom(fresh());
+            const changed = text.replace('Status: In Progress', 'Status: Backlog');
+            return conflict === 'history' ? changed.replace('status: In Progress', 'status: Backlog') : changed;
+        }, picker ? 'Backlog' : 'In Progress');
+        f.playSheet.mockResolvedValueOnce(null);
+        await expect(f.pending).rejects.toThrow(/playthrough/iu);
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it('does not open Finished on a replacement file after reading', async () => {
+        const f = open(true);
+        f.addFile(f.before, f.file.path);
+        await expect(f.pending).rejects.toThrow();
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it.each(['refused', 'uncertain'] as const)('keeps %s feedback with Save and date guidance with Finished', async outcome => {
+        const f = fixture(), file = f.addFile(sessionBytes());
+        document.body.classList.add('is-mobile');
+        cleanups.push(() => document.body.classList.remove('is-mobile'));
+        const pending = openGameSheet(f.app, finishSheet, {}, file, 'finish', today,
+            {started, finishFrom: today, saveFinish: async () => outcome});
+        const save = primary(), footer = save.parentElement!;
+        expect(footer.classList.contains('library-mobile-sheet-footer')).toBe(true);
+        expect(footer.classList.contains('library-game-session-actions')).toBe(true);
+        type('input[type=date]', '2026-12-08');
+        const hint = document.querySelector('.library-quick-dates [role=status]')!;
+        expect(hint.textContent).toContain('11 Dec 2026');
+        const status = footer.querySelector('[role=status]');
+        expect(status?.textContent).toBe('');
+        type('input[type=date]', today);
+        type('[aria-label="Review"]', 'One more crossing');
+        save.click();
+        await vi.waitFor(() => expect(status?.textContent).toContain(outcome === 'refused' ? 'Couldn’t finish' : 'Check the game note'));
+        expect(hint.textContent).toBe('');
+        expect(save.disabled).toBe(outcome === 'uncertain');
+        expect(document.querySelector('textarea')!.value).toBe('One more crossing');
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        discardDraft();
+        expect(await pending).toBeNull();
+    });
+
+    it.each([false, true])('keeps both fields across a backfill, refusal and retry (status %s)', async status => {
+        const f = open(status);
+        await shown('Finish playthrough');
+        type('[aria-label="Review"]', 'An intricate labyrinth');
+        type('[aria-label="Notes"]', 'Left via the skylight');
+        const date = document.querySelector<HTMLInputElement>('input[type=date]')!;
+        document.querySelector<HTMLButtonElement>('.is-day-earlier')!.click();
+        expect(date.value).toBe('2026-12-10');
+        expect(primary().disabled).toBe(true);
+        expect(date.getAttribute('aria-invalid')).toBe('true');
+        const hint = document.getElementById(date.getAttribute('aria-describedby')!)!;
+        expect(hint.getAttribute('role')).toBe('status');
+        expect(hint.textContent).toContain('11 Dec 2026');
+        expect(f.writes).toEqual([]);
+        type('input[type=date]', today);
+        const process = vi.spyOn(f.raw.vault, 'process').mockRejectedValueOnce(new Error('Busy'));
+        primary().click();
+        expect(primary().textContent).toBe('Saving…');
+        expect(date.closest<HTMLElement>('.modal')!.inert).toBe(true);
+        primary().dispatchEvent(new MouseEvent('click'));
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        await vi.waitFor(() => expect(primary().disabled).toBe(false));
+        expect(process).toHaveBeenCalledOnce();
+        expect(date.closest<HTMLElement>('.modal')!.inert).toBe(false);
+        expect(f.texts.get(f.file.path)).toBe(f.before);
+        primary().click();
+        const undo = await f.pending as () => Promise<void>;
+        expect(f.writes).toHaveLength(1);
+        const saved = f.texts.get(f.file.path)!;
+        expect(saved.match(/An intricate labyrinth/gu)).toHaveLength(1);
+        expect(saved.match(/Left via the skylight/gu)).toHaveLength(1);
+        const {fm, body} = splitMediaFrontmatter(saved);
+        expect(parseGameRuns(body, fm)).toMatchObject([{status: 'Completed', hours: 1.75, ended: today}]);
+        await undo();
+        expect(f.texts.get(f.file.path)).toBe(f.before);
+    });
+
+    it.each(['journal', 'ledger', 'mirror', 'start'])('uses the latest applicable date from the %s', async source => {
+        const f = open(false, text => {
+            if (source === 'start') return withoutBom(startedBytes());
+            const {body} = splitMediaFrontmatter(text);
+            const properties = text.slice(0, -body.length);
+            if (source === 'journal') return properties.replaceAll(today, '2026-12-05') + body;
+            const earlier = body.replaceAll(today, '2026-12-05');
+            if (source === 'ledger') return properties + earlier;
+            return properties.replaceAll(today, '2026-12-05').replace('Last Session Date: 2026-12-03',
+                'Last Session Date: ' + today) + earlier;
+        });
+        await shown('Finish playthrough');
+        document.querySelector<HTMLButtonElement>('.library-quick-date-presets button:last-child')!.click();
+        if (source === 'start') type('input[type=date]', '2026-11-24');
+        expect(primary().disabled).toBe(true);
+        expect(document.body.textContent).toContain(source === 'start' ? 'started on 25 Nov 2026' : 'played on 11 Dec 2026');
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        discardDraft();
+        await f.pending;
+        expect(f.writes).toEqual([]);
+    });
+
+    it('refuses a competing session and leaves the newer note and draft intact', async () => {
+        const f = open();
+        await shown('Finish playthrough');
+        type('[aria-label="Notes"]', 'Return for the hidden room');
+        const newer = applyLibraryGameEdit(f.before, {mode: 'session', date: today, hours: 1, notes: 'Another route'}, today);
+        f.texts.set(f.file.path, newer);
+        primary().click();
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Couldn’t finish'));
+        expect(document.querySelector<HTMLTextAreaElement>('[aria-label="Notes"]')!.value).toBe('Return for the hidden room');
+        expect(primary().disabled).toBe(false);
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        discardDraft();
+        await f.pending;
+        expect(f.texts.get(f.file.path)).toBe(newer);
+        expect(f.writes).toEqual([]);
+    });
+
+    it.each(['rejection', 'wrong bytes'])('blocks another save after publication without confirmation (%s)', async failure => {
+        const f = open(), process = f.raw.vault.process;
+        vi.spyOn(f.raw.vault, 'process').mockImplementationOnce(async (file, change) => {
+            await process(file, change);
+            if (failure === 'rejection') throw new Error('Interrupted');
+            return f.before;
+        });
+        await shown('Finish playthrough');
+        type('[aria-label="Review"]', 'Towering finale');
+        primary().click();
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Check the game note'));
+        expect(document.querySelector('textarea')!.value).toBe('Towering finale');
+        type('[aria-label="Notes"]', 'On the roof');
+        expect(primary().disabled).toBe(true);
+        primary().dispatchEvent(new MouseEvent('click'));
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        discardDraft();
+        await f.pending;
+        expect(f.writes).toHaveLength(1);
+        expect(recentChanges()).toEqual([]);
+    });
 });

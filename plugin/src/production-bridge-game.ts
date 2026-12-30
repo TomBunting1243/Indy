@@ -1,3 +1,4 @@
+import {withGameFinish} from './game-finish-save';
 import {logPulseFor} from './log-saved-pulse';
 import {reconcileMarkdownGrade} from './markdown-grade';
 import {titlePlaylistEntry, type TitlePlaylistFolder} from './title-playlist-entry';
@@ -144,12 +145,12 @@ export class GameProductionBridge implements ProductionBridge {
             setStatus: async (file, value) => {
                 if (readGameFolderRevision && value === 'In Progress') return scopedStart(file, true);
                 const check = game(file);
+                if (value === 'Completed') return this.play(file, 'set-finished', check);
                 const fm = this.fm(file), stored = fm.Status ?? fm.status, current = typeof stored === 'string' ? stored : '';
 
                 if (value === current) return undefined;
 
                 if (value === 'In Progress' && current !== 'In Progress') return this.play(file, 'start', check);
-                if (value === 'Completed' && current !== 'Completed') return this.play(file, current === 'In Progress' ? 'finish' : 'complete', check);
                 if (current.replace(/["*]/gu, '').split('·')[0].trim() === 'In Progress') throw Error('Finish or abandon the active playthrough first.');
                 assertWishlistDestination(app, 'game', value);
                 // The menu and cache can both predate a start. Check the actual
@@ -346,20 +347,20 @@ export class GameProductionBridge implements ProductionBridge {
     }
 
     /** One playthrough action. Discard of a generated legacy block uses the same guarded writer as modern notes. */
-    private async play(file: TFile, mode: LibraryGameMode, check: Forward, preset?: Partial<LibraryGameDraft>, writer?: ProductionEdits): Promise<unknown> {
+    private async play(file: TFile, requested: LibraryGameMode | 'set-finished', check: Forward, preset?: Partial<LibraryGameDraft>, writer?: ProductionEdits): Promise<unknown> {
         const logged = logPulseFor();
         // The Add handoff has no existing-note Start authority from the rendered header.
-        if (mode === 'start' && this.deps.readGameFolderRevision) throw new Error('Library: open the Game note to start playing');
+        if (requested === 'start' && this.deps.readGameFolderRevision) throw new Error('Library: open the Game note to start playing');
         const {app, edits} = this.deps, path = file.path;
         const [before, {applyLibraryGameEdit, assertGameActionFields, prepareLegacyGameHistory, DISCARD_STATUSES,
-            hasLegacyPlaythroughs, legacyGameDiscard, journalDates, gameReviewError}] = await Promise.all([app.vault.read(file), import('./game-library-edits')]);
+            hasLegacyPlaythroughs, legacyGameDiscard, journalDates, playedDays, historyLocation, gameReviewError}] = await Promise.all([app.vault.read(file), import('./game-library-edits')]);
         check(before);
         const checkBeforeOpen = () => {
             check();
             if (!this.deps.alive() || file.path !== path || app.vault.getFileByPath(path) !== file) throw new Error(GONE);
         };
         checkBeforeOpen();
-        if (hasLegacyPlaythroughs(before) && mode === 'discard') {
+        if (hasLegacyPlaythroughs(before) && requested === 'discard') {
             const current = () => this.deps.alive() && file.path === path && app.vault.getFileByPath(path) === file && this.deps.kindOf(file) === 'game';
             if (!current()) throw new Error(GONE);
             const exact = await app.vault.adapter.read(path);
@@ -377,6 +378,11 @@ export class GameProductionBridge implements ProductionBridge {
             const after = old.discard(statusChange(app, file, old.fm, status));
             return (writer ?? edits).replace([{file, before: exact, after, validate, expectedIdentity: {path, file}}], `${this.title(file)} · Playthrough discarded`, undefined, {exactText: true, guard: current, preserveUnacknowledged: true});
         }
+        const front = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/u.exec(before), fm = (front ? parseYaml(front[1]) : {}) as FM;
+        // The status picker can outlive a start or finish. Choose the sheet from
+        // the same bytes that the writer will compare at publication.
+        const status = fm.Status ?? fm.status;
+        const mode = requested === 'set-finished' ? (status === 'In Progress' ? 'finish' : 'complete') : requested;
         let legacy: ReturnType<typeof prepareLegacyGameHistory> | undefined;
         let retained: NativeTitleNote | undefined;
         if (hasLegacyPlaythroughs(before) && mode !== 'discard') {
@@ -384,43 +390,59 @@ export class GameProductionBridge implements ProductionBridge {
             if (retained.before.replace(/^\uFEFF/u, '') !== before.replace(/^\uFEFF/u, '')) throw new Error('Library: the Game changed. Reopen the title.');
             legacy = prepareLegacyGameHistory(retained.before, mode, this.deps.today());
         }
-        const front = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/u.exec(before), fm = (front ? parseYaml(front[1]) : {}) as FM;
-        const runs = legacy ? [] : parseGameRuns(before.slice(front?.[0].length ?? 0),
-            {...fm, 'Date Started': fm['Date Started'] ?? fm['In Progress Started']}, this.deps.today());
+        const body = legacy ? splitMediaFrontmatter(legacy.content).body : before.slice(front?.[0].length ?? 0);
+        const runs = legacy ? [] : parseGameRuns(body,
+            {...fm, 'Date Started': fm['Date Started'] ?? fm['In Progress Started'] ?? fm.Started ?? fm.StartedWatching}, this.deps.today());
         const active = legacy ? legacy.active : runs.find(run => run.status === 'In Progress');
+        if (requested === 'set-finished' || requested === 'finish') {
+            if ((fm.status !== undefined && fm.status !== status) ||
+                (status === 'In Progress') !== !!active || (mode === 'finish') !== !!active) {
+                throw new Error('Check the game’s status and active playthrough before finishing.');
+            }
+            if (status === 'Completed') return undefined;
+        }
         const context: GameSheetContext = {started: active?.started, playthrough: active?.id};
         if (mode === 'finish' || mode === 'complete') {
             context.frontmatter = fm;
-            const journal = journalDates(before.slice(front?.[0].length ?? 0), active);
+            const journal = journalDates(body, active);
             context.previousRun = journal.highest > (active?.id ?? 0) || (legacy ? !active || active.id !== 1 : runs.some(run => run !== active));
-            context.finishFrom = journal.sessions.sort().at(-1);
+            if (mode === 'finish' && active) {
+                const {old, section} = historyLocation(body);
+                const {sessions} = journalDates(old && section ? body.slice(old.end, section.end) : '', active);
+                if (active.started) sessions.push(...playedDays(fm, this.deps.today()).all.filter(day => day >= active.started));
+                context.finishFrom = sessions.sort().at(-1);
+            }
         }
         const checkSheet = () => {
             checkBeforeOpen();
             retained?.check(retained.before);
         };
-        const draft = preset && !legacy ? {mode, date: this.deps.today(), ...preset}
-            : await this.deps.playSheet(file, mode, context, checkSheet);
-        if (!draft) return false;
-        checkBeforeOpen();
-        if (draft.mode !== mode) throw new Error('The playthrough action changed. Open it again.');
-        const destination = (preset?.nextStatus ?? draft.nextStatus ?? '').trim();
-        if (destination === 'Wishlist' && mode !== 'discard') throw new Error('Use the game’s status menu to move it to Wishlist.');
-        assertWishlistDestination(app, 'game', destination);
+        const open = async () => preset && !legacy ? {mode, date: this.deps.today(), ...preset}
+            : this.deps.playSheet(file, mode, context, checkSheet);
+        const save = async (draft: LibraryGameDraft, offered?: () => void) => {
+            checkBeforeOpen();
+            if (draft.mode !== mode) throw new Error('The playthrough action changed. Open it again.');
+            const destination = (preset?.nextStatus ?? draft.nextStatus ?? '').trim();
+            if (destination === 'Wishlist' && mode !== 'discard') throw new Error('Use the game’s status menu to move it to Wishlist.');
+            assertWishlistDestination(app, 'game', destination);
 
-        const played = applyLibraryGameEdit(legacy?.content ?? before, {...draft, ...preset}, this.deps.today());
-        const review = mode === 'finish' || mode === 'complete' ? draft.review : undefined;
-        const reviewError = gameReviewError(review);
-        if (reviewError) throw new Error(reviewError);
-        const reviewed = review?.trim() ? appendReview(played, review) : played;
-        const after = mode === 'finish' || mode === 'complete' ? reconcileMarkdownGrade(app, before, reviewed, !!draft.grade && !context.previousRun) : reviewed;
-        assertGameActionFields(before, after);
-        const label = {start: 'Playing', session: 'Session logged', finish: 'Playthrough finished', complete: 'Finished', abandon: 'Playthrough abandoned', dates: 'Dates updated', discard: 'Playthrough discarded'}[mode];
-        const message = `${this.title(file)} · ${label}`;
-        const onVerifiedChange = ['start', 'session', 'finish', 'complete'].includes(mode) ? logged : undefined;
-        if (retained) return retained.replace(writer ?? edits, after, message, undefined, onVerifiedChange);
-        return (writer ?? edits).replace([{file, before, after, expectedIdentity: {path, file},
-            validate: source => {checkBeforeOpen(); check(source); assertWishlistDestination(app, 'game', destination);}}], message, undefined,
-        {onVerifiedChange, preserveUnacknowledged: true, guard: () => this.deps.alive()});
+            const played = applyLibraryGameEdit(legacy?.content ?? before, {...draft, ...preset}, this.deps.today());
+            const review = mode === 'finish' || mode === 'complete' ? draft.review : undefined;
+            const reviewError = gameReviewError(review);
+            if (reviewError) throw new Error(reviewError);
+            const reviewed = review?.trim() ? appendReview(played, review) : played;
+            const after = mode === 'finish' || mode === 'complete' ? reconcileMarkdownGrade(app, before, reviewed, !!draft.grade && !context.previousRun) : reviewed;
+            assertGameActionFields(before, after);
+            const label = {start: 'Playing', session: 'Session logged', finish: 'Playthrough finished', complete: 'Finished', abandon: 'Playthrough abandoned', dates: 'Dates updated', discard: 'Playthrough discarded'}[mode];
+            const message = `${this.title(file)} · ${label}`;
+            const onVerifiedChange = ['start', 'session', 'finish', 'complete'].includes(mode) ? logged : undefined;
+            if (retained) return retained.replace(writer ?? edits, after, message, undefined, onVerifiedChange, offered);
+            return (writer ?? edits).replace([{file, before, after, expectedIdentity: {path, file},
+                validate: source => {checkBeforeOpen(); check(source); assertWishlistDestination(app, 'game', destination);}}], message, undefined,
+            {onVerifiedChange, onOffered: offered, preserveUnacknowledged: true, guard: () => this.deps.alive()});
+        };
+        if (mode === 'finish') return (await withGameFinish(context, open, save)) ?? false;
+        const draft = await open();
+        return draft ? save(draft) : false;
     }
 }

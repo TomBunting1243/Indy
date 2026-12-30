@@ -164,6 +164,8 @@ export interface ReplaceOptions {
     verifyPublished?: () => Promise<void>;
     /** Leave an unacknowledged write in place and roll back only acknowledged writes. */
     preserveUnacknowledged?: boolean;
+    /** Track the offer and require the returned bytes to acknowledge it. A rejection may still have written them. */
+    onOffered?: () => void;
     /** A paired transaction owns compensation for its single replacement once the transform is admitted. */
     captureRollback?: (restore: () => Promise<void>) => void;
 }
@@ -473,6 +475,7 @@ export class ProductionEdits {
             try {options?.captureRollback?.(this.replacementRollback(doc.file, doc.identity.path, doc.sameFile, text, next, step.owner));}
             catch (error) {step.owner.release(); throw error;}
             doc.offered = step;
+            options?.onOffered?.();
             return next;
         });
         const published = async (doc: typeof planned[number]): Promise<boolean> => {
@@ -490,8 +493,10 @@ export class ProductionEdits {
             for (const doc of planned) {
                 checkRuntime();
                 attempted = doc;
-                await swap(doc);
-                if (!doc.offered) throw new Error('Library: could not confirm the save for ' + doc.identity.path);
+                const saved = await swap(doc);
+                if (!doc.offered || (options?.onOffered && saved !== doc.offered.entry.after)) {
+                    throw new Error('Library: could not confirm the save for ' + doc.identity.path);
+                }
                 done.push(doc.offered);
                 attempted = undefined;
                 if (!this.session.disposed) doc.identity.forward?.();

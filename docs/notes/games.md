@@ -89,6 +89,8 @@ For a first finish, **On release** appears when there is an exact release day th
 
 **Save** records `Status: Completed`, `Date Completed` and `Completion Percentage: 100`. A direct **Log finished** creates a completed row with unknown start, elapsed days and hours. To include time from the last session of an active run, save it before finishing.
 
+If **Finished** is too early, choose the date shown below the date controls or a later day. **Finish playthrough** keeps your review and notes open if the save fails. If Library can’t confirm the save, copy your draft and check the game note before trying again.
+
 ### Edit dates, abandon or discard
 
 These actions are in **Page actions…** and **More** during an active playthrough.
