@@ -5,6 +5,7 @@ import {connectFolioAppearance} from '../src/folio-appearance';
 import {MobileModal, MobileSuggestModal, registerSheetAppearance} from '../src/mobile-sheet';
 import {ConfirmActionModal} from '../src/confirm-action';
 import {ConfirmDeleteModal} from '../src/confirm-delete';
+import {bindMovieCustomization, defaultMovieCustomization, refreshMovieCustomization} from '../src/movie-customization';
 import {ListAddSheet} from '../src/list-add-sheet';
 import {PlaylistAddPicker, TvPlaylistAddPicker} from '../src/playlist-add-picker';
 import {pickPlaylist} from '../src/production-playlists';
@@ -16,7 +17,7 @@ import {clearYearWrapLines, renderYearWrap} from '../src/year-wrap-view';
 import {mountTheaterHeader} from '../src/theater';
 import {HIDDEN} from '../src/connections-core';
 import {renderConnections} from '../src/connections-view';
-import {createMockApp, installObsidianDom} from './obsidian-mock';
+import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 
 const attr = 'data-folio-appearance';
 const cleanup: Array<() => void> = [];
@@ -65,6 +66,11 @@ vi.mock('obsidian', async original => {
             this.controlEl = this.settingEl.createDiv({cls: 'setting-item-control'});
         }
         setName(text: string) {this.settingEl.createDiv({cls: 'setting-item-name', text}); return this;}
+        setDesc(text: string) {
+            this.settingEl.querySelector('.setting-item-description')?.remove();
+            if (text) this.settingEl.createDiv({cls: 'setting-item-description', text});
+            return this;
+        }
         setClass(cls: string) {this.settingEl.addClass(cls); return this;}
         addText(build: (value: InstanceType<typeof host.TextComponent>) => void) {
             build(new host.TextComponent(this.controlEl)); return this;
@@ -215,18 +221,22 @@ function button(root: ParentNode, text: string) {
     return found[0];
 }
 
-it.each(['complete', 'partial', 'unconfirmed'] as const)('pasted-list save pulses only on a complete receipt · %s', async mode => {
+it.each(['complete', 'partial', 'unconfirmed', 'failed'] as const)('pasted-list save pulses only on a complete receipt · %s', async mode => {
     const h = fixture(), pulse = vi.spyOn(feedback, 'pulseSavedReceipt');
+    const config = defaultMovieCustomization();
+    config.labels.Queue = 'Coming up';
+    cleanup.push(bindMovieCustomization(h.app, () => config));
     vi.spyOn(ListProviders.prototype, 'lookup').mockImplementation(async entry =>
         [{title: entry.title, id: entry.title, year: '', fact: '', cover: ''}]);
-    vi.spyOn(ListProviders.prototype, 'details').mockImplementation(async choice => {
+    vi.spyOn(ListProviders.prototype, 'details').mockImplementation(async (choice, status) => {
         if (mode === 'partial' && choice.title === 'South') throw Error('missing details');
-        return {metadata: {title: choice.title}, status: 'Backlog', today: '2026-01-03'};
+        return {metadata: {title: choice.title}, status, today: '2026-01-03'};
     });
     const add = vi.fn(async (requests: readonly Record<string, unknown>[]) => ({
         files: mode === 'unconfirmed' ? [] : requests.map((_, i) => h.note('Library/Movies/' + i + '.md', 'a film')),
         undo: async () => {},
     }));
+    if (mode === 'failed') add.mockRejectedValueOnce(Error('Private detail'));
     const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
         batch: async () => ({add}), today: () => '2026-01-03', cover: () => '', register: vi.fn()},
     {medium: 'movie', text: 'North\nSouth'});
@@ -235,9 +245,18 @@ it.each(['complete', 'partial', 'unconfirmed'] as const)('pasted-list save pulse
     button(root, 'Find 2 titles').click();
     await vi.waitFor(() => expect(button(root, 'Add 2').disabled).toBe(false));
     expect(pulse).not.toHaveBeenCalled();
+    const select = root.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
+    select.value = 'Queue';
+    select.dispatchEvent(new Event('change'));
     button(root, 'Add 2').click();
     await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(add.mock.calls[0][0].map(request => request.status)).toEqual(mode === 'partial' ? ['Queue'] : ['Queue', 'Queue']);
+    if (mode === 'failed') {
+        await vi.waitFor(() => expect(root.querySelector('.library-list-error')?.textContent).toBe('Couldn’t add these titles'));
+        expect(root.textContent).not.toContain('Private detail');
+    }
     if (mode === 'complete') {
+        expect(document.querySelector('.notice .library-toast-label')?.textContent).toContain('2 movies → Coming up');
         await vi.waitFor(() => expect(pulse).toHaveBeenCalledExactlyOnceWith(
             document.querySelector('.notice .library-toast-label'), 'add'));
         expect(document.querySelector('.notice .library-toast-label [data-library-saved-receipt="add"]')).not.toBeNull();
@@ -591,5 +610,77 @@ it('marks a repeated list entry as disabled information without a checkbox', asy
     expect(repeat.hasAttribute('aria-checked')).toBe(false);
     expect(repeat.querySelector('.library-list-state')?.textContent).toBe('Already in this list');
     expect(repeat.querySelector('.library-list-check')?.childElementCount).toBe(0);
+    list.dispose();
+});
+
+it('explains skipped Movie questions only for Movie list imports with Add fields enabled', () => {
+    const h = fixture(), config = defaultMovieCustomization();
+    const unbind = bindMovieCustomization(h.app, () => config);
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie'});
+    try {
+        list.open();
+        const hint = 'Lists skip optional Movie questions';
+        expect(list.modalEl.textContent).not.toContain(hint);
+        config.fields.push({id: 'with', key: 'With', type: 'text', ask: true, show: true});
+        refreshMovieCustomization(h.app);
+        expect(list.modalEl.textContent).toContain(hint);
+        const select = list.modalEl.querySelector('select')!;
+        select.value = 'book';
+        select.dispatchEvent(new Event('change'));
+        expect(list.modalEl.textContent).not.toContain(hint);
+    } finally {list.dispose(); unbind();}
+});
+
+it('refreshes Movie list labels without replacing the selected status, its stored value or the row', async () => {
+    const h = fixture(), config = defaultMovieCustomization();
+    config.labels.Queue = 'Coming up';
+    const unbind = bindMovieCustomization(h.app, () => config);
+    const file = h.note('Library/Movies/North.md');
+    const local = {file, title: 'North', year: '2004', frontmatter: {Type: 'Movie', Status: 'Queue'}};
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [local],
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie', text: 'North'});
+    try {
+        list.open();
+        button(list.modalEl, 'Find 1 title').click();
+        const state = () => list.modalEl.querySelector('.library-list-state');
+        await vi.waitFor(() => expect(state()?.textContent).toContain('In library · Coming up'));
+        const select = list.modalEl.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
+        select.value = 'Queue';
+        select.dispatchEvent(new Event('change'));
+        const row = state();
+        expect(select.selectedOptions[0].textContent).toBe('Coming up');
+        config.labels = {...config.labels, Queue: 'Next up'};
+        refreshMovieCustomization(h.app);
+        expect(state()).toBe(row);
+        expect(state()?.textContent).toContain('In library · Next up');
+        expect(select.selectedOptions[0].textContent).toBe('Next up');
+        expect(select.value).toBe('Queue');
+        expect(local.frontmatter.Status).toBe('Queue');
+        expect(h.writes).toEqual([]);
+    } finally {list.dispose(); unbind();}
+});
+
+it('asks for a fresh Movie list review when questions change after Find', async () => {
+    const h = fixture(), config = defaultMovieCustomization(), folder = new TFolder('Cinema');
+    h.files.set(folder.path, folder);
+    Object.assign(h.raw.vault, {configDir: '.obsidian', getFolderByPath: (path: string) => h.files.get(path)});
+    cleanup.push(bindMovieCustomization(h.app, () => config));
+    vi.spyOn(ListProviders.prototype, 'lookup').mockResolvedValue([{title: 'North', year: '2004', id: '10', fact: 'Film', cover: ''}]);
+    vi.spyOn(ListProviders.prototype, 'details').mockResolvedValue({metadata: {title: 'North', id: 10}, status: 'Index', today: '2026-01-03'});
+    const list = new ListAddSheet({app: h.app, providers: {} as never, compat: {} as never, rows: () => [],
+        movieFolders: {active: () => true, readSelection: () => ({selection: {version: 1, paths: {movie: folder.path}}, revision: 0})},
+        batch: async () => null, today: () => '2026-01-03', cover: () => '', register: vi.fn()}, {medium: 'movie', text: 'North'});
+    list.open();
+    const root = list.modalEl;
+    button(root, 'Find 1 title').click();
+    await vi.waitFor(() => expect(button(root, 'Add 1').disabled).toBe(false));
+    config.fields.push({id: 'with', key: 'With', type: 'text', ask: true, show: true});
+    refreshMovieCustomization(h.app);
+    button(root, 'Add 1').click();
+    await vi.waitFor(() => expect(root.querySelector('.library-list-error')?.textContent).toBe('Movie settings changed · find titles again'));
+    expect(h.writes).toEqual([]);
+    button(root, 'Back').click();
+    expect(button(root, 'Find 1 title').disabled).toBe(false);
     list.dispose();
 });

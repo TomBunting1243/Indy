@@ -377,7 +377,13 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                 && companyRows(boundary !== undefined ? lines.slice(0, boundary) : lines,
                     note.h2[info.lineStart] + 1, fmLike, info.lineEnd);
             if (companies && (part === 'Developers' || part === 'Publishers')) {
-                if (!sub) renderCompanies(el, file, {app: deps.app, index: deps.companies, connections: deps.connections, cover: file => deps.cover(file), compact: deps.isMobile()}, 'game', part === 'Developers' ? 'Developer' : 'Publisher');
+                if (!sub) {
+                    const crew = new MarkdownRenderChild(el);
+                    ctx.addChild(crew);
+                    renderCompanies(el, file, {app: deps.app, index: deps.companies, connections: deps.connections,
+                        cover: file => deps.cover(file), compact: deps.isMobile(), register: cleanup => crew.register(cleanup)},
+                    'game', part === 'Developers' ? 'Developer' : 'Publisher');
+                }
             } else if (list && kind === 'movie' && part === 'Cast') {
                 if (!casts.has(note)) casts.set(note, movieCastSource(note, sectionProperties(info.text)));
                 const cast = casts.get(note);

@@ -9,12 +9,12 @@ const names={movie:'Movie',book:'Book',game:'Game','tv-show':'TV show','tv-seaso
 const normalize=(text:string)=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase()
     .replace(/favorite/gu,'favourite').replace(/rating/gu,'grade').replace(/[\s._-]+/gu,' ').trim();
 
-type Result={label:string;path:string;text:string;to:Destination};
+type Result={label:string;path:string;text:string;terms:string[];to:Destination};
 export function customizationIndex(draft:CustomizationDraft,current:TitleKind) {
     const rows:Result[]=[];
     const add=(parts:string[],to:Destination,...terms:string[])=>{
         const path=parts.join(' · ');
-        rows.push({label:normalize(parts.at(-1)!),path,text:normalize([path,...terms].join(' ')),to});
+        rows.push({label:normalize(parts.at(-1)!),path,text:normalize([path,...terms].join(' ')),terms,to});
     };
     add(['Presets'],{kind:current,area:'widgets',presets:true},'Previous setup Make preset');
     add(['Widget controls','Devices'],{kind:current,area:'widgets',focus:'widget-device'},'Desktop Mobile All devices');
@@ -55,7 +55,7 @@ export function matchSettings(rows:Result[],query:string,current:TitleKind) {
 // Native settings supplies its own text field. In the editor the same results
 // stay inside the existing navigation pane and never open a second modal.
 export function paintCustomizationSearch(parent:HTMLElement,draft:CustomizationDraft,kind:TitleKind,signal:AbortSignal,
-    go:(destination:Destination)=>void,close:()=>void,query='',native?:HTMLInputElement,read=()=>draft) {
+    go:(destination:Destination,valid?:()=>boolean)=>void,close:()=>void,query='',native?:HTMLInputElement,read=()=>draft) {
     const root=parent.createDiv({cls:'mc-find'});
     const input=native??new TextComponent(root.createEl('label',{cls:'mc-field',text:'Find a setting'})).setValue(query).inputEl;
     input.dataset.fdControl='customization-search';
@@ -71,14 +71,25 @@ export function paintCustomizationSearch(parent:HTMLElement,draft:CustomizationD
         const live=(session=new AbortController()).signal;
         results.empty();
         buttons.length=0;
-        const matches=matchSettings(rows,input.value,kind);
+        const queryAtPaint=input.value;
+        const matches=matchSettings(rows,queryAtPaint,kind);
         count.textContent=!input.value?'':matches.length===1?'1 matching setting':matches.length?matches.length+' matching settings':'No matching settings. Try another name.';
         const activate=(row:Result)=>{
-            if(signal.aborted||live.aborted) return;
-            rows=customizationIndex(read(),kind);
-            const current=matchSettings(rows,input.value,kind).find(item=>item.path===row.path&&JSON.stringify(item.to)===JSON.stringify(row.to));
-            if(current) go(current.to);
-            else {render();count.textContent='This setting changed. Choose a result again.';count.focus();}
+            // Native Settings can still change while the editor chunk loads.
+            const valid=()=>{
+                if(signal.aborted||live.aborted) return false;
+                try {rows=customizationIndex(read(),kind);}
+                catch {rows=[];}
+                if(input.value===queryAtPaint&&matchSettings(rows,input.value,kind).some(item=>
+                    item.path===row.path&&JSON.stringify(item.terms)===JSON.stringify(row.terms)&&JSON.stringify(item.to)===JSON.stringify(row.to))) return true;
+                render();
+                count.textContent='This setting changed. Choose a result again.';
+                count.focus();
+                return false;
+            };
+            if(!valid()) return;
+            if(native) go(row.to,valid);
+            else go(row.to);
         };
         for(const row of matches.slice(0,limit)) {
             buttons.push(button(results,{kind:'quiet',block:true,label:row.path,signal:live,onClick:()=>activate(row)}));

@@ -1,3 +1,4 @@
+import {mediaStatusLabel} from './media-customization';
 import {logPulseFor} from './log-saved-pulse';
 import type {TFile} from 'obsidian';
 import type {GameBridgeDeps} from './production-bridge-game';
@@ -89,7 +90,7 @@ export async function playGameInFolder(
                 } else await restore(checkAlive);
             } finally {busy.delete(file);}
         };
-        const label = start ? ' · Playing' : draft.mode === 'finish' ? ' · Playthrough finished' : ' · Session logged';
+        const label = start ? ' · ' + mediaStatusLabel(deps.app, 'game', 'In Progress', 'Playing') : draft.mode === 'finish' ? ' · Playthrough finished' : ' · Session logged';
         const receipt = undoToast(name + label, undo, 'Undo', {active: alive});
         if (before !== after) logged(receipt);
         return undo;

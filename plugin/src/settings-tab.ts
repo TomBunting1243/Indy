@@ -489,11 +489,11 @@ export class SettingsPanel {
         const ready = (el:HTMLElement) => !signal.aborted && !this.plugin.disposed && el.isConnected;
         let opening = false;
         const failed = () => new Notice("Library couldn’t open customization settings.");
-        const launch = (el:HTMLElement, destination:Destination) => {
+        const launch = (el:HTMLElement, destination:Destination, valid=()=>true) => {
             if (opening || !ready(el)) return;
             opening = true;
             void import("./movie-custom-editor").then(({openMovieCustomization}) => {
-                if (ready(el)) openMovieCustomization(this.plugin,destination.area,el,destination.kind,destination);
+                if (ready(el) && valid()) openMovieCustomization(this.plugin,destination.area,el,destination.kind,destination);
             }).catch(() => {if (ready(el)) failed();}).finally(() => {opening = false;});
         };
         const results = group.ownerDocument.createElement("div");
@@ -514,7 +514,7 @@ export class SettingsPanel {
                     const read = () => model.customizationDraft(this.plugin.app);
                     results.empty();
                     search.paintCustomizationSearch(results,read(),currentTitleKind(this.plugin),session.signal,
-                        destination=>launch(input,destination),()=>{},input.value,input,read);
+                        (destination,valid)=>launch(input,destination,valid),()=>{},input.value,input,read);
                 }).catch(()=>{if (!session.signal.aborted && ready(input)) failed();});
             };
             input.addEventListener("focus",load,{signal});

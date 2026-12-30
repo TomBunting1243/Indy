@@ -765,3 +765,27 @@ it('leaves forward Tab alone unless the current visible Header links summary tak
     expect(h.plugin.saveSettings).not.toHaveBeenCalled();
     h.panel.hide();
 });
+
+it('opens only the still-current native search result after the editor loads', async () => {
+    const editor = await import('../src/movie-custom-editor');
+    const open = vi.spyOn(editor, 'openMovieCustomization').mockImplementation(() => {});
+    const original = Setting.prototype.addText;
+    vi.spyOn(Setting.prototype, 'addText').mockImplementation(function (this: Setting, build) {
+        return original.call(this, control => build(Object.assign(control, {inputEl: this.controlEl.createEl('input')})));
+    });
+    const {plugin, mock, field, containerEl} = render();
+    Object.assign(plugin, {app:mock.app});
+    const input = field('Find a setting') as HTMLInputElement;
+    input.value = 'book status queue';
+    input.focus();
+    await vi.dynamicImportSettled();
+    const choose = () => containerEl.querySelector<HTMLButtonElement>('.library-customization-results button')!.click();
+    choose();
+    input.value = 'game status queue';
+    input.dispatchEvent(new Event('input'));
+    await vi.dynamicImportSettled();
+    expect(open).not.toHaveBeenCalled();
+    choose();
+    await vi.dynamicImportSettled();
+    expect(open).toHaveBeenCalledExactlyOnceWith(plugin, 'status', input, 'game', {kind:'game',area:'status',focus:'label-Queue'});
+});

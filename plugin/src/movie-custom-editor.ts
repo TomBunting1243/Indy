@@ -456,6 +456,33 @@ class MovieEditor extends MobileTaskModal {
             this.jump(this.initial);
         }
         else this.navigate(this.kind, this.area, this.state.widget.selected ? 'widget-' + this.state.widget.selected : undefined);
+        if (this.initial?.focus || this.initial?.widget || this.initial?.presets || this.state.widget.selected)
+            this.keepOpeningFocus([desktop,phone,compact]);
+    }
+
+    // Native Settings can focus the first selector immediately after onOpen.
+    // Restore only the actual destination of this paint, before any interaction.
+    private keepOpeningFocus(pickers:HTMLSelectElement[]) {
+        const doc=this.modalEl.ownerDocument, win=doc.defaultView, target=doc.activeElement;
+        if (!win || !(target instanceof win.HTMLElement) || !this.editor.contains(target)) return;
+        const paint=this.controls.signal, pending=new win.AbortController();
+        const cancel=()=>pending.abort();
+        const options={capture:true,signal:pending.signal};
+        for (const event of ['pointerdown','keydown','beforeinput','input','wheel']) doc.addEventListener(event,cancel,options);
+        win.addEventListener('blur',cancel,{signal:pending.signal});
+        paint.addEventListener('abort',cancel,{once:true,signal:pending.signal});
+        win.requestAnimationFrame(()=>{
+            if (pending.signal.aborted) return;
+            cancel();
+            if (!this.alive || this.page!=='edit' || this.working || paint.aborted || win.closed || doc.defaultView!==win ||
+                (typeof activeDocument!=='undefined' && activeDocument!==doc) ||
+                (typeof activeWindow!=='undefined' && activeWindow!==win) ||
+                !pickers.some(p=>p===doc.activeElement) || target.ownerDocument!==doc || !target.isConnected ||
+                !this.editor.contains(target) || this.modalEl.inert || target.closest('[hidden],[inert],[aria-hidden="true"],.library-sheet-suspended')) return;
+            const stack=doc.querySelectorAll('.modal-container .modal');
+            if (stack.length && stack[stack.length-1]!==this.modalEl) return;
+            target.focus();
+        });
     }
 
     dispose() {this.ended = true; super.dispose();}

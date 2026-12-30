@@ -1,3 +1,4 @@
+import {MobileTaskModal} from '../src/mobile-sheet';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {createMockApp, installObsidianDom,TFolder} from './obsidian-mock';
 import type {TitleKind} from '../src/media-customization';
@@ -606,3 +607,40 @@ it('refuses to switch over pending work or a changed review context and keeps un
     expect(control('key-0').value).toBe('Guest');
     expect(control('undo').hidden).toBe(true);
 });
+
+it.each(['restore','phone','presets','key','pointer','input','repaint','covered','changed focus','close','ordinary'])(
+    'keeps native Settings destination focus through first-selector autofocus (%s)',async scenario=>{
+        const {app}=createMockApp();
+        const plugin={app,runtimeReady:true,register:vi.fn(),settings:{productionHeader:true,renderBlocks:true}};
+        const destination=scenario==='presets'?{kind:'book',area:'widgets',presets:true} as const
+            :{kind:'book',area:'status',focus:'label-Queue'} as const;
+        const original=MobileTaskModal.prototype.open;
+        const picker=scenario==='phone'?'phone-kind':'kind';
+        let first:Element|null=null;
+        const native=vi.spyOn(MobileTaskModal.prototype,'open').mockImplementation(function(this:MobileTaskModal) {
+            this.modalEl.addClass('modal');
+            document.body.createDiv({cls:'modal-container'}).append(this.modalEl);
+            original.call(this);
+            first=document.activeElement;
+            control(picker).focus();
+        });
+        try {
+            openMovieCustomization(plugin as never,destination.area,null,'book',scenario==='ordinary'?undefined:destination);
+            const target=control(scenario==='presets'?'panel-back':'label-Queue');
+            if(scenario!=='ordinary') expect(first).toBe(target);
+            expect(document.activeElement).toBe(control(picker));
+            if(scenario==='key') control(picker).dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+            if(scenario==='pointer') control(picker).dispatchEvent(new Event('pointerdown',{bubbles:true}));
+            if(scenario==='input') control(picker).dispatchEvent(new Event('input',{bubbles:true}));
+            if(scenario==='repaint') {click('area-widgets');click('area-status');control('kind').focus();}
+            if(scenario==='covered') document.body.createDiv({cls:'modal-container'}).createDiv({cls:'modal'});
+            if(scenario==='changed focus') control('find').focus();
+            if(scenario==='close') document.querySelector('.library-movie-editor')!.dispatchEvent(new Event('dismiss'));
+            const prior=document.activeElement;
+            await new Promise<void>(done=>window.requestAnimationFrame(()=>done()));
+            expect(document.activeElement).toBe(['restore','phone','presets'].includes(scenario)?target:prior);
+            control('kind')?.focus();
+            await new Promise<void>(done=>window.requestAnimationFrame(()=>done()));
+            if(scenario!=='close') expect(document.activeElement).toBe(control('kind'));
+        } finally {native.mockRestore();}
+    });

@@ -155,3 +155,26 @@ it('pages search results, routes keyboard selection and refuses stale labels and
     buttons()[0].click();
     expect(go).toHaveBeenCalledOnce();
 });
+
+it.each(['unchanged','query','status','mapping','spelling','unavailable','closed'])('rechecks native results after loading the editor (%s)',scenario=>{
+    const draft=defaultCustomizationDraft(),host=new AbortController(),go=vi.fn();
+    const root=document.body.createDiv(),input=root.createEl('input');
+    draft.profiles.book.reads=[{id:'page_alt',propertyName:'Pages read',type:'number',target:'current_page'}];
+    input.value=['mapping','spelling'].includes(scenario)?'book properties current_page':'book status queue';
+    paintCustomizationSearch(root,draft,'book',host.signal,go,vi.fn(),input.value,input,()=>{
+        if(unavailable) throw Error('Unavailable');
+        return draft;
+    });
+    let unavailable=false;
+    root.querySelector('button')!.click();
+    expect(go).toHaveBeenCalledOnce();
+    const valid=go.mock.calls[0][1] as ()=>boolean;
+    if(scenario==='query') {input.value='book';input.dispatchEvent(new Event('input'));}
+    if(scenario==='status') draft.profiles.book.labels.Queue='Soon';
+    if(scenario==='mapping') draft.profiles.book.reads[0].propertyName='Progress';
+    if(scenario==='spelling') draft.profiles.book.reads[0].propertyName='Pages-read';
+    if(scenario==='closed') host.abort();
+    unavailable=scenario==='unavailable';
+    expect(valid()).toBe(scenario==='unchanged');
+    if(['mapping','spelling','status','unavailable'].includes(scenario)) expect(root.textContent).toContain('setting changed');
+});
