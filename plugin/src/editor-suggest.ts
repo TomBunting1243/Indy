@@ -370,6 +370,7 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         this.setInstructions(this.mobile() || this.empty ? [] : [{command: '↑↓', purpose: 'move'}, {command: '↵', purpose: this.libraryTrigger?.kind === 'lens' ? 'insert' : 'link'}, {command: 'esc', purpose: 'close'}]);
     }
     onTrigger(cursor: EditorPosition, editor: Editor, _file: TFile | null): EditorSuggestTriggerInfo | null {
+        this.libraryTrigger = null;
         if (this.disposed || this.composing || this.options.isComposing?.(editor)) return null;
         // CodeMirror composition state is feature-detected for detached editor windows.
         if (editorComposing(editor)) return null;
@@ -554,24 +555,33 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
     private watchEmptyState(): void {
         if (this.disposed) return;
         // Host fields are deliberately feature-detected; only this popover is touched.
-        const host = this as unknown as {containerEl?: HTMLElement; suggestEl?: HTMLElement};
-        const root = host.containerEl ?? host.suggestEl;
-        if (!root) return;
+        const host = this as unknown as {containerEl?: HTMLElement; suggestEl?: HTMLElement; updatePosition?(force: boolean): void};
+        const root = [host.suggestEl, host.containerEl].find(el => el?.matches('.suggestion-container:has(> .suggestion)'));
         this.releaseControls?.();
-        const trigger=this.libraryTrigger;
-        if(trigger?.kind==='link' && host.containerEl && host.containerEl!==host.suggestEl && host.containerEl.getAttribute('role')!=='listbox') {
-            this.releaseControls=mountCustomize(this.app,host.containerEl,'link-suggestions','library',()=>!this.disposed&&this.libraryTrigger===trigger);
+        const trigger = this.libraryTrigger;
+        if (trigger?.kind === 'link' && root && !root.closest('[role=listbox],[role=option]')) {
+            const instructions = this.mobile() || this.empty ? null : root.querySelector<HTMLElement>(':scope > .prompt-instructions:not([role=listbox],[role=option])');
+            const footer = instructions ?? root.createDiv();
+            const current = () => this.libraryTrigger === trigger && footer.parentElement === root;
+            const release = mountCustomize(this.app, footer, 'link-suggestions', 'library', current, undefined, () => {
+                if (current()) this.close();
+            });
+            footer.querySelector(':scope > .library-customize')?.addEventListener('mousedown', event => event.preventDefault());
+            this.releaseControls = () => {release(); if (!instructions) footer.remove();};
+            host.updatePosition?.(true);
         }
+        const messages = host.containerEl ?? host.suggestEl;
+        if (!messages) return;
         const update = () => {
             if (!this.empty) return;
-            const el = root.querySelector<HTMLElement>('.suggestion-empty');
+            const el = messages.querySelector<HTMLElement>('.suggestion-empty');
             if (el && el.textContent !== 'No library match') {
                 el.textContent = 'No library match'; el.classList.add('library-editor-suggest-empty'); el.setAttribute('role', 'status');
             }
         };
         this.emptyObserver?.disconnect();
-        const Observer = root.ownerDocument.defaultView?.MutationObserver;
-        if (Observer) {this.emptyObserver = new Observer(update); this.emptyObserver.observe(root, {childList: true, subtree: true});}
+        const Observer = messages.ownerDocument.defaultView?.MutationObserver;
+        if (Observer) {this.emptyObserver = new Observer(update); this.emptyObserver.observe(messages, {childList: true, subtree: true});}
         update();
     }
     renderSuggestion(value: LibraryEditorSuggestion, el: HTMLElement, art: 'cover' | 'icon' | 'search' | 'picker' = 'cover'): void {
@@ -628,12 +638,18 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         if (insert === null) {this.close(); return;}
         this.context.editor.replaceRange(insert, this.context.start, this.context.end); this.close();
     }
+    override close(): void {
+        this.libraryTrigger = null;
+        this.releaseControls?.();
+        this.releaseControls = undefined;
+        this.emptyObserver?.disconnect();
+        if (this.emptyTimer !== undefined) this.document.defaultView?.clearTimeout(this.emptyTimer);
+        this.emptyTimer = undefined;
+        super.close();
+    }
     dispose(): void {
         if (this.disposed) return;
-        this.releaseControls?.();
         this.disposed = true; this.off(); this.rows = null; this.searchIndex = null; this.cachedMediaPaths.clear(); this.indexedFiles.clear(); this.facets.clear(); this.close();
-        this.emptyObserver?.disconnect(); this.emptyObserver = null;
-        if (this.emptyTimer !== undefined) this.document.defaultView?.clearTimeout(this.emptyTimer);
         this.document.removeEventListener('compositionstart', this.compositionStart, true);
         this.document.removeEventListener('compositionend', this.compositionEnd, true);
     }

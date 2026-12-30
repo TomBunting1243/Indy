@@ -76,7 +76,7 @@ function entries(parts:Part|Part[],scope:WidgetScope) {
     });
 }
 
-function chooser(owner:ReturnType<typeof connect>, anchor:HTMLElement, choices:ReturnType<typeof entries>, current:Live, context?:Context) {
+function chooser(owner:ReturnType<typeof connect>, anchor:HTMLElement, choices:ReturnType<typeof entries>, current:Live, context?:Context, opened?:()=>void) {
     const {plugin}=owner, doc=anchor.ownerDocument, parent=anchor.parentElement;
     const live=()=>owners.get(plugin.app)===owner && plugin.runtimeReady && !plugin.disposed &&
         owner.docs.has(doc) && anchor.isConnected && anchor.ownerDocument===doc && anchor.parentElement===parent && current();
@@ -99,6 +99,7 @@ function chooser(owner:ReturnType<typeof connect>, anchor:HTMLElement, choices:R
                 },
                 context:context?()=>live()?context():undefined:undefined
             });
+            opened?.();
         }).catch(()=>{if(live()) new Notice('Library couldn’t open widget controls.');}).finally(()=>pending.delete(anchor));
     };
     return {close:()=>menu?.hide(), open:()=>{
@@ -119,7 +120,7 @@ export function requestWidgetEditor(app:App,anchor:HTMLElement,parts:Part|Part[]
 }
 
 // Only renderer-owned toolbars can register an action. A cloned button has no entry.
-export function mountCustomize(app:App,toolbar:HTMLElement,parts:Part|Part[],scope:WidgetScope='library',current:Live=always,context?:Context) {
+export function mountCustomize(app:App,toolbar:HTMLElement,parts:Part|Part[],scope:WidgetScope='library',current:Live=always,context?:Context,opened?:()=>void) {
     const owner=owners.get(app);
     if(!owner) return ()=>{};
     slots.get(toolbar)?.();
@@ -129,7 +130,7 @@ export function mountCustomize(app:App,toolbar:HTMLElement,parts:Part|Part[],sco
     const button=toolbar.createEl('button',{cls:'fd-btn fd-btn--quiet library-customize',attr:{type:'button','aria-label':label,title:label}});
     icon(button,'sliders-horizontal');
     if(choices.length>1) button.setAttribute('aria-haspopup','menu');
-    const handle=chooser(owner,button,choices,()=>slots.get(toolbar)===release&&current(),context);
+    const handle=chooser(owner,button,choices,()=>slots.get(toolbar)===release&&current(),context,opened);
     function release(){
         handle.close();
         targets.delete(button);

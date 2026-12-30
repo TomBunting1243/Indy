@@ -1,3 +1,4 @@
+import {addStatusLabels} from '../src/movie-add-fields';
 import {SettingsEdit} from '../src/settings-edit';
 import {bindMediaCustomization,customizationDraft,defaultCustomizationDraft,mediaStatusLabel,watchMediaCustomization} from '../src/media-customization';
 import {mediaReviewContext,saveCustomizationDraft} from '../src/media-custom-actions';
@@ -581,14 +582,16 @@ describe('the shared customization editor uses one guarded settings write',()=>{
     });
 
     describe('customization readback across a host refresh',()=>{
-        async function session() {
+        async function session(withLabels=false) {
             const h=await setup({futurePreference:opaque,hoverCards:false}),{plugin,reviewed}=h;
             const stock=customizationDraft(plugin.app),first=structuredClone(stock);
             first.profiles.book.facts=['author'];
+            if(withLabels) first.profiles.book.labels.Reading='Open now';
             await saveCustomizationDraft(plugin,stock,first,reviewed);
             await plugin.onExternalSettingsChange();
             const before=h.text(),saved=customizationDraft(plugin.app),edited=structuredClone(saved);
             edited.profiles.book.facts=['pages'];
+            if(withLabels) edited.profiles.book.labels.Reading='In hand';
             const save=()=>saveCustomizationDraft(plugin,saved,edited,reviewed,undefined,active);
             const undo=()=>{
                 const target=structuredClone(saved);
@@ -750,33 +753,66 @@ describe('the shared customization editor uses one guarded settings write',()=>{
             expect(h.data()).toStrictEqual(disk);
         });
 
-        it('refuses a lagging Save snapshot that finishes during Undo readback',async()=>{
-            const h=await session(),{plugin}=h;
+        it.each(['exact','external','failed','local edit'])('handles a completed older load during Undo with %s recovery',async phase=>{
+            const h=await session(true),{plugin}=h;
             await h.save();
+            const addLabel=()=>addStatusLabels(plugin.app,'book')?.label('Reading');
+            const take=vi.spyOn(SettingsEdit,'take'),expected=structuredClone(h.saved),disk=JSON.parse(h.before!);
+            if(phase==='external') {
+                expected.profiles.book.labels.Reading='On my desk';
+                disk.mediaCustomization.titles.book.labels.Reading='On my desk';
+            }
             let captured!:()=>void,resume!:()=>void;
             const started=new Promise<void>(resolve=>{captured=resolve;});
             const wait=new Promise<void>(resolve=>{resume=resolve;});
-            vi.spyOn(plugin,'loadData').mockImplementationOnce(async()=>{
+            const load=vi.spyOn(plugin,'loadData').mockImplementationOnce(async()=>{
                 const saved=h.data();
                 captured();
                 await wait;
                 return saved;
+            }).mockImplementationOnce(async()=>{
+                if(phase==='failed') throw Error('Recovery unavailable');
+                if(phase==='external') h.replace(JSON.stringify(disk));
+                return h.data();
             });
             const refresh=plugin.onExternalSettingsChange();
-            await started;
+            await Promise.race([started,refresh]);
+            let published,priorLabel;
             h.process.mockImplementationOnce(async(file,transform)=>{
                 const result=await h.swap(file,transform);
                 resume();
                 await refresh;
+                published=customizationDraft(plugin.app);
+                priorLabel=addLabel();
+                if(phase==='local edit') plugin.settings.hoverCards=true;
                 return result;
             });
-            try {await expect(h.undo()).rejects.toThrow(/settings changed|confirm the save/u);}
+            try {await expect.soft(h.undo()).rejects.toThrow(phase==='local edit'?/settings changed/u:unconfirmed);}
             finally {resume();await refresh;}
-            expect(h.text()).toBe(h.before);
+            expect(published).toEqual(h.edited);
+            expect(priorLabel).toBe('In hand');
+            expect(take.mock.results[0].value).toMatchObject({confirmed:false,confirmedByReload:false});
+            expect.soft(load).toHaveBeenCalledTimes(phase==='local edit'?1:2);
+            expect(h.process).toHaveBeenCalledTimes(3);
             expect(h.writes).toHaveLength(3);
+            expect(h.writes[2]).toBe(h.before);
+            expect.soft(h.data()).toStrictEqual(disk);
+            const live=phase==='failed'||phase==='local edit'?h.edited:expected;
+            expect.soft(customizationDraft(plugin.app)).toEqual(live);
+            expect(addLabel()).toBe(live.profiles.book.labels.Reading);
+            if(phase==='local edit') {
+                expect(plugin.settings.hoverCards).toBe(true);
+                return;
+            }
+            if(phase==='failed') {
+                await expect(h.ordinary()).rejects.toThrow(/settings changed/iu);
+                expect(h.process).toHaveBeenCalledTimes(3);
+                expect(h.text()).toBe(h.before);
+            }
             await plugin.onExternalSettingsChange();
-            expect(customizationDraft(plugin.app)).toEqual(h.saved);
-            expect(h.text()).toBe(h.before);
+            expect(customizationDraft(plugin.app)).toEqual(expected);
+            expect(addLabel()).toBe(expected.profiles.book.labels.Reading);
+            expect(h.data()).toStrictEqual(disk);
         });
 
         it.each(['other preference','lost reply','changed readback','local edit','opaque mismatch','superseded echo','failed refresh'])('refuses Undo with %s',async phase=>{

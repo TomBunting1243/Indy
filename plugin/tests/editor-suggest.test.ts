@@ -1,3 +1,5 @@
+import {bindWidgetActions} from '../src/widget-actions';
+import type LibraryPlugin from '../src/main';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {App, Editor, EditorPosition, EditorSuggestContext, TFile} from 'obsidian';
 import {createMockApp, installObsidianDom, TFile as MockFile, TFolder as MockFolder} from './obsidian-mock';
@@ -352,5 +354,99 @@ describe('editor suggestion triggers', () => {
         try {
             expect(view.onTrigger({line: 1, ch: 9}, e.value, null)).toMatchObject({kind: 'lens', medium: 'movie', query: 'sta'});
         } finally {view.dispose();}
+    });
+});
+
+const openControls = vi.hoisted(() => vi.fn());
+vi.mock('../src/movie-custom-editor', () => ({openMovieCustomization: openControls}));
+
+function popup(mobile = false) {
+    vi.useFakeTimers();
+    openControls.mockClear();
+    const h = fixture([entry('Heat')], mobile);
+    Object.assign(h.app.workspace, {iterateAllLeaves() {}, on() {}, offref() {}});
+    const release = bindWidgetActions({app: h.app, runtimeReady: true, settings: {}} as LibraryPlugin);
+    const root = document.body.createDiv({cls: 'suggestion-container'});
+    const list = root.createDiv({cls: 'suggestion', attr: {role: 'listbox'}});
+    const instructions = root.createDiv({cls: 'prompt-instructions', text: 'Enter to link'});
+    const updatePosition = vi.fn();
+    Object.assign(h.view, {containerEl: undefined, suggestEl: root, updatePosition});
+    return {...h, root, list, instructions, updatePosition, cleanup() {h.view.dispose(); release(); root.remove();}};
+}
+
+describe('link suggestion controls', () => {
+    it('opens from the native footer without inserting a link and then closes the popup', async () => {
+        const h = popup();
+        try {
+            const {e} = h.query();
+            vi.runAllTimers();
+            const button = h.instructions.querySelector<HTMLButtonElement>('button.library-customize')!;
+            expect(button).toBeTruthy();
+            expect(h.list.querySelector('button')).toBeNull();
+            expect(h.updatePosition).toHaveBeenCalledWith(true);
+            expect(button.dispatchEvent(new MouseEvent('mousedown', {cancelable: true}))).toBe(false);
+            button.click();
+            await vi.waitFor(() => expect(openControls).toHaveBeenCalledTimes(1));
+            expect(openControls.mock.calls[0][4].widget).toEqual({id: 'link-suggestions', scope: 'library'});
+            expect(e.replaceRange).not.toHaveBeenCalled();
+            expect(h.view).toMatchObject({closed: 1});
+            expect(button.isConnected).toBe(false);
+            expect(h.instructions.textContent).toBe('Enter to link');
+        } finally {h.cleanup();}
+    });
+
+    it('drops pending and mounted actions when @he becomes @h, including a click awaiting import', async () => {
+        const h = popup(true);
+        try {
+            const erase = () => {
+                const e = editor('@h');
+                expect(h.view.onTrigger(e.cursor, e.value, null)).toBeNull();
+                h.view.close();
+            };
+            h.query();
+            erase();
+            vi.runAllTimers();
+            expect(h.root.querySelector('button')).toBeNull();
+            h.query();
+            vi.runAllTimers();
+            const button = h.root.querySelector('button')!;
+            expect(button.parentElement?.parentElement).toBe(h.root);
+            expect(button.parentElement).not.toBe(h.list);
+            expect(button.parentElement).not.toBe(h.instructions);
+            button.click();
+            erase();
+            expect(h.root.children).toHaveLength(2);
+            h.instructions.append(button);
+            button.click();
+            await vi.runAllTimersAsync();
+            expect(openControls).not.toHaveBeenCalled();
+        } finally {h.cleanup();}
+    });
+
+    it('keeps empty-state announcements even without a recognized popup shell', () => {
+        const h = popup();
+        try {
+            Object.assign(h.view, {containerEl: h.list, suggestEl: undefined});
+            const message = h.list.createDiv({cls: 'suggestion-empty'});
+            h.query('@zzz');
+            vi.runAllTimers();
+            expect(message.textContent).toBe('No library match');
+            expect(message.getAttribute('role')).toBe('status');
+            expect(h.root.querySelector('button')).toBeNull();
+        } finally {h.cleanup();}
+    });
+
+    it('rejects listbox roots and keeps the control out of lens completions', () => {
+        const h = popup();
+        try {
+            h.root.setAttribute('role', 'listbox');
+            h.query();
+            vi.runAllTimers();
+            expect(h.root.querySelector('button')).toBeNull();
+            h.root.removeAttribute('role');
+            h.query('```library\ntype: lens\nmedium: movie\nlens: sta');
+            vi.runAllTimers();
+            expect(h.root.querySelector('button')).toBeNull();
+        } finally {h.cleanup();}
     });
 });

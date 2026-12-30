@@ -275,6 +275,7 @@ export class MediaFolderSettings {
             // new failure during publication must never inherit that exception.
             const recoveryGeneration = observed.incomplete && this.pendingRefresh === undefined ? this.generation : undefined;
             let verified: string | undefined;
+            let pendingAtOffer: number | undefined;
             let matched: {snapshot: number; observation: typeof observed} | undefined;
             for (const earlier of preceding) if (earlier.confirmed) earlier.apply(image);
             const {adapter} = this.storage.vault();
@@ -352,6 +353,7 @@ export class MediaFolderSettings {
                     published = settingsDocumentText(editSettingsDocument(data, previous, ordinary(image)));
                     if (request?.source === 'customize') {
                         // Only a full reload begun after this offer can acknowledge it.
+                        pendingAtOffer = this.pendingRefresh;
                         const next = this.generation + 1;
                         const offered = JSON.stringify(document(published));
                         this.observeCustomization = (snapshot, saved) => {
@@ -401,12 +403,18 @@ export class MediaFolderSettings {
                 }
             }
             if (request?.source === 'customize' && live !== model) {
-                if (verified && !interruption && matched?.snapshot === this.generation && matched.observation === this.observed
-                    && this.storage.active() && this.pendingRefresh === undefined && !this.awaitingReadback && !this.selectionWrite
-                    && !this.observed.incomplete && !this.observed.unreadable && this.observed.model === live
-                    && this.observed.preferences === preferences && JSON.stringify(normalizeSettings(model)) === original
-                    && JSON.stringify(normalizeSettings(live)) === JSON.stringify(intended)) {
-                    request.confirmedByReload = true;
+                if (verified && !interruption && this.storage.active() && this.observed.model === live
+                    && this.observed !== observed && JSON.stringify(normalizeSettings(model)) === original) {
+                    const replacement = normalizeSettings(live);
+                    // A load already in flight at the offer may have published
+                    // the old value. Recover only while that model is untouched.
+                    if (pendingAtOffer === this.generation && this.observed.preferences === observed.preferences
+                        && this.observed.preferences !== preferences && JSON.stringify(replacement) === original
+                        && JSON.stringify(ordinary(replacement)) === this.observed.preferences) changed();
+                    if (matched?.snapshot === this.generation && matched.observation === this.observed
+                        && this.observed.preferences === preferences && JSON.stringify(replacement) === JSON.stringify(intended)) {
+                        request.confirmedByReload = true;
+                    }
                 }
             } else {
                 if (this.observed === observed) observed.preferences = preferences;
