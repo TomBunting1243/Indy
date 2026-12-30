@@ -7,6 +7,8 @@ const requests = new WeakMap<LibrarySettings, SettingsEdit>();
 
 export class SettingsEdit {
     confirmed = false;
+    // A replacement already contains this edit. Never replay it on queued images.
+    confirmedByReload = false;
 
     constructor(readonly apply: (settings: LibrarySettings) => void, readonly source?: 'mobile-cache' | 'customize') {}
 

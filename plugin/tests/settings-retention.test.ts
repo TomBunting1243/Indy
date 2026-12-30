@@ -579,4 +579,229 @@ describe('the shared customization editor uses one guarded settings write',()=>{
         await expect(saveCustomizationDraft(plugin,before,next,reviewed)).rejects.toThrow();
         expect(writes).toHaveLength(0);
     });
+
+    describe('customization readback across a host refresh',()=>{
+        async function session() {
+            const h=await setup({futurePreference:opaque,hoverCards:false}),{plugin,reviewed}=h;
+            const stock=customizationDraft(plugin.app),first=structuredClone(stock);
+            first.profiles.book.facts=['author'];
+            await saveCustomizationDraft(plugin,stock,first,reviewed);
+            await plugin.onExternalSettingsChange();
+            const before=h.text(),saved=customizationDraft(plugin.app),edited=structuredClone(saved);
+            edited.profiles.book.facts=['pages'];
+            const save=()=>saveCustomizationDraft(plugin,saved,edited,reviewed,undefined,active);
+            const undo=()=>{
+                const target=structuredClone(saved);
+                return saveCustomizationDraft(plugin,edited,target,reviewed,undefined,active,target);
+            };
+            return {...h,before,saved,edited,save,undo};
+        }
+
+        it.each(['prior Save before Undo','Save','Undo'])('accepts a completed, exact %s echo',async phase=>{
+            const h=await session(),{plugin}=h;
+            if(phase!=='Save') await h.save();
+            const original=plugin.settings;
+            h.process.mockImplementationOnce(async(file,transform)=>{
+                if(phase==='prior Save before Undo') await plugin.onExternalSettingsChange();
+                const result=await h.swap(file,transform);
+                if(phase!=='prior Save before Undo') await plugin.onExternalSettingsChange();
+                return result;
+            });
+            const result=phase==='Save'?h.save():h.undo();
+            await expect(result).resolves.toBeUndefined();
+            expect(plugin.settings).not.toBe(original);
+            expect(customizationDraft(plugin.app)).toEqual(phase==='Save'?h.edited:h.saved);
+            if(phase==='Save') await h.undo();
+            expect(h.text()).toBe(h.before);
+            expect(h.data()).toMatchObject({futurePreference:opaque,hoverCards:false});
+            expect(h.writes).toHaveLength(3);
+            await plugin.onExternalSettingsChange();
+            expect(customizationDraft(plugin.app)).toEqual(h.saved);
+        });
+
+        it.each(['Save','Undo'])('accepts one exact %s echo during adapter readback',async phase=>{
+            const h=await session(),{plugin}=h;
+            if(phase==='Undo') await h.save();
+            const notified=vi.fn();
+            watchMediaCustomization(plugin.app,notified);
+            h.process.mockImplementationOnce(async(file,transform)=>{
+                const text=await h.swap(file,transform);
+                h.read.mockImplementationOnce(async()=>{
+                    await plugin.onExternalSettingsChange();
+                    return h.text()!;
+                });
+                return text;
+            });
+            await (phase==='Save'?h.save():h.undo());
+            const draft=phase==='Save'?h.edited:h.saved;
+            expect(customizationDraft(plugin.app)).toEqual(draft);
+            if(phase==='Undo') expect(h.text()).toBe(h.before);
+            const offered=h.text();
+            // An ordinary writer after edit cleanup still cannot publish stale roots.
+            plugin.settings.mediaCustomization!.titles!.book!.facts=phase==='Save'?['author']:['pages'];
+            await expect(h.ordinary()).rejects.toThrow(/settings changed/iu);
+            expect(h.text()).toBe(offered);
+            await plugin.onExternalSettingsChange();
+            expect(customizationDraft(plugin.app)).toEqual(draft);
+            expect(notified).toHaveBeenCalledTimes(1);
+            expect(h.writes).toHaveLength(phase==='Save'?2:3);
+        });
+
+        it.each([
+            ['Save','before'],['Undo','before'],['Save','after'],['Undo','after'],
+        ])('protects %s from an ordinary write queued %s model replacement',async (phase,timing)=>{
+            const h=await session(),{plugin}=h;
+            if(phase==='Undo') await h.save();
+            let queued!:Promise<void>;
+            h.process.mockImplementationOnce(async(file,transform)=>{
+                const text=await h.swap(file,transform);
+                if(timing==='before') queued=h.ordinary();
+                await plugin.onExternalSettingsChange();
+                if(timing==='after') queued=h.ordinary();
+                return text;
+            });
+            // The ordinary call mutates either the original or replacement model.
+            await expect(phase==='Save'?h.save():h.undo()).rejects.toThrow(/settings changed|confirm the save/u);
+            if(timing==='before') await expect(queued).rejects.toThrow(/settings changed/iu);
+            else await expect(queued).resolves.toBeUndefined();
+            const index=phase==='Save'?1:2;
+            const expected=JSON.parse(h.before!);
+            expected.mediaCustomization.titles.book.facts=phase==='Save'?['pages']:['author'];
+            expect(JSON.parse(h.writes[index])).toStrictEqual(expected);
+            expect(h.writes).toHaveLength(index+(timing==='after'?2:1));
+            expect(h.data()).toStrictEqual({...expected,hoverCards:timing==='after'});
+            await plugin.onExternalSettingsChange();
+            expect(customizationDraft(plugin.app)).toEqual(phase==='Save'?h.edited:h.saved);
+            expect(plugin.settings.hoverCards).toBe(timing==='after');
+        });
+
+        const unconfirmed='Library couldn’t confirm the save. Keep a copy of your draft and reopen Customize Library to check.';
+        it.each([
+            ['late load','exact'],['late load','external'],['late load','failed'],
+            ['prior admission','exact'],['exact admission','exact'],['opaque admission','exact'],
+            ['exact admission','external'],['opaque admission','failed'],['failed load','exact'],
+        ])('refuses Undo crossing a %s and checks %s recovery',async (phase,recovery)=>{
+            const h=await session(),{plugin}=h;
+            await h.save();
+            const old=plugin.settings,take=vi.spyOn(SettingsEdit,'take');
+            const disk=JSON.parse(h.before!),expected=structuredClone(h.saved);
+            const recover=vi.fn(async()=>{
+                if(recovery==='failed') throw Error('Recovery unavailable');
+                if(recovery==='external') {
+                    expected.profiles.book.facts=['author','pages'];
+                    disk.mediaCustomization.titles.book.facts=expected.profiles.book.facts;
+                    h.replace(JSON.stringify(disk));
+                }
+                return h.data();
+            });
+            const load=vi.spyOn(plugin,'loadData');
+            let pause!:()=>void,resume!:()=>void,refresh:Promise<void>|undefined;
+            const paused=new Promise<void>(resolve=>{pause=resolve;});
+            const wait=new Promise<void>(resolve=>{resume=resolve;});
+            // Hold only the first refresh. Recovery must be free to publish a fresh model.
+            async function beginRefresh() {
+                const snapshot=h.data();
+                if(phase==='opaque admission') snapshot.extra=opaque;
+                if(phase==='late load') {
+                    load.mockImplementationOnce(async()=>{pause();await wait;return snapshot;});
+                } else {
+                    const storage=plugin['mediaFolderSettings'],apply=storage.applySnapshot.bind(storage);
+                    vi.spyOn(storage,'applySnapshot').mockImplementationOnce(async(token,saved)=>{
+                        await apply(token,saved);
+                        pause();
+                        await wait;
+                    });
+                    load.mockResolvedValueOnce(snapshot);
+                }
+                load.mockImplementationOnce(recover);
+                refresh=plugin.onExternalSettingsChange();
+                await Promise.race([paused,refresh]);
+            }
+            if(phase==='late load'||phase==='prior admission') await beginRefresh();
+            else h.process.mockImplementationOnce(async(file,transform)=>{
+                const text=await h.swap(file,transform);
+                h.read.mockImplementationOnce(async()=>{
+                    if(phase==='failed load') {
+                        load.mockRejectedValueOnce(Error('Unavailable')).mockImplementationOnce(recover);
+                        await expect(plugin.onExternalSettingsChange()).rejects.toThrow('Unavailable');
+                    } else await beginRefresh();
+                    return text;
+                });
+                return text;
+            });
+            try {await expect(h.undo()).rejects.toThrow(unconfirmed);}
+            finally {resume();await refresh;}
+            expect(take.mock.results[0].value).toMatchObject({confirmed:false,confirmedByReload:false});
+            expect(recover).toHaveBeenCalledOnce();
+            expect(h.writes).toHaveLength(3);
+            expect(h.writes[2]).toBe(h.before);
+            expect(h.data()).toStrictEqual(disk);
+            if(recovery==='failed') {
+                expect(plugin.settings).toBe(old);
+                expect(customizationDraft(plugin.app)).toEqual(h.edited);
+                await expect(h.ordinary()).rejects.toThrow(/settings changed/iu);
+            } else {
+                expect(plugin.settings).not.toBe(old);
+                expect(customizationDraft(plugin.app)).toEqual(expected);
+            }
+            expect(h.process).toHaveBeenCalledTimes(3);
+            await plugin.onExternalSettingsChange();
+            expect(customizationDraft(plugin.app)).toEqual(expected);
+            expect(h.data()).toStrictEqual(disk);
+        });
+
+        it('refuses a lagging Save snapshot that finishes during Undo readback',async()=>{
+            const h=await session(),{plugin}=h;
+            await h.save();
+            let captured!:()=>void,resume!:()=>void;
+            const started=new Promise<void>(resolve=>{captured=resolve;});
+            const wait=new Promise<void>(resolve=>{resume=resolve;});
+            vi.spyOn(plugin,'loadData').mockImplementationOnce(async()=>{
+                const saved=h.data();
+                captured();
+                await wait;
+                return saved;
+            });
+            const refresh=plugin.onExternalSettingsChange();
+            await started;
+            h.process.mockImplementationOnce(async(file,transform)=>{
+                const result=await h.swap(file,transform);
+                resume();
+                await refresh;
+                return result;
+            });
+            try {await expect(h.undo()).rejects.toThrow(/settings changed|confirm the save/u);}
+            finally {resume();await refresh;}
+            expect(h.text()).toBe(h.before);
+            expect(h.writes).toHaveLength(3);
+            await plugin.onExternalSettingsChange();
+            expect(customizationDraft(plugin.app)).toEqual(h.saved);
+            expect(h.text()).toBe(h.before);
+        });
+
+        it.each(['other preference','lost reply','changed readback','local edit','opaque mismatch','superseded echo','failed refresh'])('refuses Undo with %s',async phase=>{
+            const h=await session(),{plugin}=h;
+            await h.save();
+            h.process.mockImplementationOnce(async(file,transform)=>{
+                const result=await h.swap(file,transform);
+                if(phase==='opaque mismatch') vi.spyOn(plugin,'loadData').mockResolvedValueOnce({...h.data(),futurePreference:null});
+                if(phase==='other preference') h.replace(JSON.stringify({...h.data(),hoverCards:true}));
+                await plugin.onExternalSettingsChange();
+                if(phase==='superseded echo') await plugin.onExternalSettingsChange();
+                if(phase==='failed refresh') {
+                    vi.spyOn(plugin,'loadData').mockRejectedValueOnce(Error('Unavailable'));
+                    await expect(plugin.onExternalSettingsChange()).rejects.toThrow('Unavailable');
+                }
+                if(phase==='lost reply') throw Error('Interrupted after write');
+                if(phase==='changed readback') h.replace(JSON.stringify({...h.data(),extension:opaque}));
+                if(phase==='local edit') plugin.settings.hoverCards=true;
+                return result;
+            });
+            await expect(h.undo()).rejects.toThrow(/settings changed|confirm the save/u);
+            expect(h.process).toHaveBeenCalledTimes(3);
+            expect(h.writes).toHaveLength(3);
+            expect(h.data()).toStrictEqual({...JSON.parse(h.before!),hoverCards:phase==='other preference',
+                ...phase==='changed readback'?{extension:opaque}:{}});
+        });
+    });
 });

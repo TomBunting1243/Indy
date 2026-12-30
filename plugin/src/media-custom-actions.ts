@@ -175,7 +175,7 @@ export async function saveCustomizationDraft(plugin:LibraryPlugin,expected:Custo
         }
         throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your draft and reopen Customize Library to check.');
     }
-    if(!edit.confirmed||plugin.disposed||!plugin.runtimeReady||current&&!current()||!valid(plugin.settings)||signature(plugin.settings)!==after.signature) throw conflict();
+    if((!edit.confirmed&&!edit.confirmedByReload)||plugin.disposed||!plugin.runtimeReady||current&&!current()||!valid(plugin.settings)||signature(plugin.settings)!==after.signature) throw conflict();
     undoRoots.set(next,prior);
     const changed=refreshMediaCustomization(plugin.app);
     if(refreshMovieCustomization(plugin.app)||changed) plugin.refreshMediaPages?.();

@@ -52,6 +52,16 @@ function ordinary<T extends {mediaFolders?: unknown; sorted?: unknown}>(data: T)
     return preferences;
 }
 
+// Only the customization editors own these roots. A whole-model save can
+// carry a stale copy even after a completed refresh has replaced the model.
+function customization(settings: LibrarySettings) {
+    return JSON.stringify([
+        settings.movieCustomization, settings.movieCustomizationInvalid,
+        settings.mediaCustomization, settings.mediaCustomizationInvalid,
+        settings.customizationPresets, settings.customizationPresetsInvalid,
+    ]);
+}
+
 function initialSettings(settings: LibrarySettings): Partial<LibrarySettings> {
     const initial = editSettingsDocument({}, normalizeSettings({}), normalizeSettings(settings));
     return JSON.parse(settingsDocumentText(initial)) as Partial<LibrarySettings>;
@@ -89,6 +99,7 @@ export class MediaFolderSettings {
     private awaitingReadback = false;
     private pendingRefresh?: number;
     private cacheEcho?: CacheEcho;
+    private observeCustomization?: (snapshot: number, saved: unknown) => void;
     // A second write may finish while loadData is still returning the first.
     private checkingEcho?: CacheEcho;
     private revisionListeners = new Set<() => void>();
@@ -169,7 +180,10 @@ export class MediaFolderSettings {
             }
             // A verified echo contributes no new ordinary preferences. Keep the
             // live baseline shared by queued edits, including newer readbacks.
-            if (!echo?.matched) this.observed = {preferences: JSON.stringify(ordinary(normalizeSettings(saved)))};
+            if (!echo?.matched) {
+                this.observed = {preferences: JSON.stringify(ordinary(normalizeSettings(saved)))};
+                this.observeCustomization?.(snapshot, saved);
+            }
             this.adopt(selectionOf(saved as Record<string, unknown>));
         } else {
             // loadData can return null for an unreadable store. Require independent evidence of absence.
@@ -257,7 +271,11 @@ export class MediaFolderSettings {
         const preceding = [...this.panelEdits].filter(edit => !edit.confirmed);
         if (request) this.panelEdits.add(request);
         const save = this.enqueue(async () => {
+            // Targeted edits may recover from an earlier failed load, but a
+            // new failure during publication must never inherit that exception.
+            const recoveryGeneration = observed.incomplete && this.pendingRefresh === undefined ? this.generation : undefined;
             let verified: string | undefined;
+            let matched: {snapshot: number; observation: typeof observed} | undefined;
             for (const earlier of preceding) if (earlier.confirmed) earlier.apply(image);
             const {adapter} = this.storage.vault();
             const path = this.storage.path();
@@ -280,6 +298,8 @@ export class MediaFolderSettings {
                     (observed.preferences !== undefined && observed.preferences !== this.observed.preferences)) changed();
             };
             requireCurrent();
+            if (request?.source === 'customize' && this.awaitingReadback && this.pendingRefresh === undefined
+                && recoveryGeneration === undefined) changed();
             let interruption: {error: unknown} | undefined;
             if (!await adapter.exists(path) && !await adapter.exists(path)) {
                 requireCurrent();
@@ -290,6 +310,7 @@ export class MediaFolderSettings {
                     image = normalizeSettings({mediaFolders: {version: 1, paths: {}}});
                     request.apply(image);
                 } else {
+                    if (customization(normalizeSettings(image)) !== customization(normalizeSettings({}))) changed();
                     const selection = this.storage.settings().mediaFolders;
                     if (selection === undefined) delete image.mediaFolders;
                     else image.mediaFolders = selection;
@@ -301,7 +322,9 @@ export class MediaFolderSettings {
                 const beforeText = await adapter.read(path);
                 const before = document(beforeText);
                 requireCurrent();
-                const previous = ordinary(normalizeSettings(before));
+                const disk = normalizeSettings(before);
+                if (!request && customization(normalizeSettings(image)) !== customization(disk)) changed();
+                const previous = ordinary(disk);
                 const current = JSON.stringify(previous);
                 if (observed.preferences === undefined) observed.preferences = current;
                 if (observed.preferences !== current) changed();
@@ -327,6 +350,16 @@ export class MediaFolderSettings {
                         request.apply(image);
                     }
                     published = settingsDocumentText(editSettingsDocument(data, previous, ordinary(image)));
+                    if (request?.source === 'customize') {
+                        // Only a full reload begun after this offer can acknowledge it.
+                        const next = this.generation + 1;
+                        const offered = JSON.stringify(document(published));
+                        this.observeCustomization = (snapshot, saved) => {
+                            if (snapshot === next && this.storage.settings() === model && JSON.stringify(saved) === offered) {
+                                matched = {snapshot, observation: this.observed};
+                            }
+                        };
+                    }
                     return published;
                 };
                 let readback: string;
@@ -342,18 +375,43 @@ export class MediaFolderSettings {
                     readback = await adapter.read(path);
                     requireCurrent(false);
                     interruption = {error};
+                } finally {
+                    this.observeCustomization = undefined;
                 }
                 if (readback !== published) changed();
                 verified = readback;
             }
             // An edit can append an optional key in a different order from the
             // next normalized read. Compare the same representation both times.
-            const preferences = JSON.stringify(ordinary(normalizeSettings(image)));
+            const intended = normalizeSettings(image);
+            const preferences = JSON.stringify(ordinary(intended));
             if (this.observed.preferences !== observed.preferences && this.observed.preferences !== preferences) changed();
             // A refresh may already have published an older model in the meantime.
             // Leave its guard intact so a second edit cannot roll this write back.
-            observed.preferences = preferences;
-            if (request && this.storage.active() && this.storage.settings() === model) request.confirm(model);
+            const live = this.storage.settings();
+            // A refresh may still install an older snapshot after readback.
+            // Fail through the queue so the editor requests a newer full load.
+            if (request?.source === 'customize') {
+                const recovering = recoveryGeneration === this.generation && this.observed === observed;
+                const unfinished = !recovering && (this.awaitingReadback || this.observed.incomplete);
+                if (this.pendingRefresh !== undefined || this.selectionWrite || unfinished || this.observed.unreadable
+                    || (live === model && this.observed !== observed)) {
+                    if (interruption) throw interruption.error;
+                    changed();
+                }
+            }
+            if (request?.source === 'customize' && live !== model) {
+                if (verified && !interruption && matched?.snapshot === this.generation && matched.observation === this.observed
+                    && this.storage.active() && this.pendingRefresh === undefined && !this.awaitingReadback && !this.selectionWrite
+                    && !this.observed.incomplete && !this.observed.unreadable && this.observed.model === live
+                    && this.observed.preferences === preferences && JSON.stringify(normalizeSettings(model)) === original
+                    && JSON.stringify(normalizeSettings(live)) === JSON.stringify(intended)) {
+                    request.confirmedByReload = true;
+                }
+            } else {
+                if (this.observed === observed) observed.preferences = preferences;
+                if (request && this.storage.active() && live === model) request.confirm(model);
+            }
             if (interruption) throw interruption.error;
             this.cacheEcho = undefined;
             // A preceding verified echo may have advanced the generation without
