@@ -106,7 +106,7 @@ Both actions request the series and regular seasons from TMDB, including special
 
 If the only differences are listed under **New** or **Removed on TMDB**, **Save** stays disabled. **Try again** repeats a failed request. **Mark checked** dates the open note when the guide matches.
 
-Show facts include air dates, network, creators, genres, season and episode totals and airing status. Existing titles, show links, covers and banners stay in place. Show and season notes keep their **Quick note** and **Summary** callouts, personal writing and section order.
+Show facts include air dates, network, creators, genres, season and episode totals and airing status. If TMDB supplies no creator names, Library leaves **Created By** untouched on shows and seasons, including notes without that field. Existing titles, show links, covers and banners stay in place. Show and season notes keep their **Quick note** and **Summary** callouts, personal writing and section order.
 
 Within a recognized season guide, Library can append new episodes and update episode titles, TMDB stills, air dates and runtimes. It fills an episode synopsis only when the existing text is `No summary yet.` or `No description.` It keeps other synopses, reviews, grades and watch history. Adding an episode to a guide creates no separate episode note.
 
