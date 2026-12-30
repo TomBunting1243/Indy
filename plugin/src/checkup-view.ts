@@ -927,7 +927,7 @@ function checkupFailure(error: unknown): string | undefined {
         case 'Library: the note has newer editor changes':
             return 'An open note has newer edits. Save them, then reopen Checkup.';
         case 'Library: conflicting rating properties':
-            return 'Rating and rating disagree. Check both properties before changing the grade.';
+            return 'Rating and rating disagree. Keep one value in the note, then reopen Checkup.';
         case 'Media frontmatter unavailable':
         case 'Media frontmatter needs review':
             return 'Check the properties in these notes, then reopen Checkup.';
@@ -1126,12 +1126,30 @@ export class CheckupLedger extends MobileModal {
             step.commit(label, [() => checkupEdit(this.app, step.edits, file, patch, label, admission)]);
         };
         if (item.rule === 'number-grade') {
-            let grade = '';
-            const footer = () => step.footer([...base, {text: grade ? 'Save grade' : 'Clear rating', cta: true, run: () => write({Rating: grade || undefined}, grade ? 'graded ' + grade : 'rating cleared')}]);
-            new SettingGroup(body).addSetting(setting => {setting.setName('Grade').addDropdown(dropdown => {
-                for (const [value, label] of gradeOptions()) dropdown.addOption(value, label);
-                dropdown.setValue('').onChange(value => {grade = value; footer();});
-            });}); footer();
+            body.addClass('library-checkup-rating');
+            const grades = gradeOptions().filter(([value]) => value !== '');
+            new SettingGroup(body).addSetting(setting => {
+                setting.setName('Grade');
+                const select = setting.controlEl.createEl('select', {cls: 'dropdown', attr: {'aria-label': 'Grade'}});
+                select.createEl('option', {text: 'Keep current rating', attr: {value: ''}});
+                for (const [value, label] of grades) select.createEl('option', {text: label, attr: {value}});
+                select.createEl('option', {text: 'Clear rating', attr: {value: 'clear'}});
+                const footer = () => {
+                    const value = select.value, clear = value === 'clear';
+                    const valid = grades.some(([grade]) => grade === value);
+                    const buttons = step.footer([...base, {
+                        text: clear ? 'Clear rating' : 'Save grade', cta: !clear, disabled: !clear && !valid,
+                        run: () => {
+                            if (select.value !== value) return;
+                            if (clear) write({Rating: undefined}, 'rating cleared');
+                            else if (valid) write({Rating: value}, 'graded ' + value);
+                        },
+                    }]);
+                    if (clear) buttons[base.length]?.addClass('mod-warning');
+                };
+                select.addEventListener('change', footer);
+                footer();
+            });
         } else if (item.rule === 'graded-unfinished') {
             const date = dateOf(note), when: When = {mode: date.length === 7 ? 'month' : date ? 'day' : 'unknown', value: date};
             let finish: HTMLButtonElement | undefined;

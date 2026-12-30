@@ -1803,6 +1803,54 @@ body.is-mobile .modal.library-mobile-sheet.jp-modal.jp-sheet .jp.is-compact[data
 
 .library-update .library-rematch-identity {margin-block-end:12px}
 
+/* On short screens, keep the current rating beside Grade when both fit. */
+@media (min-width: 600px) {
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-one-page:has(> .library-checkup-rating) {
+    flex-flow: row wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 8px;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-one-page:has(> .library-checkup-rating) > .library-finish-item {
+    flex: 1 1 200px;
+    min-width: 0;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-one-page:has(> .library-checkup-rating) .library-finish-art {
+    width: 36px;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-checkup-rating {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-checkup-rating .setting-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short .library-checkup-rating select.dropdown {
+    min-height: 44px;
+    width: auto;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short:has(.library-checkup-rating) > .library-mobile-sheet-footer {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 8px;
+  }
+  body.is-mobile .modal.library-checkup-queue.library-mobile-sheet.library-sheet-short:has(.library-checkup-rating) > .library-mobile-sheet-footer > button {
+    flex: 1 1 max-content;
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    margin: 0;
+    padding: 8px 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Keep the season identity and controls in view above the three actions. */
 @media (min-width: 600px) {
   body.is-mobile .modal.library-tv-native.library-mobile-sheet.library-sheet-short

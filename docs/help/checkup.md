@@ -55,7 +55,7 @@ When **Add titles…** adds a book or game, Library updates the title’s `Playl
 
 ## Grades and completion dates
 
-**Grade** starts at **No grade**. Choose **Clear rating** to remove the existing `Rating`, or select **A+**, **A**, **A−**, **B+**, **B**, **B−**, **C+**, **C**, **C−**, **D+**, **D**, **D−** or **F** and choose **Save grade**. For example, replacing `8` with **B+** writes `Rating: B+`. Library leaves the conversion to you.
+**Grade** starts at **Keep current rating**. To remove the existing `Rating`, select **Clear rating** and press **Clear rating**. To replace it, select **A+**, **A**, **A−**, **B+**, **B**, **B−**, **C+**, **C**, **C−**, **D+**, **D**, **D−** or **F** and choose **Save grade**. For example, replacing `8` with **B+** writes `Rating: B+`. Library leaves the conversion to you.
 
 For an unfinished title, **Clear grade** removes `Rating` and leaves the status alone. **Mark finished** keeps the grade, changes `Status` to `Completed` and clears `Queue Position` and `Backlog Position`. An existing lowercase `status` follows the change. If the two properties disagree, resolve the conflict in the note first. Only a tag matching the old status changes. For example, moving from `Queue` changes `Status/Queue` to `Status/Completed` and leaves `Status/Personal` alone.
 
