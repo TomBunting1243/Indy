@@ -1,9 +1,15 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import type {App} from 'obsidian';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {MarkdownView, type App, type TFile, type WorkspaceLeaf} from 'obsidian';
+import {NEWER_EDITOR, UNSAVED_EDITOR} from '../src/editor-write-guard';
+import {captureFolderPersonal, personalNoteActions} from '../src/folder-personal';
+import {splitMediaFrontmatter} from '../src/media-frontmatter';
+import type {HeaderActions} from '../src/page-header';
+import {BookProductionBridge} from '../src/production-bridge-book';
+import {clearRecentChanges, recentChanges, undoRecent} from '../src/undo-toast';
 import {writeQuickNote} from '../src/quick-note-text';
 import {QuickNoteModal} from '../src/quick-note-modal';
-import {ProductionEditCancelledError} from '../src/production-edits';
-import {createMockApp, installObsidianDom} from './obsidian-mock';
+import {ProductionEditCancelledError, ProductionEdits} from '../src/production-edits';
+import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
 
 // Simulate the native shell and scope. The modal, controls and recovery handlers are real.
 vi.mock('obsidian', async load => {
@@ -28,7 +34,12 @@ vi.mock('obsidian', async load => {
         onOpen() {}
         onClose() {}
     }
-    return {...api, Modal};
+    class Notice {
+        containerEl = document.body.createDiv();
+        messageEl = this.containerEl.createDiv();
+        hide() {this.containerEl.remove();}
+    }
+    return {...api, Modal, Notice};
 });
 
 const draft = '  Café ✨\n\n[[Signal]]  \n';
@@ -40,6 +51,7 @@ beforeEach(() => {
     Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
 });
 afterEach(() => {
+    clearRecentChanges();
     document.body.replaceChildren();
     if (original) Object.defineProperty(navigator, 'clipboard', original);
     else Reflect.deleteProperty(navigator, 'clipboard');
@@ -321,4 +333,151 @@ it('explains an editor conflict while preserving the draft for copying', async (
     expect(h.area.value).toBe(draft);
     h.button('Copy draft')!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(draft));
+});
+
+function selectedTitle(kind: 'book' | 'movie') {
+    const h = createMockApp(), {app} = h;
+    const root = kind === 'book' ? 'Reading' : 'Cinema';
+    const folder = new TFolder(root);
+    h.files.set(root, folder);
+    const original = '\uFEFF---\r\nType: ' + kind + '\r\nTitle: Glass Lake\r\nStatus: Queue\r\n---\r\n## Notes\r\n\r\nBlue heron.  \r\n';
+    const file = h.addFile(root + '/Glass Lake.md', original) as unknown as TFile;
+    const disk = () => h.texts.get(file.path)!;
+    Object.assign(h.raw.vault, {
+        configDir: '.obsidian',
+        getFolderByPath: (path: string) => path === root ? folder : null,
+        readBinary: async () => new TextEncoder().encode(disk()).buffer,
+    });
+    h.raw.metadataCache.getFileCache = () => ({frontmatter: splitMediaFrontmatter(disk()).fm});
+    const readSelection = () => ({revision: 1, selection: {version: 1 as const, paths: {[kind]: root}}});
+    let active = true;
+    const alive = () => active;
+    const actions = kind === 'movie'
+        ? personalNoteActions(file, captureFolderPersonal(app, file, readSelection, alive)!)
+        : new BookProductionBridge({
+            app, edits: new ProductionEdits(app), kindOf: () => kind, bookFolder: {readSelection, alive},
+            progressSheet: vi.fn(), finishSheet: vi.fn(),
+            openLibrary: {details: vi.fn(), search: vi.fn(), document: vi.fn(), isbn: vi.fn()},
+        }).actions({} as HeaderActions, file);
+
+    // Reading view can lag behind disk. Only the second source pane has a private edit.
+    const saved = () => disk().replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n');
+    let pending: string | undefined;
+    const editor = () => pending ?? saved();
+    const pane = (mode: string, getValue: () => string) => ({
+        view: Object.assign(new MarkdownView({} as WorkspaceLeaf), {file, getMode: () => mode, editor: {getValue}}),
+    });
+    const panes = [pane('preview', () => original), pane('source', saved), pane('source', editor)];
+    Object.assign(h.raw.workspace, {getLeavesOfType: () => panes});
+    const process = h.raw.vault.process;
+    const publish = vi.spyOn(h.raw.vault, 'process');
+    const conflict = (when: 'before' | 'during') => {
+        const next = saved() + 'The bird returns at dusk.\n';
+        const type = () => {pending = next;};
+        if (when === 'before') type();
+        else publish.mockImplementationOnce((target, change) => process(target, current => {
+            type();
+            return change(current);
+        }));
+        return next;
+    };
+    return {
+        original, disk, editor, conflict, publish, writes: h.writes,
+        save: () => actions.quickNote!(file, 'Watch the reflection.', original),
+        open: () => actions.noteControls(file, 'note'),
+        cancelAfterWrite: () => publish.mockImplementationOnce(async (target, change) => {
+            const saved = await process(target, change);
+            active = false;
+            conflict('during');
+            return saved;
+        }),
+        reconcile: () => {
+            h.texts.set(file.path, '\uFEFF' + editor().replaceAll('\n', '\r\n'));
+            pending = undefined;
+        },
+    };
+}
+
+describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', kind => {
+    it.each(['before', 'during'] as const)('refuses Save when a second pane changes %s publication', async when => {
+        const f = selectedTitle(kind);
+        const pending = f.conflict(when);
+        await expect(f.save()).rejects.toThrow(UNSAVED_EDITOR);
+        expect(f.publish).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
+        expect(f.writes).toEqual([]);
+        expect(f.disk()).toBe(f.original);
+        expect(f.editor()).toBe(pending);
+        expect(recentChanges()).toEqual([]);
+        expect(document.querySelector('.library-toast')).toBeNull();
+    });
+
+    it.each(['before', 'during'] as const)('refuses Undo when a second pane changes %s restoration', async when => {
+        const f = selectedTitle(kind);
+        await f.save();
+        const saved = f.disk(), [entry] = recentChanges();
+        const pending = f.conflict(when);
+        const report = vi.fn(() => true);
+        await undoRecent(entry.id, report);
+        expect(report).toHaveBeenCalledWith(entry, NEWER_EDITOR);
+        expect(f.publish).toHaveBeenCalledTimes(when === 'before' ? 1 : 2);
+        expect(f.writes).toHaveLength(1);
+        expect(f.disk()).toBe(saved);
+        expect(f.editor()).toBe(pending);
+        expect(recentChanges()).toEqual([expect.objectContaining({id: entry.id, stale: true})]);
+    });
+
+    it('reports uncertainty if a new draft blocks rollback of an acknowledged save', async () => {
+        const f = selectedTitle(kind);
+        f.cancelAfterWrite();
+        await expect(f.save()).rejects.toMatchObject({hasPartialWrites: true, cause: Error(NEWER_EDITOR)});
+        expect(f.writes).toHaveLength(1);
+        expect(f.disk()).toContain('> Watch the reflection.');
+        expect(f.editor()).toContain('The bird returns at dusk.');
+        expect(recentChanges()).toEqual([]);
+    });
+
+    it('accepts normalized editor text and restores the original BOM, CRLF and prose', async () => {
+        const f = selectedTitle(kind);
+        await f.save();
+        expect(f.disk()).toContain('> Watch the reflection.\r\n');
+        expect(f.disk()).toContain('Blue heron.  \r\n');
+        await undoRecent(recentChanges()[0].id);
+        expect(f.writes).toHaveLength(2);
+        expect(f.disk()).toBe(f.original);
+        expect(recentChanges()).toEqual([]);
+    });
+
+    it('keeps both drafts and saves from a fresh snapshot after reconciling the other pane', async () => {
+        const f = selectedTitle(kind);
+        const button = (name: string) => [...document.querySelectorAll('button')].find(el => el.textContent === name)!;
+        const submit = async () => {
+            await f.open();
+            const input = document.querySelector('textarea')!;
+            input.value = 'Follow the reeds.';
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            button('Save').click();
+            return input;
+        };
+        const pending = f.conflict('during');
+        const input = await submit();
+        await vi.waitFor(() => expect(document.querySelector('.library-quick-note-modal [role=status]')?.textContent).toBe(UNSAVED_EDITOR));
+        expect(input.value).toBe('Follow the reeds.');
+        expect(input.readOnly).toBe(true);
+        expect(f.editor()).toBe(pending);
+        expect(f.writes).toEqual([]);
+        expect(recentChanges()).toEqual([]);
+        button('Copy draft').click();
+        await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(input.value));
+        button('Close').click();
+        f.reconcile();
+        const reconciled = f.disk();
+        await expect(f.save()).rejects.toThrow(/changed/u);
+        await submit();
+        await vi.waitFor(() => expect(recentChanges()).toHaveLength(1));
+        expect(f.disk()).toContain('> Follow the reeds.');
+        expect(f.disk()).toContain('The bird returns at dusk.');
+        await undoRecent(recentChanges()[0].id);
+        expect(f.writes).toHaveLength(2);
+        expect(f.disk()).toBe(reconciled);
+    });
 });

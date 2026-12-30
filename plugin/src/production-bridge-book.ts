@@ -429,9 +429,10 @@ export class BookProductionBridge implements ProductionBridge {
                 const note = await this.scopedNote(file, bookFolder);
                 if (owner && !owner.canOpen()) return;
                 new QuickNoteModal(app, title, readQuickNote(note.before).value, (value, visible) =>
-                    this.saveScoped(note, writeQuickNote(note.before, value), `${title} · quick note saved`, bookFolder, () => {
-                        if (!visible()) throw new ProductionEditCancelledError();
-                    }), owner).open();
+                    this.saveScoped({...note, replace: note.replaceQuickNote}, writeQuickNote(note.before, value),
+                        `${title} · quick note saved`, bookFolder, () => {
+                            if (!visible()) throw new ProductionEditCancelledError();
+                        }), owner).open();
             },
             quickNote: async (file, value, before, runtimeActive) => {
                 book(file);
@@ -446,7 +447,8 @@ export class BookProductionBridge implements ProductionBridge {
                 if (before !== undefined && before !== note.before && before !== withoutBom(note.before)) {
                     throw new Error('Library: the Book changed; reopen Quick note');
                 }
-                return this.saveScoped(note, writeQuickNote(note.before, value), `${title} · quick note saved`, bookFolder, verify);
+                return this.saveScoped({...note, replace: note.replaceQuickNote}, writeQuickNote(note.before, value),
+                    `${title} · quick note saved`, bookFolder, verify);
             },
             addToPlaylist: async file => {
                 book(file);

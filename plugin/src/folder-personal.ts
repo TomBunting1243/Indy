@@ -1,5 +1,6 @@
 import type {App, TFile} from 'obsidian';
 import type {parseDocument} from 'yaml';
+import {editorsAgree, NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {isScopedGameChild, isScopedGameNote} from './game-note-eligibility';
 import {captureMediaEdit} from './media-edit-scope';
 import {LEGACY_MEDIA_FOLDERS, pathKey, protectedMediaFolderPath, resolveMediaFolder, validComponent, type MediaFolderRevision} from './media-folders';
@@ -178,14 +179,19 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
 
         // Only an acknowledged write with an exact readback owns compensation.
         // Never infer ownership from matching bytes after a rejected process.
-        const publish = async (from: string, to: string, verify: () => void) => {
+        const publish = async (from: string, to: string, verify: () => void, editorConflict?: string) => {
+            const checkEditor = (text: string) => {
+                if (editorConflict && !editorsAgree(app, file, text)) throw Error(editorConflict);
+            };
             original();
+            checkEditor(from);
             let offered = false;
             try {
                 const result = await vault.process(file, current => {
                     original();
                     verify();
                     if (current !== from) throw changed();
+                    checkEditor(current);
                     offered = true;
                     return to;
                 });
@@ -231,7 +237,9 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                 inspect(after, parseDocument);
                 check(runtime);
                 if (review) await review.verify();
-                await publish(before, after, () => {check(runtime); review?.check();});
+                const quickNote = 'value' in action;
+                const restoreConflict = quickNote ? NEWER_EDITOR : undefined;
+                await publish(before, after, () => {check(runtime); review?.check();}, quickNote ? UNSAVED_EDITOR : undefined);
                 try {
                     // Obsidian can briefly evict this note's cache between the
                     // acknowledged process and its metadata refresh. Wait only
@@ -252,7 +260,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     }
                 }
                 catch (stale) {
-                    try {await publish(after, before, original);}
+                    try {await publish(after, before, original, restoreConflict);}
                     catch (error) {throw uncertain(error);}
                     throw stale;
                 }
@@ -267,7 +275,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     verify();
                     if (await bytes() !== after) throw changed();
                     verify();
-                    await publish(after, before, verify);
+                    await publish(after, before, verify, restoreConflict);
                     receipts.delete(file);
                 });
                 undoToast(label, undo, 'Undo', {active: live});
