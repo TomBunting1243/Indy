@@ -83,6 +83,8 @@ interface PagesRuntime {
 interface TvState {progress(p:unknown,M:PagesRuntime,f:TFile):ShowProgress;apply<T>(eps:T[],M:PagesRuntime,f:TFile):T[];}
 
 const TV:TvState={progress:(p,M,f)=>tvProgress(p as TvProgress,M,f) as unknown as ReturnType<TvState['progress']>,apply:(eps,M,f)=>applyTvState(eps as TvEpisode[],M,f) as typeof eps};
+// A reviewed Quick note owns the raw file, including any byte-order mark.
+export type QuickNoteGuard = (() => boolean) & {exactBefore?: boolean; runtimeActive?: () => boolean};
 export interface HeaderActions {
  bindWatchEpisode?(file:TFile,season:TFile|undefined,episode:Partial<import('./tv-model').Episode>,
   current:()=>boolean,show?:TFile):(()=>Promise<unknown>)|undefined;
@@ -94,7 +96,7 @@ export interface HeaderActions {
  tv(action:string,file:TFile,current?:()=>boolean):Promise<unknown>;change(file:TFile,edit:(fm:FM)=>void,label:string):Promise<unknown>;addToPlaylist(file:TFile):Promise<unknown>;deleteNote(file:TFile):void;
  noteControls(file:TFile,mode:'note'|'progress'|'finish'|'reread',invoking?:HTMLElement):Promise<unknown>;game(file:TFile,mode:'session'|'start'):Promise<unknown>;
 
- quickNote?:(file:TFile,value:string,before?:string,runtimeActive?:()=>boolean)=>Promise<unknown>;
+ quickNote?:(file:TFile,value:string,before?:string,runtimeActive?:QuickNoteGuard)=>Promise<unknown>;
  /** A scoped episode can toggle its own Favourite without granting a general patch. */
  favorite?:(file:TFile,on:boolean)=>Promise<unknown>;
  /** An opted-in Book bridge owns its own action snapshots and must survive Quick Note decoration. */

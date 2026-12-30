@@ -1,5 +1,6 @@
 import type {App, TFile} from 'obsidian';
 import type {parseDocument} from 'yaml';
+import {editorsAgree, NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {isScopedGameChild, isScopedGameNote} from './game-note-eligibility';
 import {captureMediaEdit} from './media-edit-scope';
 import {LEGACY_MEDIA_FOLDERS, pathKey, protectedMediaFolderPath, resolveMediaFolder, validComponent, type MediaFolderRevision} from './media-folders';
@@ -7,7 +8,7 @@ import {preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatt
 import {isScopedMovieChild, isScopedMovieNote} from './movie-note-eligibility';
 import {withoutBom} from './note-bom';
 import {ProductionEditCancelledError, ProductionEdits} from './production-edits';
-import type {HeaderActions} from './page-header';
+import type {HeaderActions, QuickNoteGuard} from './page-header';
 import {resolveProperty} from './props';
 import {captureQuickNoteOwner, QuickNoteModal} from './quick-note-modal';
 import {readQuickNote, writeQuickNote} from './quick-note-text';
@@ -26,7 +27,7 @@ export interface FolderPersonal {
     saveConnection?(ticket: object): Promise<unknown>;
     saveReviewedTitle?(ticket: object): Promise<unknown>;
     favorite(on: boolean): Promise<unknown>;
-    quickNote(value: string, before?: string, runtimeActive?: () => boolean): Promise<unknown>;
+    quickNote(value: string, before?: string, runtimeActive?: QuickNoteGuard): Promise<unknown>;
     openQuickNote(invoking?: HTMLElement): Promise<unknown>;
 }
 
@@ -112,7 +113,8 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             || vault.getFileByPath(path) !== file) return null;
         const initial = read(), {selection, revision} = initial;
         if (!selection || !Number.isSafeInteger(revision) || revision < 0) return null;
-        const cached = () => role(app.metadataCache.getFileCache(file)?.frontmatter ?? {}, path);
+        const metadata = () => app.metadataCache.getFileCache(file)?.frontmatter;
+        const cached = () => role(metadata() ?? {}, path);
         const kind = cached();
         if (!kind) return null;
         const medium = kind === 'tv-show' ? 'tv' : kind;
@@ -142,8 +144,11 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             return !retired;
         };
         if (!active()) return null;
-        const check = (runtime?: () => boolean) => {
+        const checkRuntime = (runtime?: () => boolean) => {
             if (!live() || runtime?.() === false) throw new ProductionEditCancelledError();
+        };
+        const check = (runtime?: () => boolean) => {
+            checkRuntime(runtime);
             if (!active()) throw changed();
         };
         const pinRead = () => {
@@ -173,36 +178,44 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
             if (role(data.fm, path) !== kind || !forward(data.fm)) throw changed();
             return data;
         };
-        const uncertain = (cause: unknown) => Object.assign(new Error('Library: could not confirm the edit. Check ' + path, {cause}),
-            {hasPartialWrites: true, uncertainPaths: [path]});
+        const uncertain = (cause: unknown): never => {
+            receipts.delete(file);
+            throw Object.assign(new Error('Library: could not confirm the edit. Check ' + path, {cause}),
+                {hasPartialWrites: true, uncertainPaths: [path]});
+        };
 
         // Only an acknowledged write with an exact readback owns compensation.
         // Never infer ownership from matching bytes after a rejected process.
-        const publish = async (from: string, to: string, verify: () => void) => {
+        const checkEditor = (text: string, conflict: string | false) => {
+            if (conflict && !editorsAgree(app, file, text)) throw Error(conflict);
+        };
+        const publish = async (from: string, to: string, verify: () => void, conflict: string | false) => {
             original();
+            checkEditor(from, conflict);
             let offered = false;
             try {
                 const result = await vault.process(file, current => {
                     original();
                     verify();
                     if (current !== from) throw changed();
+                    checkEditor(current, conflict);
                     offered = true;
                     return to;
                 });
                 if (!offered || result !== to || await bytes() !== to) throw changed();
             } catch (error) {
                 if (!offered) throw error;
-                receipts.delete(file);
-                throw uncertain(error);
+                uncertain(error);
             }
         };
 
-        const save = (action: {connection: object} | {ticket: object} | {favorite: boolean} | {value: string; before?: string; modal?: boolean}, runtime?: () => boolean) =>
+        const save = (action: {connection: object} | {ticket: object} | {favorite: boolean} | {value: string; before?: string; modal?: boolean}, runtime?: QuickNoteGuard) =>
             exclusive(file, async () => {
                 check(runtime);
                 const [before, {parseDocument}] = await readForEdit();
                 check(runtime);
                 const {fm, body} = inspect(before, parseDocument);
+                const exact = runtime?.exactBefore;
                 let after: string, label: string;
                 let review: ReturnType<typeof import('./native-title-metadata').takeTitleReview>
                     | ReturnType<typeof import('./connection-curation').takeConnectionPatch> | undefined;
@@ -219,7 +232,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     after = preserveMediaFrontmatter(before, {...fm, [spelling ?? 'Favorite']: on}, body);
                     label = on ? 'Added to favourites' : 'Removed from favourites';
                 } else {
-                    if (action.before !== undefined && action.before !== before && (action.modal || action.before !== withoutBom(before))) throw changed();
+                    if (action.before !== undefined && action.before !== before && (action.modal || exact || action.before !== withoutBom(before))) throw changed();
                     const value = action.value;
                     if (typeof value !== 'string' || value.includes('\0') || /\p{Cs}|\r(?!\n)/u.test(value)) throw ambiguous();
                     quickValue(before);
@@ -227,21 +240,29 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     if (words(quickValue(after)) !== words(value)) throw new Error('Library: check the Quick note formatting before saving.');
                     label = file.basename + ' · quick note saved';
                 }
-                if (after === before) return;
+                if (after === before) {
+                    if (exact) checkEditor(before, UNSAVED_EDITOR);
+                    return;
+                }
                 inspect(after, parseDocument);
                 check(runtime);
                 if (review) await review.verify();
-                await publish(before, after, () => {check(runtime); review?.check();});
+                const quickNote = 'value' in action;
+                const restoreConflict = quickNote && NEWER_EDITOR;
+                await publish(before, after, () => {check(runtime); review?.check();}, quickNote && UNSAVED_EDITOR);
                 try {
                     // Obsidian can briefly evict this note's cache between the
                     // acknowledged process and its metadata refresh. Wait only
                     // for missing metadata, never for a contradictory role.
-                    if (!app.metadataCache.getFileCache(file)?.frontmatter) {
+                    if (!metadata()) {
+                        // A reviewed sheet's full guard permanently retires on missing metadata.
+                        // Check session ownership here and revalidate the full guard below.
+                        const lifetime = exact ? runtime.runtimeActive : runtime;
                         for (const delay of [16, 32, 64, 128, 256]) {
                             original();
-                            if (!live() || runtime?.() === false) throw new ProductionEditCancelledError();
+                            checkRuntime(lifetime);
                             await new Promise<void>(resolve => window.setTimeout(resolve, delay));
-                            if (app.metadataCache.getFileCache(file)?.frontmatter) break;
+                            if (metadata()) break;
                         }
                         if (await bytes() !== after) throw changed();
                     }
@@ -252,8 +273,11 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     }
                 }
                 catch (stale) {
-                    try {await publish(after, before, original);}
-                    catch (error) {throw uncertain(error);}
+                    try {await publish(after, before, original, restoreConflict);}
+                    catch (error) {
+                        // Even a refusal before the restore callback leaves the acknowledged save in doubt.
+                        uncertain(error);
+                    }
                     throw stale;
                 }
 
@@ -267,7 +291,7 @@ export function captureFolderPersonal(app: App, file: TFile, read: () => MediaFo
                     verify();
                     if (await bytes() !== after) throw changed();
                     verify();
-                    await publish(after, before, verify);
+                    await publish(after, before, verify, restoreConflict);
                     receipts.delete(file);
                 });
                 undoToast(label, undo, 'Undo', {active: live});

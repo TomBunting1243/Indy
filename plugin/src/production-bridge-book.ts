@@ -133,9 +133,9 @@ export class BookProductionBridge implements ProductionBridge {
     }
     private async saveScoped(
         note: Awaited<ReturnType<BookProductionBridge['scopedNote']>>, after: string,
-        label: string, options: BookFolderLogOptions, verify?: () => void,
+        label: string, options: BookFolderLogOptions, verify?: () => void, quickNote?: true,
     ) {
-        const undo = await note.replace(after, verify);
+        const undo = await note.replace(after, verify, quickNote);
         if (after !== note.before && options.alive()) undoToast(label, undo, 'Undo', {active: options.alive});
         return undo;
     }
@@ -315,6 +315,9 @@ export class BookProductionBridge implements ProductionBridge {
             }
             return selected;
         };
+        const saveQuick = (note: Awaited<ReturnType<BookProductionBridge['scopedNote']>>, value: string,
+            title: string, folder: BookFolderLogOptions, verify: () => void) =>
+            this.saveScoped(note, writeQuickNote(note.before, value), `${title} · quick note saved`, folder, verify, true);
         const book = (file: TFile) => {
             if (bookFolder) scopeFor(file);
             else if (this.deps.kindOf(file) !== 'book') throw new Error('Not a book note');
@@ -429,7 +432,7 @@ export class BookProductionBridge implements ProductionBridge {
                 const note = await this.scopedNote(file, bookFolder);
                 if (owner && !owner.canOpen()) return;
                 new QuickNoteModal(app, title, readQuickNote(note.before).value, (value, visible) =>
-                    this.saveScoped(note, writeQuickNote(note.before, value), `${title} · quick note saved`, bookFolder, () => {
+                    saveQuick(note, value, title, bookFolder, () => {
                         if (!visible()) throw new ProductionEditCancelledError();
                     }), owner).open();
             },
@@ -443,10 +446,10 @@ export class BookProductionBridge implements ProductionBridge {
                 verify();
                 const note = await this.scopedNote(file, bookFolder);
                 verify();
-                if (before !== undefined && before !== note.before && before !== withoutBom(note.before)) {
+                if (before !== undefined && before !== note.before && (runtimeActive?.exactBefore || before !== withoutBom(note.before))) {
                     throw new Error('Library: the Book changed; reopen Quick note');
                 }
-                return this.saveScoped(note, writeQuickNote(note.before, value), `${title} · quick note saved`, bookFolder, verify);
+                return saveQuick(note, value, title, bookFolder, verify);
             },
             addToPlaylist: async file => {
                 book(file);

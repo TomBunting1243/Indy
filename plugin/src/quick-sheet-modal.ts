@@ -62,6 +62,7 @@ const ICON:Record<string,string>={movie:'film',tv:'tv',book:'book-open',game:'ga
 const OTHER='\u0000other';
 // Union with main's QuickSheetBody: its this.fail (liveness and cancellation filter) still calls this, now the shared showFailure.
 const fail=(error:unknown):void=>{showFailure(error);};
+function showDraftFailure(error:unknown):void{showFailure(error,draftFailure(error));}
 function draftFailure(error: unknown): string {
  if(error instanceof ReviewTableError)return new ReviewTableError().message;
  const message=error instanceof Error ? error.message : '';
@@ -82,7 +83,9 @@ function draftFailure(error: unknown): string {
 const parsed=<T,>(file:TFile,read:()=>T):T=>{try{return read();}catch(error){throw toPropertiesFormatError(error,{title:file.basename,lineOffset:1})??error;}};
 
 interface QuickNoteSessionDraft {path:string;before:string;value:string;}
-interface RetainedQuickNoteDraft extends QuickNoteSessionDraft {owner:object;version:number;failure?:{error:unknown};}
+interface NoteFailure {error:unknown;needsReview?:boolean;}
+interface RetainedQuickNoteDraft extends QuickNoteSessionDraft {owner:object;version:number;failure?:NoteFailure;}
+interface NoteReview {draft:RetainedQuickNoteDraft;before:string;}
 // Session-only drafts return only through an explicit existing-sheet reopen.
 const noteDrafts=new WeakMap<App,Map<TFile,Map<string,RetainedQuickNoteDraft>>>();
 function draftsFor(app:App,file:TFile):Map<string,RetainedQuickNoteDraft>{
@@ -103,15 +106,10 @@ function describeAutosave(row:HTMLElement,field:HTMLTextAreaElement,text=autosav
  return hint;
 }
 
-interface NoteWriteSlot {revision:number;pending?:{promise:Promise<void>};}
+interface NoteWriteSlot {reviewing?:boolean;revision:number;pending?:{promise:Promise<void>};}
 interface NoteRequest {value:string;explicit:boolean;version:number;owner:object|undefined;}
 const sameNoteRequest=(a:NoteRequest|undefined,b:NoteRequest):boolean=>Boolean(a&&a.value===b.value&&a.version===b.version&&a.owner===b.owner);
 const noteWrites=new WeakMap<App,WeakMap<TFile,Map<string,NoteWriteSlot>>>();
-function writeSlot(app:App,file:TFile,path:string):NoteWriteSlot{
- let files=noteWrites.get(app);if(!files){files=new WeakMap();noteWrites.set(app,files);}
- let paths=files.get(file);if(!paths){paths=new Map();files.set(file,paths);}
- let slot=paths.get(path);if(!slot){slot={revision:0};paths.set(path,slot);}return slot;
-}
 
 export interface QuickSheetHost {
  root:HTMLElement; modalEl:HTMLElement|null; scope:Scope|null;
@@ -126,22 +124,22 @@ export class QuickSheetBody {
  private statusChangeRevision=0;private statusModifyRef?:EventRef;private seenStatusFailure?:Error;
  private statusPicker?:DropdownComponent;private shownStatus='';
  private savedStatus:string|undefined;private statusUnconfirmed=true;private primaryDone=false;
- private readonly noteInputOwner={};private noteDraftOwner:object|undefined;private readonly notePath:string;
- private noteQueued:{value:string;explicit:boolean;version:number;owner:object|undefined}|undefined;private noteBefore:string|undefined;private noteDirty=false;private noteVersion=0;private noteRead=0;private media:QuickSheetMedia;private ref:EventRef|null=null;private segments=new Map<string,HTMLButtonElement>();private grade?:DropdownComponent;private gradeRow?:HTMLElement;private favourite?:ToggleComponent;private downloaded?:ToggleComponent;private note?:TextAreaComponent;private noteSaved='';private primaryEl?:HTMLButtonElement;private quiet=false;private busy=new Set<string>();private playlistList?:HTMLElement;private platform?:DropdownComponent;
+ readonly #noteInputOwner={};#noteDraftOwner:object|undefined;readonly #notePath:string;
+ #noteQueued?:NoteRequest;#noteBefore:string|undefined;#noteDirty=false;#noteVersion=0;#noteRead=0;private media:QuickSheetMedia;private ref:EventRef|null=null;private segments=new Map<string,HTMLButtonElement>();private grade?:DropdownComponent;private gradeRow?:HTMLElement;private favourite?:ToggleComponent;private downloaded?:ToggleComponent;#note?:TextAreaComponent;#noteSaved='';private primaryEl?:HTMLButtonElement;private quiet=false;private busy=new Set<string>();private playlistList?:HTMLElement;private platform?:DropdownComponent;
  private reviewRefresh?:()=>void;private saveReview?:(draining?:boolean)=>void;
- private noteHint?:HTMLElement;private noteLoading?:Promise<void>;
+ #noteHint?:HTMLElement;#noteLoading?:Promise<void>;
  private playlistAddRow?:HTMLElement;private playlistRead=0;
  private playlistNoteMetadata?:{text:string;ready?:()=>void};private cancelPlaylistNoteWait?:()=>void;
- private noteAttempt?:NoteRequest;private noteFailure?:{error:unknown};private reviewFailure?:{error:unknown};
+ #noteRecovery?:HTMLElement;#noteAttempt?:NoteRequest;#noteFailure?:NoteFailure;private reviewFailure?:{error:unknown};
  private gradeFields?:GradeSnapshot;private alwaysGrade=false;private disposed=false;private pending=new Set<Promise<unknown>>();private ownedInFlight=0;
- constructor(private readonly deps:QuickSheetDeps,media:QuickSheetMedia,private readonly host:QuickSheetHost){this.notePath=deps.file.path;this.media=media;}
+ constructor(private readonly deps:QuickSheetDeps,media:QuickSheetMedia,private readonly host:QuickSheetHost){this.#notePath=deps.file.path;this.media=media;}
  // A rejected source must not become eligible again through a later cache-only check.
  private expired=false;
  private live:MediaEditGuard=(fresh,source)=>{
   if(this.expired)return false;
   // An owned status or Quick note publication may temporarily evict the title cache.
   // Keep the scope pinned and refuse cache-only operations until metadata is available again.
-  if((this.publishingTitleStatus||this.playlistNoteMetadata)&&!fresh&&this.ownedTitleCacheMissing())return false;
+  if(!fresh&&(this.#reviewGap()||(this.publishingTitleStatus||this.playlistNoteMetadata)&&this.ownedTitleCacheMissing()))return false;
   if(this.deps.live?.(fresh,source)??this.deps.runtimeActive?.()??true)return true;
   this.expired=true;return false;
  };
@@ -179,7 +177,7 @@ export class QuickSheetBody {
  }
  private async loadPlot(identity:HTMLElement):Promise<void> {
   const {app,file}=this.deps;
-  const current=()=>this.active()&&identity.isConnected&&file.path===this.notePath&&app.vault.getFileByPath(this.notePath)===file;
+  const current=()=>this.active()&&identity.isConnected&&file.path===this.#notePath&&app.vault.getFileByPath(this.#notePath)===file;
   try{
    if(!current())return;
    const revision=file.stat.mtime;
@@ -382,12 +380,22 @@ export class QuickSheetBody {
   // 4 · Quick note, inline: saves when you leave the field (or close the sheet) if the words changed; ⌘↵ saves too.
   if(this.can('note:note')&&actions.quickNote){
    const row=new Setting(group).setName('Quick note');row.settingEl.addClass('library-qs-note');
-   const area=new TextAreaComponent(row.settingEl);area.inputEl.setAttribute('aria-label','Quick note');area.inputEl.rows=2;area.inputEl.addClass('library-quick-note-input');this.note=area;area.setDisabled(true);
-   const seed=typeof fm['Quick Note']==='string'?fm['Quick Note']:'';this.noteSaved=seed;area.setValue(seed);
-   this.noteLoading=this.loadNote(area).catch(this.fail);
-   area.inputEl.addEventListener('input',()=>{if(!this.active()||area.inputEl.disabled||this.note!==area)return;this.warned=undefined;this.setNoteHint();this.noteDirty=true;this.noteVersion++;this.noteRead++;this.claimNoteInput(area.getValue());});
-   area.inputEl.addEventListener('blur',()=>{if(this.active())this.saveNote(undefined,false,!!this.warned);});
-   this.host.scope?.register(['Mod'],'Enter',evt=>{evt.preventDefault();if(this.active())this.saveNote(undefined,true);return false;});
+   const area=new TextAreaComponent(row.settingEl);area.inputEl.setAttribute('aria-label','Quick note');area.inputEl.rows=2;area.inputEl.addClass('library-quick-note-input');this.#note=area;area.setDisabled(true);
+   const seed=typeof fm['Quick Note']==='string'?fm['Quick Note']:'';this.#noteSaved=seed;area.setValue(seed);
+   this.#noteLoading=this.#loadNote(area).catch(this.fail);
+   area.inputEl.addEventListener('beforeinput',event=>{if(this.lockSuperseded())event.preventDefault();});
+   area.inputEl.addEventListener('input',()=>{
+    // Only the current draft may accept typing during a reviewed cache gap.
+    if(area.inputEl.disabled||this.#note!==area)return;
+    // Some input (including composition) cannot be cancelled. Leave it visible for copying.
+    if(this.lockSuperseded()){this.#warned=undefined;return;}
+    if(!this.#reviewGap()&&!this.active())return;
+    this.#warned=undefined;this.#setNoteHint();this.#noteDirty=true;this.#noteVersion++;this.#noteRead++;
+    this.#claimNoteInput(area.getValue());
+    if(this.#noteFailure?.needsReview)this.#offerNoteReview();
+   });
+   area.inputEl.addEventListener('blur',()=>{if(this.active())this.#saveNote(undefined,false,!!this.#warned);});
+   this.host.scope?.register(['Mod'],'Enter',evt=>{evt.preventDefault();if(this.active())this.#saveNote(undefined,true);return false;});
   }
  }
  mountPlaylists(group:HTMLElement):void {
@@ -402,13 +410,13 @@ export class QuickSheetBody {
    this.busy.add('playlist-picker');
    row.focus({preventScroll:true});
    void this.track((async()=>{
-    await this.noteLoading;
+    await this.#noteLoading;
     for(let pending=this.drainNote();pending;pending=this.drainNote())await pending;
     if(!this.sameStatusOwner()||!row.isConnected||row.closest('[inert]'))return;
-    if(this.noteFailure||this.noteDirty){
-     if(this.active()){
-      this.setNoteHint('Couldn’t save. Your draft is still here.');
-      if(this.host.root.contains(row.ownerDocument.activeElement))this.note?.inputEl.focus();
+    if(this.#noteFailure||this.#noteDirty){
+     if(this.active()&&!this.#note?.inputEl.readOnly){
+      this.#setNoteHint('Couldn’t save. Your draft is still here.');
+      if(this.host.root.contains(row.ownerDocument.activeElement))this.#note?.inputEl.focus();
      }
      return;
     }
@@ -418,7 +426,7 @@ export class QuickSheetBody {
      if(this.sameStatusOwner())fail(new Error('Couldn’t confirm the Quick note update. Reopen Quick actions and try again.'));
      return;
     }
-    if(!this.noteDirty&&this.active()&&row.isConnected&&!row.closest('[inert]'))await playlists.add(this.deps.file);
+    if(!this.#noteDirty&&this.active()&&row.isConnected&&!row.closest('[inert]'))await playlists.add(this.deps.file);
    })().catch(this.fail).finally(()=>this.busy.delete('playlist-picker')),true);
   });
   void this.paintPlaylists();
@@ -447,12 +455,17 @@ export class QuickSheetBody {
     this.playlistNoteMetadata=undefined;
     pending.ready?.();
    }
-   if(this.confirmingStatus&&changed.path===this.notePath){
+   if(this.confirmingStatus&&changed.path===this.#notePath){
     this.statusChangeRevision++;
     if(this.sameStatusOwner()&&app.metadataCache.getFileCache(file)?.frontmatter!=null)this.live();
     return;
    }
-   if(changed===file)this.refresh(true,true);
+   // A refresh must not expire a reviewed write while its title cache is absent.
+   if(changed===file){
+    if(this.#reviewGap()){this.lockSuperseded();return;}
+    if(this.#noteRecovery)this.#offerNoteReview();
+    this.refresh(true,true);
+   }
    else if(this.deps.playlists?.refreshOn?.(changed))void this.paintPlaylists();
   });
   this.updatePrimary();void this.syncSavedStatus();
@@ -509,7 +522,7 @@ export class QuickSheetBody {
   let waitedForMetadata=false;
   try{
    if(confirmCommit)this.statusModifyRef=app.vault.on('modify',changed=>{
-    if(changed.path===this.notePath)this.statusChangeRevision++;
+    if(changed.path===this.#notePath)this.statusChangeRevision++;
    });
    for(let attempt=0;attempt<(confirmCommit?3:1);attempt++){
     const changeRevision=this.statusChangeRevision;
@@ -546,12 +559,12 @@ export class QuickSheetBody {
   if(metadataChanged)void this.syncSavedStatus();
   this.media=next;if(syncLength)this.syncLength?.();this.quiet=true;
   try{this.showStatus(this.savedStatus??next.status);if(this.grade){this.gradeFields=gradeSnapshot(this.deps.app,this.deps.file,this.alwaysGrade?undefined:next.kind);this.grade.setValue(this.currentGrade());}this.favourite?.setValue(next.fm.Favorite===true);this.syncDownload();if(this.platform&&!this.busy.has('platform'))this.fillPlatforms();}finally{this.quiet=false;}
-  if(this.note&&!this.note.inputEl.disabled&&this.noteBefore!==undefined&&!this.busy.has('note')&&!this.noteDirty&&this.note.getValue()===this.noteSaved&&this.deps.app.workspace.containerEl.ownerDocument.activeElement!==this.note.inputEl){
-   const read=++this.noteRead;
-   void this.readNote().then(text=>{
-    if(!this.active()||!this.note||this.note.inputEl.disabled||read!==this.noteRead||this.busy.has('note')||this.noteDirty||this.note.getValue()!==this.noteSaved||this.deps.app.workspace.containerEl.ownerDocument.activeElement===this.note.inputEl)return;
-    if(!this.noteSourceCurrent(text))return;
-    const value=parsed(this.deps.file,()=>readQuickNote(text)).value;this.noteBefore=text;this.noteSaved=value;this.noteDraftOwner=undefined;this.note.setValue(value);
+  if(this.#note&&!this.#note.inputEl.disabled&&this.#noteBefore!==undefined&&!this.busy.has('note')&&!this.#noteDirty&&this.#note.getValue()===this.#noteSaved&&this.deps.app.workspace.containerEl.ownerDocument.activeElement!==this.#note.inputEl){
+   const read=++this.#noteRead;
+   void this.#readNote().then(text=>{
+    if(!this.active()||!this.#note||this.#note.inputEl.disabled||read!==this.#noteRead||this.busy.has('note')||this.#noteDirty||this.#note.getValue()!==this.#noteSaved||this.deps.app.workspace.containerEl.ownerDocument.activeElement===this.#note.inputEl)return;
+    if(!this.#noteSourceCurrent(text))return;
+    const value=parsed(this.deps.file,()=>readQuickNote(text)).value;this.#noteBefore=text;this.#noteSaved=value;this.#noteDraftOwner=undefined;this.#note.setValue(value);
    }).catch(this.fail);
   }
   this.reviewRefresh?.();
@@ -560,8 +573,26 @@ export class QuickSheetBody {
  private sameStatusOwner():boolean{
   const {app,file,runtimeActive}=this.deps;
   return !this.expired&&!this.disposed&&this.host.alive()&&runtimeActive?.()!==false
-   &&file.path===this.notePath&&app.vault.getFileByPath(this.notePath)===file;
+   &&file.path===this.#notePath&&app.vault.getFileByPath(this.#notePath)===file;
  }
+ // Once another sheet owns the draft during a cache gap, this field is copy-only.
+ lockSuperseded():boolean{
+  const field=this.#note?.inputEl;
+  if(!field)return false;
+  if(field.readOnly)return true;
+  if(!this.#reviewGap()||this.#currentNoteDraft(true))return false;
+  field.readOnly=true;
+  this.#clearReview();
+  this.#setNoteHint('Draft changed elsewhere. Copy this text.');
+  return true;
+ }
+ #writeSlot():NoteWriteSlot{
+  const {app,file}=this.deps,path=this.#notePath;
+  let files=noteWrites.get(app);if(!files){files=new WeakMap();noteWrites.set(app,files);}
+  let paths=files.get(file);if(!paths){paths=new Map();files.set(file,paths);}
+  let slot=paths.get(path);if(!slot){slot={revision:0};paths.set(path,slot);}return slot;
+ }
+ #reviewGap(){return this.#noteFailure?.needsReview&&this.#writeSlot().reviewing&&this.ownedTitleCacheMissing();}
  private ownedTitleCacheMissing():boolean{
   const {app,file}=this.deps;
   return this.sameStatusOwner()&&app.metadataCache.getFileCache(file)?.frontmatter==null;
@@ -604,135 +635,246 @@ export class QuickSheetBody {
   if(!this.live(fm))throw new ProductionEditCancelledError();
   return stringValue((this.media.medium?resolveProperty(fm,'Status').value:fm.Status)??'').replace(/["*]/gu,'').split('·')[0].trim();
  }
- private noteSourceCurrent(text:string):boolean{
+ #noteSourceCurrent(text:string):boolean{
   return !this.deps.live||this.live(parsed(this.deps.file,()=>splitMediaFrontmatter(text).fm),text);
  }
- private sameNote():boolean{
+ #sameNote():boolean{
   const {app,file,kind,actions,bookScope}=this.deps;
-  if(!this.live()||file.path!==this.notePath||app.vault.getFileByPath(this.notePath)!==file)return false;
+  if(!this.live()||file.path!==this.#notePath||app.vault.getFileByPath(this.#notePath)!==file)return false;
   if(actions.folderPersonal)return actions.folderPersonal.kind===kind&&actions.folderPersonal.active();
-  return productionTarget(file)||Boolean(kind==='book'&&actions.scopedBook&&bookScope&&isScopedBookPath(this.notePath,bookScope));
+  return productionTarget(file)||Boolean(kind==='book'&&actions.scopedBook&&bookScope&&isScopedBookPath(this.#notePath,bookScope));
  }
- private async readNote():Promise<string>{
+ async #readNote():Promise<string>{
   const {app,file,bookScope}=this.deps;
-  if(!this.sameNote())throw Error('Library: the note moved; reopen Quick note');
+  if(!this.#sameNote())throw Error('Library: the note moved; reopen Quick note');
   if(this.deps.actions.folderPersonal)return this.deps.actions.folderPersonal.readNote();
-  if(bookScope)return (await openBookFolderNote(app,file,this.notePath,bookScope,this.live)).before;
+  if(bookScope)return (await openBookFolderNote(app,file,this.#notePath,bookScope,this.live)).before;
   return app.vault.cachedRead(file);
  }
- private async loadNote(area:TextAreaComponent):Promise<void>{
-  const {app,file}=this.deps,slot=writeSlot(app,file,this.notePath);
-  while(this.note===area&&this.active()){
+ async #loadNote(area:TextAreaComponent):Promise<void>{
+  const {app,file}=this.deps,slot=this.#writeSlot();
+  while(this.#note===area&&this.active()){
    if(slot.pending){await slot.pending.promise;continue;}
-   const revision=slot.revision,draft=retainedQuickNoteDraft(app,file,this.notePath);
-   const text=draft?.before??await this.readNote();
-   if(this.note!==area||!this.active())return;
+   const revision=slot.revision,draft=retainedQuickNoteDraft(app,file,this.#notePath);
+   const text=draft?.before??await this.#readNote();
+   if(this.#note!==area||!this.active())return;
    // A write that started (even if it finished) during the read invalidates that read.
    if(slot.pending||slot.revision!==revision)continue;
-   if(!this.sameNote())throw Error('Library: the note moved; reopen Quick note');
-   const retained=noteDrafts.get(app)?.get(file)?.get(this.notePath),before=retained?.before??text;
-   if(!this.noteSourceCurrent(before))return;
-   this.noteSaved=parsed(file,()=>readQuickNote(before)).value;this.noteBefore=before;this.noteDirty=Boolean(retained);this.noteVersion=retained?.version??0;this.noteRead++;
-   this.noteDraftOwner=retained?.owner;
+   if(!this.#sameNote())throw Error('Library: the note moved; reopen Quick note');
+   const retained=noteDrafts.get(app)?.get(file)?.get(this.#notePath),before=retained?.before??text;
+   if(!this.#noteSourceCurrent(before))return;
+   this.#noteSaved=parsed(file,()=>readQuickNote(before)).value;this.#noteBefore=before;this.#noteDirty=Boolean(retained);this.#noteVersion=retained?.version??0;this.#noteRead++;
+   this.#noteDraftOwner=retained?.owner;
    // A shell refusal redraw is not new input or an explicit retry of this retained revision.
-   this.noteFailure=retained?.failure;
-   if(retained?.failure)this.noteAttempt={value:retained.value,explicit:false,version:retained.version,owner:retained.owner};
-   area.setValue(retained?.value??this.noteSaved);area.setDisabled(false);
-   if(retained?.failure)this.setNoteHint('Couldn’t save. Your draft is still here.');
+   this.#noteFailure=retained?.failure;
+   if(retained?.failure)this.#noteAttempt={value:retained.value,explicit:false,version:retained.version,owner:retained.owner};
+   area.setValue(retained?.value??this.#noteSaved);area.setDisabled(false);
+   if(retained?.failure?.needsReview&&this.#canReviewNoteDraft())this.#offerNoteReview();
+   else if(retained?.failure)this.#setNoteHint('Couldn’t save. Your draft is still here.');
    return;
   }
  }
  /** Only the live input handler may create or replace a retained draft. */
- private claimNoteInput(value:string):void{
-  if(this.noteBefore===undefined)return;
-  this.noteDraftOwner=this.noteInputOwner;
-  draftsFor(this.deps.app,this.deps.file).set(this.notePath,{owner:this.noteInputOwner,version:this.noteVersion,path:this.notePath,before:this.noteBefore,value});
+ #claimNoteInput(value:string):void{
+  if(this.#noteBefore===undefined)return;
+  this.#noteDraftOwner=this.#noteInputOwner;
+  const drafts=draftsFor(this.deps.app,this.deps.file),retained=drafts.get(this.#notePath);
+  if(retained?.before===this.#noteBefore&&retained.failure?.needsReview)this.#noteFailure=retained.failure;
+  const failure=this.#noteFailure?.needsReview?this.#noteFailure:undefined;
+  drafts.set(this.#notePath,{owner:this.#noteInputOwner,version:this.#noteVersion,path:this.#notePath,before:this.#noteBefore,value,failure});
  }
- private confirmNote(before:string,after:string,value:string,version:number,owner:object|undefined):void{
-  const drafts=noteDrafts.get(this.deps.app)?.get(this.deps.file),current=drafts?.get(this.notePath);
+ #canReviewNoteDraft():boolean{
+  const {kind,actions,bookScope}=this.deps;
+  if(actions.folderPersonal)return actions.folderPersonal.kind===kind;
+  return Boolean(kind==='book'&&actions.scopedBook&&bookScope);
+ }
+ // The textarea already contains the new value when the input event arrives.
+ #currentNoteDraft(input=false):RetainedQuickNoteDraft|undefined{
+  const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.#notePath);
+  if(draft&&draft.owner===this.#noteDraftOwner&&draft.version===this.#noteVersion&&draft.before===this.#noteBefore
+   &&(input||this.disposed||draft.value===this.#note?.getValue()))return draft;
+ }
+ #clearReview():void{this.#noteRecovery?.remove();this.#noteRecovery=undefined;}
+ #offerNoteReview():void{
+  this.#clearReview();
+  const draft=this.#currentNoteDraft();
+  if(!draft?.failure?.needsReview||(!this.#reviewGap()&&!this.active())||!this.#canReviewNoteDraft())return;
+  this.#setNoteHint('There were unsaved changes in another editor. Save or discard them there, then review your draft.');
+  const panel=this.#noteHint?.parentElement?.createDiv({cls:'library-qs-note-recovery'});
+  if(!panel)return;
+  this.#noteRecovery=panel;
+  const addButton=(text:string,choose:()=>void)=>{
+   const button=panel.createEl('button',{text,attr:{type:'button'}});
+   button.onclick=()=>{
+    if(button.disabled||this.#noteRecovery!==panel||!this.active())return;
+    button.disabled=true;
+    choose();
+   };
+  };
+  // Review grants one explicit save against these bytes without advancing the retained baseline.
+  const review=async()=>{
+   const {file}=this.deps,slot=this.#writeSlot(),read=++this.#noteRead;
+   const current=()=>this.#noteRecovery===panel&&read===this.#noteRead&&this.active()&&this.#currentNoteDraft()===draft&&this.#sameNote();
+   try{
+    while(slot.pending&&current())await slot.pending.promise;
+    if(!current())return;
+    const {revision}=slot,{mtime,ctime,size}=file.stat;
+    const unchanged=()=>!slot.pending&&revision===slot.revision&&file.stat.mtime===mtime&&file.stat.ctime===ctime&&file.stat.size===size;
+    const before=await this.#readNote();
+    if(!current()||!this.#noteSourceCurrent(before))return;
+    if(!unchanged()){this.#offerNoteReview();return;}
+    const saved=parsed(file,()=>readQuickNote(before)).value;
+    writeQuickNote(before,draft.value); // Refuse ambiguous destinations before offering either choice.
+    const changed=saved!==this.#noteSaved;
+    panel.empty();
+    panel.createDiv({text:'Saved Quick note'});
+    panel.createDiv({cls:'library-qs-note-saved',text:saved||'Empty'});
+    if(changed)panel.createDiv({text:'The saved Quick note changed. Compare it with your draft before replacing it.'});
+    addButton(changed?'Replace saved Quick note':'Save draft',()=>{
+     if(!current())return;
+     if(!unchanged()){this.#offerNoteReview();return;}
+     this.#clearReview();
+     this.#saveNote(draft.value,true,false,{draft,before});
+    });
+   }catch(error){
+    if(!current())return;
+    this.#offerNoteReview();
+    showDraftFailure(error);
+   }
+  };
+  addButton('Review draft',()=>void review());
+ }
+ #confirmNote(before:string,after:string,value:string,version:number,owner:object|undefined):void{
+  const drafts=noteDrafts.get(this.deps.app)?.get(this.deps.file),current=drafts?.get(this.#notePath);
   if(!drafts||!current||current.before!==before)return;
   // Reopened sheets may confirm the exact authority they witnessed, but cannot
   // claim it or advance a later input belonging to that other physical sheet.
-  if(current.owner===owner&&current.version===version&&current.value===value){drafts.delete(this.notePath);if(!drafts.size){const files=noteDrafts.get(this.deps.app)!;files.delete(this.deps.file);if(!files.size)noteDrafts.delete(this.deps.app);}}
-  else if(current.owner===this.noteInputOwner&&current.version>version)drafts.set(this.notePath,{...current,before:after});
+  if(current.owner===owner&&current.version===version&&current.value===value){drafts.delete(this.#notePath);if(!drafts.size){const files=noteDrafts.get(this.deps.app)!;files.delete(this.deps.file);if(!files.size)noteDrafts.delete(this.deps.app);}}
+  else if(current.owner===this.#noteInputOwner&&current.version>version)drafts.set(this.#notePath,{...current,before:after});
  }
- private saveNote(value=this.note?.getValue(),explicit=false,draining=false):void{
-  const quickNote=this.deps.actions.quickNote;if(!this.live()||value===undefined||!quickNote||this.noteBefore===undefined||!this.note||this.note.inputEl.disabled)return;
-  const request={value,explicit,version:this.noteVersion,owner:this.noteDraftOwner};
-  if(draining&&sameNoteRequest(this.noteAttempt,request))return;
-  if(this.busy.has('note')){if(!sameNoteRequest(this.noteAttempt,request))this.noteQueued=request;return;}
-  if(value===this.noteSaved&&!explicit&&!this.noteDirty)return;
-  this.noteAttempt=request;this.noteRead++;this.busy.add('note');
-  const slot=writeSlot(this.deps.app,this.deps.file,this.notePath),prior=slot.pending,pending={promise:Promise.resolve()};
+ #saveNote(value=this.#note?.getValue(),explicit=false,draining=false,review?:NoteReview):void{
+  // Once a conflicting draft is retained, only its reviewed button can submit it.
+  if(this.#noteFailure?.needsReview&&!review)return;
+  const quickNote=this.deps.actions.quickNote;if(!this.live()||value===undefined||!quickNote||this.#noteBefore===undefined||!this.#note||this.#note.inputEl.disabled)return;
+  const request={value,explicit,version:this.#noteVersion,owner:this.#noteDraftOwner};
+  if(draining&&sameNoteRequest(this.#noteAttempt,request))return;
+  if(this.busy.has('note')){if(!sameNoteRequest(this.#noteAttempt,request))this.#noteQueued=request;return;}
+  if(value===this.#noteSaved&&!explicit&&!this.#noteDirty)return;
+  this.#noteAttempt=request;this.#noteRead++;this.busy.add('note');
+  const slot=this.#writeSlot(),prior=slot.pending,pending={promise:Promise.resolve()};
   slot.pending=pending;slot.revision++;
   // One key-wide promise includes the whole queue, so a reopened sheet cannot start
   // another writer before every request from the old sheet has settled.
   pending.promise=Promise.resolve(prior?.promise).then(async()=>{
-   let next:typeof request|undefined=request;
-   while(next&&this.live()){
-    this.noteAttempt=next;this.noteFailure=undefined;
-    const {value,explicit,version,owner}=next,before=this.noteBefore!;
+   // A peer can own the retained draft while this reviewed write is still publishing.
+   slot.reviewing=!!review;
+   for(let attempt:NoteRequest|undefined=request;attempt&&this.live();attempt=this.#noteQueued,this.#noteQueued=undefined){
+    this.#noteAttempt=attempt;if(!review)this.#noteFailure=undefined;
+    const {value,explicit,version,owner}=attempt,before=review?.before??this.#noteBefore!;
     let publication:typeof this.playlistNoteMetadata;
     try{
-     if(!this.sameNote())throw Error('Library: the note moved; reopen Quick note');
-     if(!this.noteSourceCurrent(before))return;
-     if(value!==this.noteSaved||explicit||this.noteDirty){
-      if(value!==this.noteSaved||Object.hasOwn(splitMediaFrontmatter(before).fm,'Quick Note')){
+     // A second sheet may have loaded this revision before the first save was refused.
+     // Recheck after the queue settles, including when a stale sheet is closing.
+     if(owner&&this.#canReviewNoteDraft()){
+      const draft=this.#currentNoteDraft();
+      if(!draft||draft.owner!==owner||draft.version!==version)continue;
+      if(review){
+       if(!this.active()||draft!==review.draft)return;
+      }else if(draft.failure?.needsReview){
+       this.#noteFailure=draft.failure;this.#offerNoteReview();return;
+      }
+     }
+     if(!this.#sameNote())throw Error('Library: the note moved; reopen Quick note');
+     if(!this.#noteSourceCurrent(before))return;
+     if(value!==this.#noteSaved||explicit||this.#noteDirty){
+      if(review||value!==this.#noteSaved||Object.hasOwn(splitMediaFrontmatter(before).fm,'Quick Note')){
        const after=writeQuickNote(before,value);
        if(this.deps.live&&this.playlistAddRow&&after!==before){
         publication={text:after};this.playlistNoteMetadata=publication;
        }
-       if(this.deps.live||this.deps.runtimeActive){
+       if(review||this.deps.live||this.deps.runtimeActive){
         // Save uses the full sheet admission. A confirmed Undo retains the editor lifetime
         // separately so losing this title cannot masquerade as a runtime shutdown.
-        const forward=this.deps.runtimeActive?Object.assign(()=>this.live(),{runtimeActive:this.deps.runtimeActive}):this.live;
+        const {runtimeActive}=this.deps;
+        const forward=Object.assign(()=>review?this.active()&&this.#currentNoteDraft()===review.draft:this.live(),{runtimeActive,exactBefore:!!review});
         await quickNote(this.deps.file,value,before,forward);
        }else await quickNote(this.deps.file,value,before);
        if(!this.live()&&!(publication&&this.playlistNoteMetadata===publication&&this.ownedTitleCacheMissing()))return;
-       this.confirmNote(before,after,value,version,owner);this.noteBefore=after;this.noteSaved=value;
+       if(review&&this.#currentNoteDraft()!==review.draft)return;
+       this.#confirmNote(review?.draft.before??before,after,value,version,owner);this.#noteBefore=after;this.#noteSaved=value;
+       this.#noteFailure=undefined;
       }
-      if(version===this.noteVersion){this.noteDirty=false;this.setNoteHint();}
+      if(version===this.#noteVersion){this.#noteDirty=false;this.#setNoteHint();}
      }
-    }catch(error:unknown){if(publication&&this.playlistNoteMetadata===publication)this.playlistNoteMetadata=undefined;this.noteDirty=true;if(this.live()&&!(error instanceof ProductionEditCancelledError)){this.noteFailure={error};
-     const drafts=draftsFor(this.deps.app,this.deps.file),draft=drafts.get(this.notePath);
-     if(draft&&draft.owner===owner&&draft.version===version&&draft.before===before)drafts.set(this.notePath,{...draft,failure:{error}});
-     this.setNoteHint('Couldn’t save. Your draft is still here.');
-     showFailure(error,draftFailure(error));}}
-    next=this.noteQueued;this.noteQueued=undefined;
+    }catch(error:unknown){
+     if(publication&&this.playlistNoteMetadata===publication)this.playlistNoteMetadata=undefined;
+     this.#noteDirty=true;
+     if(this.live()&&!(error instanceof ProductionEditCancelledError))this.#noteRefused(error,attempt,before,review);
+    }
    }
-  }).finally(()=>{this.busy.delete('note');if(slot.pending===pending)slot.pending=undefined;});
+  }).finally(()=>{slot.reviewing=false;this.busy.delete('note');if(slot.pending===pending)slot.pending=undefined;});
   void this.track(pending.promise,true);
+ }
+ #noteRefused(error:unknown,request:NoteRequest,before:string,review?:NoteReview):void{
+  const drafts=draftsFor(this.deps.app,this.deps.file),draft=drafts.get(this.#notePath);
+  const needsReview=!!review||!!request.owner&&error instanceof Error&&error.message===UNSAVED_EDITOR&&this.#canReviewNoteDraft();
+  const failure={error,needsReview};
+  if(needsReview){
+   // Keep input typed during the initial refusal, but never let a late retry reset a newer review.
+   this.#noteQueued=undefined;
+   if(!draft||draft!==this.#currentNoteDraft()||(review&&draft!==review.draft)){
+    // A different sheet may have taken over while the initial save was pending.
+    if(!review&&draft?.before===before&&!draft.failure?.needsReview){
+     drafts.set(this.#notePath,{...draft,failure});
+    }
+    if(review&&error instanceof Error&&'hasPartialWrites' in error&&error.hasPartialWrites===true)showDraftFailure(error);
+    return;
+   }
+  }
+  this.#noteFailure=failure;
+  if(draft&&(needsReview||draft.owner===request.owner&&draft.version===request.version&&draft.before===before)){
+   drafts.set(this.#notePath,{...draft,failure});
+  }
+  if(needsReview)this.#offerNoteReview();
+  else this.#setNoteHint('Couldn’t save. Your draft is still here.');
+  showDraftFailure(error);
  }
  // Wait only for this editor. Primary and Delete are themselves tracked and
  // await departure, so waiting for the entire sheet here would deadlock.
  drainNote():Promise<void>|undefined{
-  if(!this.active()||!this.note||this.note.inputEl.disabled)return;
-  this.saveNote(undefined,false,true);
+  if(!this.active()||!this.#note||this.#note.inputEl.disabled)return;
+  this.#saveNote(undefined,false,true);
   if(this.busy.has('note')){
-   this.setNoteHint('Saving…');
-   return writeSlot(this.deps.app,this.deps.file,this.notePath).pending?.promise;
+   if(!this.#noteFailure?.needsReview)this.#setNoteHint('Saving…');
+   return this.#writeSlot().pending?.promise;
   }
  }
- private setNoteHint(message?:string):void{
-  const field=this.note?.inputEl;
+ #setNoteHint(message?:string):void{
+  const field=this.#note?.inputEl;
   if(!message){
-   this.noteHint?.remove();this.noteHint=undefined;field?.removeAttribute('aria-describedby');
+   this.#clearReview();
+   this.#noteHint?.remove();this.#noteHint=undefined;field?.removeAttribute('aria-describedby');
    return;
   }
-  if(this.noteHint)this.noteHint.setText(message);
+  if(this.#noteHint)this.#noteHint.setText(message);
   else if(field){
    const row=field.closest<HTMLElement>('.library-qs-note');
-   if(row)this.noteHint=describeAutosave(row,field,message);
+   if(row)this.#noteHint=describeAutosave(row,field,message);
   }
  }
- private warned?:NoteRequest;
+ #warned?:NoteRequest;
  allowDeparture(followUp:boolean):boolean{
-  if(!this.active()||!this.noteFailure||!this.note)return true;
-  const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.notePath);
-  if(!followUp&&(this.warned===this.noteAttempt||draft?.owner!==this.noteDraftOwner))return true;
-  this.warned=this.noteAttempt;
-  this.setNoteHint('Couldn’t save. Copy your draft before closing. Closing again keeps it for this session.');
-  this.note.inputEl.focus();
+  const field=this.#note?.inputEl;
+  if(!field||!followUp&&this.#warned===this.#noteAttempt)return true;
+  if(field.readOnly)this.#setNoteHint('Copy this text. Closing again discards it.');
+  else{
+   if(!this.active()||!this.#noteFailure)return true;
+   const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.#notePath);
+   if(!followUp&&draft?.owner!==this.#noteDraftOwner)return true;
+   this.#setNoteHint('Couldn’t save. Copy your draft before closing. Closing again keeps it for this session.');
+  }
+  this.#warned=this.#noteAttempt;
+  field.focus();
   return false;
  }
  private async paintPlaylists():Promise<void>{
@@ -767,21 +909,21 @@ export class QuickSheetBody {
   const d=this.platform;if(!d)return;const current=this.currentPlatform(),choices=this.deps.actions.platformChoices?.(this.deps.file)??[];
   d.selectEl.empty();if(!current)d.addOption('','No platform');for(const name of choices.includes(current)||!current?choices:[...choices,current])d.addOption(name,name);d.addOption(OTHER,'Other platform…');d.setValue(current);
  }
- dispose():void{if(this.disposed)return;this.stopWishlist?.();this.stopWishlist=undefined;this.finishDate?.dispose();this.finishDate=undefined;this.statusReadRevision++;this.cancelStatusMetadataWait?.();this.cancelPlaylistNoteWait?.();this.stopStatusObserver();this.saveReview?.(true);this.saveNote(undefined,false,true);this.disposed=true;if(this.ref)this.deps.app.metadataCache.offref(this.ref);this.ref=null;this.syncLength=undefined;this.note=undefined;this.playlistList=undefined;this.playlistAddRow=undefined;this.platform=undefined;this.reviewRefresh=undefined;this.saveReview=undefined;}
+ dispose():void{if(this.disposed)return;this.stopWishlist?.();this.stopWishlist=undefined;this.finishDate?.dispose();this.finishDate=undefined;this.statusReadRevision++;this.cancelStatusMetadataWait?.();this.cancelPlaylistNoteWait?.();this.stopStatusObserver();this.saveReview?.(true);this.#saveNote(undefined,false,true);this.disposed=true;if(this.ref)this.deps.app.metadataCache.offref(this.ref);this.ref=null;this.syncLength=undefined;this.#note=undefined;this.playlistList=undefined;this.playlistAddRow=undefined;this.platform=undefined;this.reviewRefresh=undefined;this.saveReview=undefined;}
  private track<T>(promise:Promise<T>,owned=false):Promise<T>{if(owned&&this.onOwnedSettled){const settled=this.onOwnedSettled(promise);promise=Promise.all([promise,settled]).then(([value])=>value);}this.pending.add(promise);if(owned)this.ownedInFlight++;const remove=()=>{this.pending.delete(promise);if(owned)this.ownedInFlight--;};void promise.then(remove,remove);return promise;}
  /** Seen's store-only answers: after draining Review and Quick note, true when no owned write is in flight or due and none
   *  failed, so the next film can draw at once (#102 r8: 64.9 ms on battery waiting for writes this body didn't have). */
  idle():boolean{
-  if(this.active()){this.saveReview?.(true);this.saveNote(undefined,false,true);}
-  return this.ownedInFlight===0&&!writeSlot(this.deps.app,this.deps.file,this.notePath).pending&&!this.noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
+  if(this.active()){this.saveReview?.(true);this.#saveNote(undefined,false,true);}
+  return this.ownedInFlight===0&&!this.#writeSlot().pending&&!this.#noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
  }
  async settled():Promise<void>{
   // Draining flushes each input revision once. Only a new input or explicit field save can retry a refusal.
   let unexpected:{error:unknown}|undefined;
   for(;;){
-   if(this.active()){this.saveReview?.(true);this.saveNote(undefined,false,true);}
-   const slot=writeSlot(this.deps.app,this.deps.file,this.notePath).pending,pending=[...this.pending,...(slot?[slot.promise]:[])];
-   if(!pending.length){if(this.seenStatusFailure)throw this.seenStatusFailure;if(!this.live())return;if(this.noteFailure)throw this.noteFailure.error;if(this.reviewFailure)throw this.reviewFailure.error;if(unexpected)throw unexpected.error;return;}
+   if(this.active()){this.saveReview?.(true);this.#saveNote(undefined,false,true);}
+   const slot=this.#writeSlot().pending,pending=[...this.pending,...(slot?[slot.promise]:[])];
+   if(!pending.length){if(this.seenStatusFailure)throw this.seenStatusFailure;if(!this.live())return;if(this.#noteFailure)throw this.#noteFailure.error;if(this.reviewFailure)throw this.reviewFailure.error;if(unexpected)throw unexpected.error;return;}
    for(const result of await Promise.allSettled(pending))if(result.status==='rejected')unexpected??={error:result.reason};
   }
  }
@@ -811,10 +953,10 @@ export class QuickSheetBody {
    if(value===saved){state('un');if(inputRevision!==attempted?.version){this.reviewFailure=undefined;refusal?.setText('');}return;}
    if(value===requested||draining&&attempted?.value===value&&attempted.version===inputRevision){state('rq');return;}
    attempted={value,version:inputRevision};const read=++revision;requested=value;
-   const slot=writeSlot(app,file,this.notePath),prior=slot.pending,pending={promise:Promise.resolve()};slot.pending=pending;slot.revision++;
+   const slot=this.#writeSlot(),prior=slot.pending,pending={promise:Promise.resolve()};slot.pending=pending;slot.revision++;
    state('wp');pending.promise=Promise.resolve(prior?.promise).then(async()=>{
     if(!this.live()){state('cx');return;}this.reviewFailure=undefined;
-    const expectedIdentity={path:this.notePath,file};
+    const expectedIdentity={path:this.#notePath,file};
     const checkIdentity=()=>{if(!productionTarget(file)||file.path!==expectedIdentity.path||app.vault.getFileByPath(expectedIdentity.path)!==expectedIdentity.file)throw Error('Library: the note moved; reopen Review');};
     checkIdentity();state('rd');const before=await app.vault.read(file);if(!this.live()){state('cx');return;}checkIdentity();
     if(!matchesRetainedWriteKind(splitMediaFrontmatter(before).fm,'movie'))throw Error('Library: the media type changed; reopen Review');
@@ -827,16 +969,16 @@ export class QuickSheetBody {
     await new ProductionEdits(app).replace([{file,before,after,expectedIdentity}],`${this.media.title} · review saved`,undefined,{guard:this.live});
     if(!this.live()){state('cx');return;}state('ok');owned=wrote.owned;
     // Our own serialized Review edit may advance this body's note baseline; external edits never do.
-    const drafts=noteDrafts.get(app)?.get(file),draft=drafts?.get(this.notePath);
-    const ownsDraft=this.noteDraftOwner===this.noteInputOwner&&draft?.owner===this.noteInputOwner&&draft.before===before;
-    if(this.noteBefore===before&&(!this.noteDirty||ownsDraft)){
-     this.noteBefore=after;
-     if(ownsDraft)drafts!.set(this.notePath,{...draft,before:after});
+    const drafts=noteDrafts.get(app)?.get(file),draft=drafts?.get(this.#notePath);
+    const ownsDraft=this.#noteDraftOwner===this.#noteInputOwner&&draft?.owner===this.#noteInputOwner&&draft.before===before;
+    if(this.#noteBefore===before&&(!this.#noteDirty||ownsDraft)){
+     this.#noteBefore=after;
+     if(ownsDraft)drafts!.set(this.#notePath,{...draft,before:after});
     }
     if(read===revision)saved=value;
    }).catch((error:unknown)=>{if(this.live()&&!(error instanceof ProductionEditCancelledError)){state(`f:${error instanceof Error&&/^[A-Za-z][A-Za-z0-9]*$/u.test(error.name)?error.name:'Error'}`);this.reviewFailure={error};
     if(this.active())refusal?.setText('Review could not be saved. Copy your draft before reopening.');
-    showFailure(error,draftFailure(error));}else state('cx');}).finally(()=>{if(requested===value)requested=undefined;if(slot.pending===pending)slot.pending=undefined;});
+    showDraftFailure(error);}else state('cx');}).finally(()=>{if(requested===value)requested=undefined;if(slot.pending===pending)slot.pending=undefined;});
    void this.track(pending.promise,true);
   };
   this.saveReview=save;area.inputEl.addEventListener('blur',()=>save());
@@ -849,7 +991,7 @@ export class QuickSheet extends MobileModal {
  private body!:QuickSheetBody;
  private draining?:Promise<void|false>;
  close():void{
-  if(!this.body||this.deps.runtimeActive?.()===false||this.deps.live?.()===false){super.close();return;}
+  if(!this.body||this.deps.runtimeActive?.()===false||(!this.body.lockSuperseded()&&this.deps.live?.()===false)){super.close();return;}
   void this.depart(false);
  }
  private depart(followUp:boolean):Promise<void|false>{

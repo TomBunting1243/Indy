@@ -104,6 +104,9 @@ body.is-mobile .library-qs-title > .library-qs-name + .library-qs-year {
 .library-qs-group .library-qs-note:focus-within{background-color:var(--background-modifier-hover)}
 .library-qs-group .library-qs-note .setting-item-info{padding-bottom:0;font-weight:var(--font-medium,500)}
 .library-qs-note .library-quick-note-input{display:block;box-sizing:border-box;width:100%;min-height:0;margin:0;max-height:240px;padding:12px 0;border:0;border-radius:0;background:transparent;box-shadow:none;resize:none;overflow-y:auto;field-sizing:content;font-size:var(--folio-type-14);line-height:20px}
+.library-qs-note-recovery{overflow-wrap:anywhere;white-space:normal}
+.library-qs-note-saved{white-space:pre-wrap;user-select:text}
+.library-qs-note-recovery button{white-space:normal;max-width:100%;height:auto;min-height:var(--input-height)}
 .library-qs-note .library-quick-note-input:disabled{opacity:1;cursor:default}
 body .modal.library-quick-sheet .library-qs-note .library-quick-note-input:is(:hover,:focus,:focus-visible){box-shadow:none;background:transparent}
 .modal.library-quick-sheet .library-qs-group .setting-item.library-qs-note .library-quick-note-input:focus-visible{outline:2px solid var(--personal-ring,var(--text-normal));outline-offset:-2px}

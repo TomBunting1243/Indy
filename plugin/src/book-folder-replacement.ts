@@ -1,3 +1,4 @@
+import {editorsAgree, NEWER_EDITOR, UNSAVED_EDITOR} from './editor-write-guard';
 import {NoteFeedback} from './undo-feedback';
 import {readScopedBookBytes} from './scoped-book-bytes';
 export {readScopedBookBytes} from './scoped-book-bytes';
@@ -9,7 +10,7 @@ import {stringValue} from './lens';
 import {resolveFrontmatter, resolveProperty} from './props';
 import {checkBookProviderRestoreScope, checkCurrentBookFolder, checkOriginalBookFolder, isScopedBookNote, isScopedBookPath, occupiesBookQueue, type BookFolderScope} from './book-folder-scope';
 
-interface BookReplacement {file: TFile; path: string; before: string; after: string; verifyPosterRestore?: () => void;}
+interface BookReplacement {file: TFile; path: string; before: string; after: string; quickNote?: boolean; verifyPosterRestore?: () => void;}
 type BookUndo = ((verify?: () => void) => Promise<void>) & {preflight(): Promise<void>; rollback(verify?: () => void): Promise<void>; checkCurrentReceipt?(): void;
     recoveryState?(): 'busy' | 'superseded' | 'unconfirmed' | 'current'};
 
@@ -122,8 +123,8 @@ export async function openBookFolderNote(app: App, file: TFile, path: string, sc
     const frontmatter = readBookCandidateFrontmatter(before);
     if (!isScopedBookNote(frontmatter)) throw new Error('Library: the note is no longer a Book');
     return {before, frontmatter, check,
-        replace: (after: string, verify?: () => void) =>
-            replaceScopedBook(app, scope, {file, path, before, after}, alive, verify),
+        replace: (after: string, verify?: () => void, quickNote?: true) =>
+            replaceScopedBook(app, scope, {file, path, before, after, quickNote}, alive, verify),
         replacePoster: (after: string, verify: () => void, verifyPosterRestore: () => void) =>
             replaceScopedBook(app, scope, {file, path, before, after, verifyPosterRestore}, alive, verify),
         replaceFinishDate: (after: string, verify?: () => void) =>
@@ -228,11 +229,14 @@ export async function setBookHeldStatus(app: App, file: TFile, path: string, sco
 
 async function publishBook(app: App, scope: BookFolderScope, replacement: BookReplacement, alive: () => boolean,
     verify: (() => void) | undefined, recoveryActive: () => boolean, finishDate?: {parent: TFile['parent']}, marked?: MarkedStatus): Promise<BookUndo> {
-    const {vault} = app, {file, path, before, after} = replacement;
+    const {vault} = app, {file, path, before, after, quickNote} = replacement;
     const parentPath = path.slice(0, path.lastIndexOf('/'));
     const guarded = finishDate ?? marked;
-    const guardEditor = marked ? (await import('./editor-write-guard')).editorsAgree : undefined;
-    const checkEditor = (image: string) => {if (guardEditor && !guardEditor(app, file, image)) throw Error('Save your edits before changing this Book.');};
+    const checkEditor = (image: string, conflict = UNSAVED_EDITOR) => {
+        if ((marked || quickNote) && !editorsAgree(app, file, image)) {
+            throw Error(marked ? 'Save your edits before changing this Book.' : conflict);
+        }
+    };
     const checkFile = () => {
         if (!isScopedBookPath(path, scope) || file.path !== path || vault.getFileByPath(path) !== file
             || guarded && (!guarded.parent || file.parent !== guarded.parent || file.parent.path !== parentPath
@@ -281,9 +285,10 @@ async function publishBook(app: App, scope: BookFolderScope, replacement: BookRe
         checkCurrent();
         const previousIds = marked?.ids ?? bookIds(before), nextIds = marked?.ids ?? bookIds(after);
         if (marked && !sameStat(marked.initial, file.stat)) throw Error('Library: the Book changed; reopen the action');
-        checkEditor(before);
+        if (marked) checkEditor(before);
         if (await read() !== before) throw new Error('Library: the Book changed; reopen the action');
         checkCurrent();
+        if (quickNote) checkEditor(before);
         if (before === after) {
             verify?.();
             checkCurrent();
@@ -312,6 +317,7 @@ async function publishBook(app: App, scope: BookFolderScope, replacement: BookRe
             if (savedStat && !sameStat(savedStat, file.stat)) throw Error('Library: newer Book edits prevent Undo');
             if (rollback && image === before) return;
             if (image !== after) throw new Error('Library: newer Book edits prevent Undo');
+            if (quickNote) checkEditor(image, NEWER_EDITOR);
             await withNewBookIds(vault, scope, file, nextIds, previousIds, check, async verifyPeer => {
                 let restoreOffered = false, compensating = false, confirmedCompensation = false;
                 try {
@@ -323,7 +329,7 @@ async function publishBook(app: App, scope: BookFolderScope, replacement: BookRe
                         replacement.verifyPosterRestore?.();
                         if (marked) check();
                         if (savedStat && !sameStat(savedStat, file.stat)) throw Error('Library: newer Book edits prevent Undo');
-                        checkEditor(current);
+                        checkEditor(current, NEWER_EDITOR);
                         restoreOffered = true;
                         return before;
                     });
@@ -417,6 +423,7 @@ async function publishBook(app: App, scope: BookFolderScope, replacement: BookRe
                 await restore(false, verify);
             } catch (error) {
                 if (error instanceof Error && ('uncertainPaths' in error || 'retryableUndo' in error || 'hasPartialWrites' in error)) throw error;
+                if (quickNote && error instanceof Error && error.message === NEWER_EDITOR) throw error;
                 if (error instanceof BookProviderConflict) throw Object.assign(error, {retryableUndo: true});
                 const current = await read().catch(() => undefined); // expected: absence of a verified postimage disables retry
                 if (current !== after) throw error;
@@ -443,7 +450,8 @@ async function publishBook(app: App, scope: BookFolderScope, replacement: BookRe
             preflight: () => withBookWrite(file, async () => {
                 await withNewBookIds(vault, scope, file, nextIds, previousIds, checkRestore, async verifyPeer => {
                     if (marked?.priorRank !== undefined) (await availableRank(vault, scope, file, marked.priorRank, () => checkRestore()))();
-                    if (marked) {checkEditor(after); if (savedStat && !sameStat(savedStat, file.stat)) throw Error('Library: newer Book edits prevent Undo');}
+                    checkEditor(after, NEWER_EDITOR);
+                    if (savedStat && !sameStat(savedStat, file.stat)) throw Error('Library: newer Book edits prevent Undo');
                     if (await read() !== after) throw new Error('Library: newer Book edits prevent Undo');
                     verifyPeer();
                 });
