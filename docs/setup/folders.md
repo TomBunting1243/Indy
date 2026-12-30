@@ -6,9 +6,7 @@ Choose where Indy looks for titles and saves new ones in the current vault. Run 
 
 Each title you add gets a note, whether you choose a catalog match or enter it by hand. A collection is a folder of related notes, like Movies.
 
-**Public Beta 1** starts at [folder setup](#set-up-your-library).
-
-The **unreleased source build** opens **Add movie** for offline practice on first enable. Practice never contacts a catalog or writes to your vault. The titles and catalog details are real. The sample covers, stills and screenshots are original illustrations.
+Indy opens **Add movie** for offline practice on first enable. Practice never contacts a catalog or writes to your vault. The titles and catalog details are real. The sample covers, stills and screenshots are original illustrations.
 
 ![Add movie with two matches for Vertigo](../images/welcome-status.png)
 
@@ -46,10 +44,10 @@ The first time you enable Indy in a new vault, review the proposed locations. **
 
 When Indy can create all four folders and you haven’t saved a folder choice, setup lists the four [standard paths](#create-a-standard-folder). All four start checked. Use **Deselect all** or **Select all** and adjust individual collections. Choose at least one.
 
-In the source build, **Choose your collections** shows the standard paths. Check a collection to see its example folder and note. Toggle **Download posters for new titles** to see where a supported image would go.
+**Choose your collections** shows the standard paths. Check a collection to see its example folder and note. Toggle **Download posters for new titles** to see where a supported image would go.
 
-- Check **Markdown only for new media notes** (**Markdown only** in the source build) to save new titles without Indy or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
-- In the source build, leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Google-owned notes store bibliographic facts and a source link, not Google Books covers or descriptions. Save your folder choices to apply the setting. You can change it later in [Settings → Indy → Metadata services](../reference/settings.md#metadata-services).
+- Check **Markdown only** to save new titles without Indy or Bases blocks. [Media pages](../reference/settings.md#media-pages) controls header visibility separately.
+- Leave **Download posters for new titles** off to keep a catalog image link in each new note. Turn it on to save a supported poster or cover in the `Artwork` folder beside the note instead. Google-owned notes store bibliographic facts and a source link, not Google Books covers or descriptions. Save your folder choices to apply the setting. You can change it later in [Settings → Indy → Metadata services](../reference/settings.md#metadata-services).
 - Select **Set up 4 collections** or the count shown to create the selected folders and save your choices. Indy creates the parent `Library` folder if needed. If setup stops partway through, check which folders exist and review your saved choices before continuing.
 - Choose **Use existing or custom folders…** to [pick folders individually](#choose-a-folder).
 
@@ -73,7 +71,7 @@ If setup opened because **Add** couldn’t find a folder, choose or reconnect th
 2. In **Search vault folders**, type part of the path. Every word must match somewhere in the path, in any order and with any capitalization. For example, `films media` finds `Media/Films`.
 3. Click a folder or use the up and down arrows and press Enter. The path appears on the collection card. **Cancel** or Escape in the picker returns without choosing.
 4. Check every card, including any marked **Existing folder**. Select **Clear** to leave a collection unassigned. This removes the path from the draft and keeps all files.
-5. Optionally select **Preview collection**, then **Save folders**. In the source build, expand **Link catalog keys** for an optional [Google Books key](#metadata-services) or select **Continue** to use Open Library without a key. Saving from Settings closes the folder dialog.
+5. Optionally select **Preview collection**, then **Save folders**. Expand **Link catalog keys** for an optional [Google Books key](#metadata-services) or select **Continue** to use Open Library without a key. Saving from Settings closes the folder dialog.
 
 ### Create a standard folder
 
@@ -126,15 +124,13 @@ With at least one path selected, **Preview collection** checks the draft against
 
 ## Metadata services
 
-In Public Beta 1, use **Metadata services** to link catalog keys. Books can search Open Library without a key.
-
-In the source build, **Catalog search** follows folder setup. In **Example note**, switch between **Manual** and **Catalog** to compare what you enter yourself with details a lookup can supply. Switching previews leaves your settings unchanged.
+**Catalog search** follows folder setup. Books can search Open Library without a key. In **Example note**, switch between **Manual** and **Catalog** to compare what you enter yourself with details a lookup can supply. Switching previews leaves your settings unchanged.
 
 Choose **Continue** without keys to use **Add without lookup** (**Manual** on smaller screens). Books can also search Open Library without a key.
 
 ![Catalog search after saving folders, with optional catalog keys](../images/setup-metadata.png)
 
-In the source build, expand **Link catalog keys** to see services for your selected collections. Opening **Metadata services** directly from setup shows all services immediately. Choose **Done** there to close it.
+Expand **Link catalog keys** to see services for your selected collections. Opening **Metadata services** directly from setup shows all services immediately. Choose **Done** there to close it.
 
 Movies and TV share one TMDB key. Games use IGDB. To search Google Books first, link your own key. [Daily TV checks](services.md#movies-and-tv) are off by default.
 
@@ -144,13 +140,13 @@ Select **How to get API keys** for the built-in guide. Select **Link…** to cho
 
 ![Home and four assigned collection pages selected for creation](../images/setup-pages.png)
 
-For interactive notes, guided setup preselects available pages for Home and your assigned collections. **Skip pages** takes you to the result without creating pages. Markdown-only setup skips this step. In the source build, change the checked pages to update **Example page**. Select Home alone to see its collection links, or check a collection to see where a sample title would appear.
+For interactive notes, guided setup preselects available pages for Home and your assigned collections. **Skip pages** takes you to the result without creating pages. Markdown-only setup skips this step. Change the checked pages to update **Example page**. Select Home alone to see its collection links, or check a collection to see where a sample title would appear.
 
 Open **Home and collection pages** directly from setup to see all five paths without the guided illustration. Choose **Set up** for a collection without a folder.
 
 1. Review the paths. **Open** displays a recognized page. If another note occupies the destination, Indy leaves it untouched. Check the path before trying again. With custom folders, **Titles** and **Page** show separate locations. Creating a page leaves titles in place.
 2. Adjust the checks or choose **Select all**. Select **Create 1 page** or the displayed count once. Indy creates missing parent folders as needed.
-3. Review the result. Use **Choose more pages** for pages you left unchecked. In the source build, this says **Choose pages** if none exist. **Indy: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
+3. Review the result. Use **Choose more pages** for pages you left unchecked, or **Choose pages** if none exist. **Indy: Recent changes** offers **Undo** for verified creations. It checks each page separately and keeps pages you’ve changed.
 
 ![Your library is ready with collection and page counts, Open actions and Add a title](../images/setup-ready.png)
 

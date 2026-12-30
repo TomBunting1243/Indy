@@ -1,5 +1,63 @@
 # Release notes
 
+## 1.0.1 · Public Beta 2
+
+**Happy Holidays everyone!** I’ve been very grateful for the initial response to Library. This is the first update since Public Beta 1, and the plugin has a new name: **Indy**. The plugin ID stays `jack-library`, so existing installations can update without resetting settings, moving notes or losing hotkeys. The [documentation is now on the GitHub wiki](https://github.com/TomBunting1243/Indy/wiki). ([#51](https://github.com/TomBunting1243/Indy/pull/51), [#52](https://github.com/TomBunting1243/Indy/pull/52))
+
+### New features
+
+- **First cut on better onboarding.** Indy opens an interactive Practice sheet when first enabled in a new vault. Add Hitchcock’s *Vertigo* to a sample queue, open its note, change its status and log a watch. Search the other three media types to try TV, books and games. Practice uses sample data and artwork; it does not change your vault or require keys. ([#36](https://github.com/TomBunting1243/Indy/pull/36), [#38](https://github.com/TomBunting1243/Indy/pull/38))
+
+- **Google Books support**. Link your Google Books API key and title searches use Google first. Open Library remains available without a key and serves as a fallback if Google is temporarily unavailable or rate-limited. Updates to Google-owned notes use the saved volume ID rather than guessing another edition. ([#4](https://github.com/TomBunting1243/Indy/pull/4), [#6](https://github.com/TomBunting1243/Indy/pull/6))
+
+- **Clearer download rules.** Choose **Download current poster** on an existing title to save supported catalog artwork locally. Or enable **Download posters for new titles** during setup or in **Settings → Indy → Metadata services**. Supported images go in an Artwork folder beside the note. The default remains an online link for sources that supply a supported poster; failed downloads leave the original reference alone. Indy does not download Google Books cover images or save its descriptions. Turning automatic downloads off does not delete files. ([#5](https://github.com/TomBunting1243/Indy/pull/5), [#8](https://github.com/TomBunting1243/Indy/pull/8))
+
+- **Search by people.** Type the name of a director, actor, author or game developer to find their work and see applicable credit filters. Indy searches saved credits in your collection; Add also searches the supported online catalogs. ([#43](https://github.com/TomBunting1243/Indy/pull/43), [#44](https://github.com/TomBunting1243/Indy/pull/44))
+
+### Improvements
+
+- The margins interface is now called **Highlights**. Use one view to find all your book annotations, filter questions and open the original passage or linked note. ([#33](https://github.com/TomBunting1243/Indy/pull/33), [#34](https://github.com/TomBunting1243/Indy/pull/34))
+
+- **Dramatically improved history view**. On narrow screens, Back returns to your previous filters, selection and position. Home separates cover and list layouts; inspect a queue, narrow TV activity by season or drill into a year’s chart. Search results retain their filters while you save a search, export to a Base or copy titles to a playlist. Book matching prioritizes the exact edition. ([#35](https://github.com/TomBunting1243/Indy/pull/35), [#38](https://github.com/TomBunting1243/Indy/pull/38))
+
+- **New movie notes put viewing history above Details**. Recognizable stock history tables at the bottom of older notes can move when you explicitly log a viewing; uncertain or custom layouts stay where they are. ([#3](https://github.com/TomBunting1243/Indy/pull/3))
+
+- **Add and Log confirmations now briefly animate a checkmark beside the existing saved count**. Open and Undo remain in the confirmation; reduce motion for a static check. Supported mobile devices may also vibrate briefly. ([#9](https://github.com/TomBunting1243/Indy/pull/9))
+
+- **Undo integrates with Obsidian’s Undo queue where available**. Links respect the requested tab, split or window. ([#32](https://github.com/TomBunting1243/Indy/pull/32))
+
+- Cleaned up redundant hover labels while keeping accessible control names and useful icon hints. ([#1](https://github.com/TomBunting1243/Indy/pull/1))
+
+- Indy now shares a rate limit and cooldown across Open Library searches and related requests. ([#4](https://github.com/TomBunting1243/Indy/pull/4))
+
+- Local covers no longer wait for an entire queue of remote thumbnails. Connections appears while background book indexing finishes; recommendations already fetched in this session can be reused by another pane. ([#25](https://github.com/TomBunting1243/Indy/pull/25), [#29](https://github.com/TomBunting1243/Indy/pull/29), [#30](https://github.com/TomBunting1243/Indy/pull/30))
+
+- Catalog searches avoid requesting unnecessary fields and stop obsolete work after you change the query, close a review or switch a Coming Soon search. This includes book edition lookups, artwork, pasted lists and game matching. ([#22](https://github.com/TomBunting1243/Indy/pull/22), [#23](https://github.com/TomBunting1243/Indy/pull/23), [#24](https://github.com/TomBunting1243/Indy/pull/24), [#26](https://github.com/TomBunting1243/Indy/pull/26), [#27](https://github.com/TomBunting1243/Indy/pull/27), [#31](https://github.com/TomBunting1243/Indy/pull/31))
+
+- Improved playlist sorting, timeline grouping, people and company link resolution, single-file index updates, reference rendering and the TV dashboard. Pending height measurements are canceled after a view closes. ([#12](https://github.com/TomBunting1243/Indy/pull/12), [#13](https://github.com/TomBunting1243/Indy/pull/13), [#14](https://github.com/TomBunting1243/Indy/pull/14), [#15](https://github.com/TomBunting1243/Indy/pull/15), [#16](https://github.com/TomBunting1243/Indy/pull/16), [#17](https://github.com/TomBunting1243/Indy/pull/17), [#18](https://github.com/TomBunting1243/Indy/pull/18), [#19](https://github.com/TomBunting1243/Indy/pull/19), [#20](https://github.com/TomBunting1243/Indy/pull/20), [#28](https://github.com/TomBunting1243/Indy/pull/28))
+
+- Pure logic tests run without browser setup; local builds avoid a redundant TypeScript pass and offer a watch command. The contributor guide shows how to run a single test file. Tests wait for the actual action and check for missing results. CI now runs lint, build and five test groups in parallel. ([#10](https://github.com/TomBunting1243/Indy/pull/10), [#11](https://github.com/TomBunting1243/Indy/pull/11), [#21](https://github.com/TomBunting1243/Indy/pull/21), [#37](https://github.com/TomBunting1243/Indy/pull/37), [#39](https://github.com/TomBunting1243/Indy/pull/39))
+
+### Bug fixes
+
+- Older books without a Status property no longer prevent you from adding another book. Changing an existing book’s status preserves its review and other text. ([#2](https://github.com/TomBunting1243/Indy/pull/2), [#7](https://github.com/TomBunting1243/Indy/pull/7))
+
+- Recent activity and yearly recaps now show the grade recorded for each individual movie viewing, including rewatches on the same day. Ungraded viewings stay blank rather than borrowing a title’s current grade. ([#3](https://github.com/TomBunting1243/Indy/pull/3))
+
+- Undo refuses to overwrite newer saved edits or unsaved drafts. Stale Add results and delayed People-note alias edits cannot authorize newer writes. ([#34](https://github.com/TomBunting1243/Indy/pull/34), [#38](https://github.com/TomBunting1243/Indy/pull/38))
+
+- Quick note checks for unsaved Markdown edits before saving or undoing in supported note types. If a draft conflicts, compare it with the saved text before choosing whether to replace the note. Checkup keeps the existing rating unless you explicitly choose to clear it and confirm. A rejected game finish date keeps your review and session notes in the form. TV metadata updates no longer clear existing creator credits just because the catalog returns no usable names. ([#47](https://github.com/TomBunting1243/Indy/pull/47), [#48](https://github.com/TomBunting1243/Indy/pull/48), [#49](https://github.com/TomBunting1243/Indy/pull/49), [#50](https://github.com/TomBunting1243/Indy/pull/50))
+
+- On phones, sheets better preserve keyboard focus, text selection, scrolling and Undo; long titles fit more reliably, including in landscape. Fixed artwork selection, Wikipedia section selection and the cache-size slider. ([#40](https://github.com/TomBunting1243/Indy/pull/40), [#41](https://github.com/TomBunting1243/Indy/pull/41))
+
+- Reopening a book for a reread resets reading progress for the new read. ([#38](https://github.com/TomBunting1243/Indy/pull/38))
+
+- Typing after an email address no longer scans the whole note for title suggestions; normal @ title suggestions still work. ([#46](https://github.com/TomBunting1243/Indy/pull/46))
+
+### Updating an existing vault
+
+Use the three matching release files together (`main.js`, `manifest.json` and `styles.css`) and keep the existing `data.json` and hotkeys. Back up the vault first. If you already use Indy, you can open Practice from the command palette without resetting your settings or creating sample notes.
+
 ## 1.0.0 · Public Beta 1
 
 Requires Obsidian 1.11.4 or later. Check **Settings → Library → About → Version** for `build 78ceb678` (Indy was called Library in this beta). If you installed an earlier copy of 1.0.0, [reinstall Public Beta 1](docs/setup/install.md#reinstall-public-beta-1).
