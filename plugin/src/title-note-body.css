@@ -136,7 +136,8 @@
     & :is(button.library-movie-genre .fd-btn__label, a.external-link) { text-decoration: underline; }
   }
   @container title-body (min-width: 561px) {
-    & section:has(> h2) {
+    & section > .library-record-heading:has(> h2) { display: block; }
+    & section:has(> h2, > .library-record-heading > h2) {
       display: grid;
       grid-template-columns: 128px minmax(0, 1fr);
       gap: var(--fd-space-4);

@@ -1,3 +1,4 @@
+import {enableRecordControls, recordContent} from './record-layout-fixture';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Component, MarkdownView, stringifyYaml, type TFile, type WorkspaceLeaf} from 'obsidian';
 import {MediaNoteBodies} from '../src/media-note-bodies';
@@ -344,4 +345,13 @@ describe('generated TV note body', () => {
         await f.run();
         expect(f.root.childElementCount).toBe(0);
     });
+});
+
+it.each(['tv-show', 'tv-season'])('keeps %s record content in the second grid cell with Customize enabled', async kind => {
+    const f = fixture(kind);
+    enableRecordControls(f.m.app);
+    await f.run();
+    expect(recordContent(f.root, 'History').querySelector('tbody td:nth-child(2)')?.textContent).toContain('One');
+    expect(recordContent(f.root, 'Details').querySelector('dl dd')).not.toBeNull();
+    expect(recordContent(f.root, 'Air dates').querySelector('.fd-row')).not.toBeNull();
 });

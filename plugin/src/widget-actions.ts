@@ -143,6 +143,13 @@ export function mountCustomize(app:App,toolbar:HTMLElement,parts:Part|Part[],sco
     return release;
 }
 
+// Keep a generated section's label and action in one grid cell.
+export function recordHeading(section: HTMLElement, label: string) {
+    const heading = section.createDiv({cls: 'library-record-heading'});
+    if (label) heading.createEl('h2', {text: label});
+    return heading;
+}
+
 export function mountDetails(app:App,toolbar:HTMLElement,scope:WidgetScope,current?:Live,linked=false) {
     const parts:Part[]=['details'];
     if(scope==='movie') {

@@ -1,4 +1,4 @@
-import {mountCustomize} from './widget-actions';
+import {mountCustomize, recordHeading} from './widget-actions';
 import {addTitleFacts, conflictingTitleFacts, historyLimit, selectedTitleFacts, titleAdditions} from './title-widget-facts';
 import {titleKind, titleProfile} from './media-customization';
 import {watchMediaLabels} from './movie-status-display';
@@ -69,8 +69,8 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
     const has = authoredSections(input.text);
     const section = (label: string, record = false, id?:string) => {
         const el = body.createEl('section', {cls: record ? 'tvb-record' : 'tvb-section'});
-        el.createEl('h2', {text: label});
-        if (id && titleKind(kind)) mountCustomize(app,el,id,kind,current);
+        const heading = recordHeading(el, label);
+        if (id && titleKind(kind)) mountCustomize(app, heading, id, kind, current);
         return el.createDiv({cls: 'tvb-content'});
     };
     const pinned = (target: TFile) => {
@@ -273,12 +273,11 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
 
     const people = credits(options, data);
     if (includes('credits') && people.length && !has('Credits', 'Cast and crew', 'Cast & crew', 'Cast', 'Crew', 'Production', 'Episode credits')) {
-        const content = section('Credits');
         const list = (parent: HTMLElement) => parent.createEl('dl', {cls: 'tvb-credits'});
         const roles = kind !== 'tv-show' || widgetEnabled(app, kind, 'credits.roles');
         const limit = kind === 'tv-show' && Number(widgetChoice(app, kind, 'credits.names')) || people.length;
         const cast = people.filter(person => person.role === 'Series cast').length;
-        if(cast && kind==='tv-show') mountCustomize(app,content.parentElement!,'credits',kind,current);
+        const content = section('Credits', false, cast && kind === 'tv-show' ? 'credits' : undefined);
         // Series cast precedes the crew. Never collapse a crew credit or its episode references.
         let dl = list(content), last = '';
         for (const [i, {role, name, episodes, source}] of people.entries()) {

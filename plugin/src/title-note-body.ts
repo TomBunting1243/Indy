@@ -1,4 +1,4 @@
-import {mountCustomize,mountDetails} from './widget-actions';
+import {mountCustomize, mountDetails, recordHeading} from './widget-actions';
 import {titleProfile} from './media-customization';
 import {historyLimit, titleAdditions} from './title-widget-facts';
 import {widgetChoice, widgetEnabled} from './widget-settings';
@@ -27,8 +27,8 @@ export interface TitleNoteOptions {
 
 function section(parent: HTMLElement, label: string) {
     const part = parent.createEl('section');
-    if (label) part.createEl('h2', {text: label});
-    return part.createDiv({cls: 'title-record'});
+    const heading = recordHeading(part, label);
+    return {heading, host: part.createDiv({cls: 'title-record'})};
 }
 
 function date(parent: HTMLElement, value: string) {
@@ -122,14 +122,14 @@ export function mountTitleNoteBody(root: HTMLElement, options: TitleNoteOptions)
     const body = root.ownerDocument.createElement('div');
     body.className = 'library-title-body library-kit fd';
     if (showEvents) {
-        const host = section(body, model.historyLabel);
-        scope.register(mountCustomize(options.app,host.parentElement!,kind==='movie'?'history':'reading-log',kind,current));
+        const {heading, host} = section(body, model.historyLabel);
+        scope.register(mountCustomize(options.app,heading,kind==='movie'?'history':'reading-log',kind,current));
         if (kind === 'movie') watches(host, model.events, options.app);
         else readings(host, model.events, options.app);
     }
     if (showDetails) {
-        const host=section(body, model.factsLabel);
-        scope.register(mountDetails(options.app,host.parentElement!,kind,current,!!options.movieGenre));
+        const {heading, host} = section(body, model.factsLabel);
+        scope.register(mountDetails(options.app,heading,kind,current,!!options.movieGenre));
         details(host, model.facts,
         {...options, current: () => mounted.get(root) === body && body.parentElement === root && current()});
     }

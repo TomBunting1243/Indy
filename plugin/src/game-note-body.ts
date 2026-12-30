@@ -1,4 +1,4 @@
-import {mountCustomize} from './widget-actions';
+import {mountCustomize, recordHeading} from './widget-actions';
 import {titleProfile} from './media-customization';
 import {conflictingTitleFacts, gameCompanyAdditions, factIdentity, gameFactId, mergeGeneratedFacts, titleAdditions} from './title-widget-facts';
 import {widgetChoice, widgetEnabled} from './widget-settings';
@@ -104,8 +104,8 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
     const group = (title: string, facts: GameFact[]) => {
         if (!facts.length) return;
         const section = body.createEl('section');
-        section.createEl('h2', {text: title});
-        mountCustomize(app,section,facts===progress?'game-progress':facts===companies?'game-credits':'details','game',current);
+        const heading = recordHeading(section, title);
+        mountCustomize(app,heading,facts===progress?'game-progress':facts===companies?'game-credits':'details','game',current);
         const list = section.createEl('dl');
         if (facts[0][0] === 'Original release' && facts[1]?.[0] === 'First platform') list.addClass('game-release-pair');
         for (const entry of facts) {
@@ -125,10 +125,10 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
         const recent = [...sessionCaptions(text, fm).captions].sort((a, b) => b[1].date.localeCompare(a[1].date)).slice(0, limit);
         if (recent.length) {
             const section = body.createEl('section');
-            section.createEl('h2', {text: 'Recent sessions'});
-            mountCustomize(app,section,'playthroughs','game',current);
+            mountCustomize(app, recordHeading(section, 'Recent sessions'), 'playthroughs', 'game', current);
+            const sessions = section.createDiv({cls: 'game-sessions'});
             for (const [key, session] of recent) {
-                const row = section.createDiv();
+                const row = sessions.createDiv();
                 const date = widgetEnabled(app, 'game', 'playthroughs.dates') ? displayDate(session.date) : session.date;
                 const label = date + (widgetEnabled(app, 'game', 'playthroughs.detail') ? ' · ' + session.detail : '');
                 // An ambiguous heading must not send the reader to a different session.

@@ -1,3 +1,4 @@
+import {recordContent} from './record-layout-fixture';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {widgetFixture} from './widget-coverage-fixtures';
 import {bindWidgetActions,mountCustomize,mountDetails,requestWidgetEditor} from '../src/widget-actions';
@@ -141,4 +142,20 @@ it('returns focus only to a unique replacement in the invoking pane',async()=>{
     expect(restore()).toBe(next.querySelector('button'));
     mountCustomize(app,host.createDiv(),'reading-log','book');
     expect(restore()).toBeNull();
+});
+
+it.each(['movie', 'book'])('keeps %s events and Details in the second grid cell with Customize enabled', kind => {
+    const {app, host, scope, file} = fixture();
+    const fm = {Type: kind, 'Date Completed': '2026-12-11', TimesCompleted: 1, Genres: ['Drama'], Author: ['Lee']};
+    const options = {app, scope, file: file('Example.md'), kind, current: () => true, fm};
+    const label = kind === 'movie' ? 'History' : 'Reading log';
+    mountTitleNoteBody(host, {...options, text: ''});
+    expect(recordContent(host, label).querySelector('time')?.dateTime).toBe('2026-12-11');
+    expect(recordContent(host, 'Details').querySelector('dd')?.textContent).toBe(kind === 'movie' ? 'Drama' : 'Lee');
+
+    mountTitleNoteBody(host, {...options, text: '## ' + label + '\n\n## Details'});
+    expect(host.querySelector('h2')).toBeNull();
+    expect(host.querySelectorAll('section > .library-record-heading:has(> button.library-customize) + .title-record')).toHaveLength(2);
+    expect(host.querySelector('time')?.dateTime).toBe('2026-12-11');
+    expect(host.querySelector('dd')?.textContent).toBe(kind === 'movie' ? 'Drama' : 'Lee');
 });
