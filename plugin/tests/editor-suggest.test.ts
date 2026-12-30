@@ -299,3 +299,58 @@ describe('on-demand saved credits', () => {
         } finally {h.view.dispose();}
     });
 });
+
+describe('editor suggestion triggers', () => {
+    it.each(['writer.example.org', 'writer@example.org'])('reads only the current line when continuing prose after %s', address => {
+        const {view} = fixture([]);
+        const {lines, value} = editor(Array(5000).fill('Journal entry').join('\n'));
+        lines[2] = `Contact ${address}, then `;
+        const reads = vi.spyOn(value, 'getLine');
+        try {
+            const counts = [];
+            for (const letter of 'next') {
+                lines[2] += letter;
+                reads.mockClear();
+                expect(view.onTrigger({line: 2, ch: lines[2].length}, value, null)).toBeNull();
+                counts.push(reads.mock.calls.length);
+                expect(reads.mock.calls[0]).toEqual([2]);
+            }
+            expect(counts).toEqual([1, 1, 1, 1]);
+        } finally {view.dispose();}
+    });
+
+    it('replaces only the title query after an email', () => {
+        const h = fixture([entry('Heat'), entry('Moon')]);
+        const before = 'Contact writer@example.org, then next ';
+        try {
+            const {e, suggestions} = h.query(before + '@he');
+            expect(suggestions).toMatchObject([{kind: 'link', row: {title: 'Heat'}}]);
+            h.view.selectSuggestion(suggestions[0], new KeyboardEvent('keydown', {key: 'Enter'}));
+            expect(e.replaceRange).toHaveBeenCalledWith('[[Library/Movies/Heat.md|Heat]]', {line: 0, ch: before.length}, e.cursor);
+        } finally {h.view.dispose();}
+    });
+
+    it('checks the prefix at the cursor and respects composition and Markdown context', () => {
+        const {view} = fixture([]);
+        try {
+            for (const text of ['@h', '\\@he', '[[note|@he', '[see @he', '```ts\n@he']) {
+                const e = editor(text);
+                expect(view.onTrigger(e.cursor, e.value, null)).toBeNull();
+            }
+            const e = editor('See @東京, later');
+            const cursor = {line: 0, ch: 7};
+            document.dispatchEvent(new Event('compositionstart'));
+            expect(view.onTrigger(cursor, e.value, null)).toBeNull();
+            document.dispatchEvent(new Event('compositionend'));
+            expect(view.onTrigger(cursor, e.value, null)).toMatchObject({kind: 'link', query: '東京'});
+        } finally {view.dispose();}
+    });
+
+    it('uses lens metadata below the cursor even without a link query', () => {
+        const {view} = fixture([]);
+        const e = editor('```library\nlens: sta\nmedium: movie\ntype: lens\n```');
+        try {
+            expect(view.onTrigger({line: 1, ch: 9}, e.value, null)).toMatchObject({kind: 'lens', medium: 'movie', query: 'sta'});
+        } finally {view.dispose();}
+    });
+});

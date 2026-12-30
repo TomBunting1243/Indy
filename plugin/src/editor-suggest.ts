@@ -83,20 +83,31 @@ function prosePrefix(lines: string[], cursor: EditorPosition, before: string): s
     return [...prose, before].join('\n');
 }
 
-/** Pure trigger policy, independent of the native suggestion container. */
-export function linkingTrigger(lines: string[], cursor: EditorPosition, composing = false): LibrarySuggestTrigger | null {
-    if (composing) return null;
-    const line = lines[cursor.line] ?? '', prefix = line.slice(0, cursor.ch);
+function linkCandidate(prefix: string) {
     const match = prefix.match(/@([\p{L}\p{N}][\p{L}\p{N}\s'’-]*)$/u);
     if (!match || [...match[1].trim()].length < 2) return null;
     const at = prefix.length - match[0].length, before = prefix.slice(0, at);
     if (at && /[\p{L}\p{N}_@/\\+%=-]/u.test(prefix[at - 1]) || /\\$/u.test(before)) return null;
     const word = before.match(/\S+$/u)?.[0] ?? '';
     if (/\w+:|www\.|[\p{L}\p{N}][.+-]$/iu.test(word)) return null;
+    return {at, before, query: match[1].trim()};
+}
+
+function linkInContext(lines: string[], cursor: EditorPosition, candidate: ReturnType<typeof linkCandidate>): LibrarySuggestTrigger | null {
+    if (!candidate) return null;
+    const {at, before, query} = candidate;
+    const line = lines[cursor.line];
     if (/^(?: {4}|\t)/u.test(line) || fenceAt(lines, cursor.line)) return null;
     const prose = prosePrefix(lines, cursor, before);
     if (inlineCode(prose) || insideLink(prose)) return null;
-    return {kind: 'link', start: {line: cursor.line, ch: at}, end: cursor, query: match[1].trim()};
+    return {kind: 'link', start: {line: cursor.line, ch: at}, end: cursor, query};
+}
+
+/** Pure trigger policy, independent of the native suggestion container. */
+export function linkingTrigger(lines: string[], cursor: EditorPosition, composing = false): LibrarySuggestTrigger | null {
+    if (composing) return null;
+    const line = lines[cursor.line] ?? '', prefix = line.slice(0, cursor.ch);
+    return linkInContext(lines, cursor, linkCandidate(prefix));
 }
 
 function fragmentStart(value: string): number {
@@ -324,10 +335,11 @@ export class LibraryEditorSuggest extends EditorSuggest<LibraryEditorSuggestion>
         if (this.disposed || this.composing || this.options.isComposing?.(editor)) return null;
         // CodeMirror composition state is feature-detected for detached editor windows.
         if (editorComposing(editor)) return null;
-        const line = editor.getLine(cursor.line).slice(0, cursor.ch);
-        if (!line.includes('@') && !/lens\s*[":]/u.test(line)) return null;
-        const lines = Array.from({length: editor.lineCount()}, (_, i) => editor.getLine(i));
-        this.libraryTrigger = lensTrigger(lines, cursor) ?? linkingTrigger(lines, cursor);
+        const line = editor.getLine(cursor.line), prefix = line.slice(0, cursor.ch);
+        const candidate = linkCandidate(prefix);
+        if (!candidate && !/lens\s*[":]/u.test(prefix)) return null;
+        const lines = Array.from({length: editor.lineCount()}, (_, i) => i === cursor.line ? line : editor.getLine(i));
+        this.libraryTrigger = lensTrigger(lines, cursor) ?? linkInContext(lines, cursor, candidate);
         if (this.libraryTrigger) this.updateInstructions();
         return this.libraryTrigger;
     }
