@@ -129,13 +129,13 @@ export class QuickSheetBody {
  private statusChangeRevision=0;private statusModifyRef?:EventRef;private seenStatusFailure?:Error;
  private statusPicker?:DropdownComponent;private shownStatus='';
  private savedStatus:string|undefined;private statusUnconfirmed=true;private primaryDone=false;
- private readonly noteInputOwner={};private noteDraftOwner:object|undefined;private readonly notePath:string;
+ readonly #noteInputOwner={};#noteDraftOwner:object|undefined;private readonly notePath:string;
  private noteQueued?:NoteRequest;private noteBefore:string|undefined;private noteDirty=false;private noteVersion=0;private noteRead=0;private media:QuickSheetMedia;private ref:EventRef|null=null;private segments=new Map<string,HTMLButtonElement>();private grade?:DropdownComponent;private gradeRow?:HTMLElement;private favourite?:ToggleComponent;private downloaded?:ToggleComponent;private note?:TextAreaComponent;private noteSaved='';private primaryEl?:HTMLButtonElement;private quiet=false;private busy=new Set<string>();private playlistList?:HTMLElement;private platform?:DropdownComponent;
  private reviewRefresh?:()=>void;private saveReview?:(draining?:boolean)=>void;
  private noteHint?:HTMLElement;private noteLoading?:Promise<void>;
  private playlistAddRow?:HTMLElement;private playlistRead=0;
  private playlistNoteMetadata?:{text:string;ready?:()=>void};private cancelPlaylistNoteWait?:()=>void;
- #noteRecovery?:HTMLElement;private noteAttempt?:NoteRequest;private noteFailure?:NoteFailure;private reviewFailure?:{error:unknown};
+ #noteRecovery?:HTMLElement;#noteAttempt?:NoteRequest;#noteFailure?:NoteFailure;private reviewFailure?:{error:unknown};
  private gradeFields?:GradeSnapshot;private alwaysGrade=false;private disposed=false;private pending=new Set<Promise<unknown>>();private ownedInFlight=0;
  constructor(private readonly deps:QuickSheetDeps,media:QuickSheetMedia,private readonly host:QuickSheetHost){this.notePath=deps.file.path;this.media=media;}
  // A rejected source must not become eligible again through a later cache-only check.
@@ -144,7 +144,7 @@ export class QuickSheetBody {
   if(this.expired)return false;
   // An owned status or Quick note publication may temporarily evict the title cache.
   // Keep the scope pinned and refuse cache-only operations until metadata is available again.
-  if((this.publishingTitleStatus||this.playlistNoteMetadata)&&!fresh&&this.ownedTitleCacheMissing())return false;
+  if(!fresh&&(this.#reviewGap()||(this.publishingTitleStatus||this.playlistNoteMetadata)&&this.ownedTitleCacheMissing()))return false;
   if(this.deps.live?.(fresh,source)??this.deps.runtimeActive?.()??true)return true;
   this.expired=true;return false;
  };
@@ -389,10 +389,12 @@ export class QuickSheetBody {
    const seed=typeof fm['Quick Note']==='string'?fm['Quick Note']:'';this.noteSaved=seed;area.setValue(seed);
    this.noteLoading=this.loadNote(area).catch(this.fail);
    area.inputEl.addEventListener('input',()=>{
-    if(!this.active()||area.inputEl.disabled||this.note!==area)return;
+    // Only the current draft may accept typing during a reviewed cache gap.
+    if(area.inputEl.disabled||this.note!==area)return;
+    if(this.#reviewGap()?!this.#currentNoteDraft(true):!this.active())return;
     this.warned=undefined;this.setNoteHint();this.noteDirty=true;this.noteVersion++;this.noteRead++;
-    this.claimNoteInput(area.getValue());
-    if(this.noteFailure?.needsReview)this.#offerNoteReview();
+    this.#claimNoteInput(area.getValue());
+    if(this.#noteFailure?.needsReview)this.#offerNoteReview();
    });
    area.inputEl.addEventListener('blur',()=>{if(this.active())this.saveNote(undefined,false,!!this.warned);});
    this.host.scope?.register(['Mod'],'Enter',evt=>{evt.preventDefault();if(this.active())this.saveNote(undefined,true);return false;});
@@ -413,7 +415,7 @@ export class QuickSheetBody {
     await this.noteLoading;
     for(let pending=this.drainNote();pending;pending=this.drainNote())await pending;
     if(!this.sameStatusOwner()||!row.isConnected||row.closest('[inert]'))return;
-    if(this.noteFailure||this.noteDirty){
+    if(this.#noteFailure||this.noteDirty){
      if(this.active()){
       this.setNoteHint('Couldn’t save. Your draft is still here.');
       if(this.host.root.contains(row.ownerDocument.activeElement))this.note?.inputEl.focus();
@@ -462,7 +464,7 @@ export class QuickSheetBody {
    }
    // A refresh must not expire a reviewed write while its title cache is absent.
    if(changed===file){
-    if(this.busy.has('note')&&this.noteFailure?.needsReview&&this.ownedTitleCacheMissing())return;
+    if(this.#reviewGap())return;
     if(this.#noteRecovery)this.#offerNoteReview();
     this.refresh(true,true);
    }
@@ -564,7 +566,7 @@ export class QuickSheetBody {
    void this.readNote().then(text=>{
     if(!this.active()||!this.note||this.note.inputEl.disabled||read!==this.noteRead||this.busy.has('note')||this.noteDirty||this.note.getValue()!==this.noteSaved||this.deps.app.workspace.containerEl.ownerDocument.activeElement===this.note.inputEl)return;
     if(!this.noteSourceCurrent(text))return;
-    const value=parsed(this.deps.file,()=>readQuickNote(text)).value;this.noteBefore=text;this.noteSaved=value;this.noteDraftOwner=undefined;this.note.setValue(value);
+    const value=parsed(this.deps.file,()=>readQuickNote(text)).value;this.noteBefore=text;this.noteSaved=value;this.#noteDraftOwner=undefined;this.note.setValue(value);
    }).catch(this.fail);
   }
   this.reviewRefresh?.();
@@ -575,6 +577,7 @@ export class QuickSheetBody {
   return !this.expired&&!this.disposed&&this.host.alive()&&runtimeActive?.()!==false
    &&file.path===this.notePath&&app.vault.getFileByPath(this.notePath)===file;
  }
+ #reviewGap(){return this.busy.has('note')&&this.#noteFailure?.needsReview&&this.ownedTitleCacheMissing();}
  private ownedTitleCacheMissing():boolean{
   const {app,file}=this.deps;
   return this.sameStatusOwner()&&app.metadataCache.getFileCache(file)?.frontmatter==null;
@@ -646,10 +649,10 @@ export class QuickSheetBody {
    const retained=noteDrafts.get(app)?.get(file)?.get(this.notePath),before=retained?.before??text;
    if(!this.noteSourceCurrent(before))return;
    this.noteSaved=parsed(file,()=>readQuickNote(before)).value;this.noteBefore=before;this.noteDirty=Boolean(retained);this.noteVersion=retained?.version??0;this.noteRead++;
-   this.noteDraftOwner=retained?.owner;
+   this.#noteDraftOwner=retained?.owner;
    // A shell refusal redraw is not new input or an explicit retry of this retained revision.
-   this.noteFailure=retained?.failure;
-   if(retained?.failure)this.noteAttempt={value:retained.value,explicit:false,version:retained.version,owner:retained.owner};
+   this.#noteFailure=retained?.failure;
+   if(retained?.failure)this.#noteAttempt={value:retained.value,explicit:false,version:retained.version,owner:retained.owner};
    area.setValue(retained?.value??this.noteSaved);area.setDisabled(false);
    if(retained?.failure?.needsReview&&this.#canReviewNoteDraft())this.#offerNoteReview();
    else if(retained?.failure)this.setNoteHint('Couldn’t save. Your draft is still here.');
@@ -657,29 +660,30 @@ export class QuickSheetBody {
   }
  }
  /** Only the live input handler may create or replace a retained draft. */
- private claimNoteInput(value:string):void{
+ #claimNoteInput(value:string):void{
   if(this.noteBefore===undefined)return;
-  this.noteDraftOwner=this.noteInputOwner;
+  this.#noteDraftOwner=this.#noteInputOwner;
   const drafts=draftsFor(this.deps.app,this.deps.file),retained=drafts.get(this.notePath);
-  if(retained?.before===this.noteBefore&&retained.failure?.needsReview)this.noteFailure=retained.failure;
-  const failure=this.noteFailure?.needsReview?this.noteFailure:undefined;
-  drafts.set(this.notePath,{owner:this.noteInputOwner,version:this.noteVersion,path:this.notePath,before:this.noteBefore,value,failure});
+  if(retained?.before===this.noteBefore&&retained.failure?.needsReview)this.#noteFailure=retained.failure;
+  const failure=this.#noteFailure?.needsReview?this.#noteFailure:undefined;
+  drafts.set(this.notePath,{owner:this.#noteInputOwner,version:this.noteVersion,path:this.notePath,before:this.noteBefore,value,failure});
  }
  #canReviewNoteDraft():boolean{
   const {kind,actions,bookScope}=this.deps;
   if(actions.folderPersonal)return actions.folderPersonal.kind===kind;
   return Boolean(kind==='book'&&actions.scopedBook&&bookScope);
  }
- #currentNoteDraft():RetainedQuickNoteDraft|undefined{
+ // The textarea already contains the new value when the input event arrives.
+ #currentNoteDraft(input=false):RetainedQuickNoteDraft|undefined{
   const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.notePath);
-  if(draft&&draft.owner===this.noteDraftOwner&&draft.version===this.noteVersion&&draft.before===this.noteBefore
-   &&(this.disposed||draft.value===this.note?.getValue()))return draft;
+  if(draft&&draft.owner===this.#noteDraftOwner&&draft.version===this.noteVersion&&draft.before===this.noteBefore
+   &&(input||this.disposed||draft.value===this.note?.getValue()))return draft;
  }
  #clearReview():void{this.#noteRecovery?.remove();this.#noteRecovery=undefined;}
  #offerNoteReview():void{
   this.#clearReview();
   const draft=this.#currentNoteDraft();
-  if(!draft?.failure?.needsReview||!this.active()||!this.#canReviewNoteDraft())return;
+  if(!draft?.failure?.needsReview||(!this.#reviewGap()&&!this.active())||!this.#canReviewNoteDraft())return;
   this.setNoteHint('There were unsaved changes in another editor. Save or discard them there, then review your draft.');
   const panel=this.noteHint?.parentElement?.createDiv({cls:'library-qs-note-recovery'});
   if(!panel)return;
@@ -725,30 +729,30 @@ export class QuickSheetBody {
   };
   addButton('Review draft',()=>void review());
  }
- private confirmNote(before:string,after:string,value:string,version:number,owner:object|undefined):void{
+ #confirmNote(before:string,after:string,value:string,version:number,owner:object|undefined):void{
   const drafts=noteDrafts.get(this.deps.app)?.get(this.deps.file),current=drafts?.get(this.notePath);
   if(!drafts||!current||current.before!==before)return;
   // Reopened sheets may confirm the exact authority they witnessed, but cannot
   // claim it or advance a later input belonging to that other physical sheet.
   if(current.owner===owner&&current.version===version&&current.value===value){drafts.delete(this.notePath);if(!drafts.size){const files=noteDrafts.get(this.deps.app)!;files.delete(this.deps.file);if(!files.size)noteDrafts.delete(this.deps.app);}}
-  else if(current.owner===this.noteInputOwner&&current.version>version)drafts.set(this.notePath,{...current,before:after});
+  else if(current.owner===this.#noteInputOwner&&current.version>version)drafts.set(this.notePath,{...current,before:after});
  }
  private saveNote(value=this.note?.getValue(),explicit=false,draining=false,review?:NoteReview):void{
   // Once a conflicting draft is retained, only its reviewed button can submit it.
-  if(this.noteFailure?.needsReview&&!review)return;
+  if(this.#noteFailure?.needsReview&&!review)return;
   const quickNote=this.deps.actions.quickNote;if(!this.live()||value===undefined||!quickNote||this.noteBefore===undefined||!this.note||this.note.inputEl.disabled)return;
-  const request={value,explicit,version:this.noteVersion,owner:this.noteDraftOwner};
-  if(draining&&sameNoteRequest(this.noteAttempt,request))return;
-  if(this.busy.has('note')){if(!sameNoteRequest(this.noteAttempt,request))this.noteQueued=request;return;}
+  const request={value,explicit,version:this.noteVersion,owner:this.#noteDraftOwner};
+  if(draining&&sameNoteRequest(this.#noteAttempt,request))return;
+  if(this.busy.has('note')){if(!sameNoteRequest(this.#noteAttempt,request))this.noteQueued=request;return;}
   if(value===this.noteSaved&&!explicit&&!this.noteDirty)return;
-  this.noteAttempt=request;this.noteRead++;this.busy.add('note');
+  this.#noteAttempt=request;this.noteRead++;this.busy.add('note');
   const slot=writeSlot(this.deps.app,this.deps.file,this.notePath),prior=slot.pending,pending={promise:Promise.resolve()};
   slot.pending=pending;slot.revision++;
   // One key-wide promise includes the whole queue, so a reopened sheet cannot start
   // another writer before every request from the old sheet has settled.
   pending.promise=Promise.resolve(prior?.promise).then(async()=>{
    for(let attempt:NoteRequest|undefined=request;attempt&&this.live();attempt=this.noteQueued,this.noteQueued=undefined){
-    this.noteAttempt=attempt;if(!review)this.noteFailure=undefined;
+    this.#noteAttempt=attempt;if(!review)this.#noteFailure=undefined;
     const {value,explicit,version,owner}=attempt,before=review?.before??this.noteBefore!;
     let publication:typeof this.playlistNoteMetadata;
     try{
@@ -760,7 +764,7 @@ export class QuickSheetBody {
       if(review){
        if(!this.active()||draft!==review.draft)return;
       }else if(draft.failure?.needsReview){
-       this.noteFailure=draft.failure;this.#offerNoteReview();return;
+       this.#noteFailure=draft.failure;this.#offerNoteReview();return;
       }
      }
      if(!this.sameNote())throw Error('Library: the note moved; reopen Quick note');
@@ -780,8 +784,8 @@ export class QuickSheetBody {
        }else await quickNote(this.deps.file,value,before);
        if(!this.live()&&!(publication&&this.playlistNoteMetadata===publication&&this.ownedTitleCacheMissing()))return;
        if(review&&this.#currentNoteDraft()!==review.draft)return;
-       this.confirmNote(review?.draft.before??before,after,value,version,owner);this.noteBefore=after;this.noteSaved=value;
-       this.noteFailure=undefined;
+       this.#confirmNote(review?.draft.before??before,after,value,version,owner);this.noteBefore=after;this.noteSaved=value;
+       this.#noteFailure=undefined;
       }
       if(version===this.noteVersion){this.noteDirty=false;this.setNoteHint();}
      }
@@ -810,7 +814,7 @@ export class QuickSheetBody {
     return;
    }
   }
-  this.noteFailure=failure;
+  this.#noteFailure=failure;
   if(draft&&(needsReview||draft.owner===request.owner&&draft.version===request.version&&draft.before===before)){
    drafts.set(this.notePath,{...draft,failure});
   }
@@ -824,7 +828,7 @@ export class QuickSheetBody {
   if(!this.active()||!this.note||this.note.inputEl.disabled)return;
   this.saveNote(undefined,false,true);
   if(this.busy.has('note')){
-   if(!this.noteFailure?.needsReview)this.setNoteHint('Saving…');
+   if(!this.#noteFailure?.needsReview)this.setNoteHint('Saving…');
    return writeSlot(this.deps.app,this.deps.file,this.notePath).pending?.promise;
   }
  }
@@ -843,10 +847,10 @@ export class QuickSheetBody {
  }
  private warned?:NoteRequest;
  allowDeparture(followUp:boolean):boolean{
-  if(!this.active()||!this.noteFailure||!this.note)return true;
+  if(!this.active()||!this.#noteFailure||!this.note)return true;
   const draft=noteDrafts.get(this.deps.app)?.get(this.deps.file)?.get(this.notePath);
-  if(!followUp&&(this.warned===this.noteAttempt||draft?.owner!==this.noteDraftOwner))return true;
-  this.warned=this.noteAttempt;
+  if(!followUp&&(this.warned===this.#noteAttempt||draft?.owner!==this.#noteDraftOwner))return true;
+  this.warned=this.#noteAttempt;
   this.setNoteHint('Couldn’t save. Copy your draft before closing. Closing again keeps it for this session.');
   this.note.inputEl.focus();
   return false;
@@ -889,7 +893,7 @@ export class QuickSheetBody {
   *  failed, so the next film can draw at once (#102 r8: 64.9 ms on battery waiting for writes this body didn't have). */
  idle():boolean{
   if(this.active()){this.saveReview?.(true);this.saveNote(undefined,false,true);}
-  return this.ownedInFlight===0&&!writeSlot(this.deps.app,this.deps.file,this.notePath).pending&&!this.noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
+  return this.ownedInFlight===0&&!writeSlot(this.deps.app,this.deps.file,this.notePath).pending&&!this.#noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
  }
  async settled():Promise<void>{
   // Draining flushes each input revision once. Only a new input or explicit field save can retry a refusal.
@@ -897,7 +901,7 @@ export class QuickSheetBody {
   for(;;){
    if(this.active()){this.saveReview?.(true);this.saveNote(undefined,false,true);}
    const slot=writeSlot(this.deps.app,this.deps.file,this.notePath).pending,pending=[...this.pending,...(slot?[slot.promise]:[])];
-   if(!pending.length){if(this.seenStatusFailure)throw this.seenStatusFailure;if(!this.live())return;if(this.noteFailure)throw this.noteFailure.error;if(this.reviewFailure)throw this.reviewFailure.error;if(unexpected)throw unexpected.error;return;}
+   if(!pending.length){if(this.seenStatusFailure)throw this.seenStatusFailure;if(!this.live())return;if(this.#noteFailure)throw this.#noteFailure.error;if(this.reviewFailure)throw this.reviewFailure.error;if(unexpected)throw unexpected.error;return;}
    for(const result of await Promise.allSettled(pending))if(result.status==='rejected')unexpected??={error:result.reason};
   }
  }
@@ -944,7 +948,7 @@ export class QuickSheetBody {
     if(!this.live()){state('cx');return;}state('ok');owned=wrote.owned;
     // Our own serialized Review edit may advance this body's note baseline; external edits never do.
     const drafts=noteDrafts.get(app)?.get(file),draft=drafts?.get(this.notePath);
-    const ownsDraft=this.noteDraftOwner===this.noteInputOwner&&draft?.owner===this.noteInputOwner&&draft.before===before;
+    const ownsDraft=this.#noteDraftOwner===this.#noteInputOwner&&draft?.owner===this.#noteInputOwner&&draft.before===before;
     if(this.noteBefore===before&&(!this.noteDirty||ownsDraft)){
      this.noteBefore=after;
      if(ownsDraft)drafts!.set(this.notePath,{...draft,before:after});

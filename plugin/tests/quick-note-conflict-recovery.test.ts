@@ -385,9 +385,9 @@ function selectedTitle(route: 'book' | 'movie' | 'game' | 'tv-show' | 'default-b
     const process = h.raw.vault.process;
     Object.assign(h.raw.metadataCache, {on: h.raw.vault.on, offref: h.raw.vault.offref});
     const quickNote = vi.spyOn(actions, 'quickNote');
-    const live = () => alive() && (actions.folderPersonal?.active() ?? true);
-    const inline = async (inferKind = false) => {
-        const sheet = openQuickSheet({app, file, kind: inferKind ? undefined : kind, actions: {...actions, supports: name => name === 'note:note'}, live, runtimeActive: alive,
+    const inline = async (inferKind = false, actionsForSheet = actions) => {
+        const live = () => alive() && (actionsForSheet.folderPersonal?.active() ?? true);
+        const sheet = openQuickSheet({app, file, kind: inferKind ? undefined : kind, actions: {...actionsForSheet, supports: name => name === 'note:note'}, live, runtimeActive: alive,
             bookScope: kind === 'book' ? captureBookFolderScope(app.vault, readSelection) : undefined,
             primary: null, images: {display: () => null}})!;
         const root = sheet.contentEl, input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Quick note"]')!;
@@ -417,6 +417,7 @@ function selectedTitle(route: 'book' | 'movie' | 'game' | 'tv-show' | 'default-b
         return next;
     };
     return {
+        reopenMovie: () => inline(false, personalNoteActions(file, captureFolderPersonal(app, file, readSelection, alive)!)),
         cache: app.metadataCache, refresh: () => h.emit('changed', file, disk(), app.metadataCache.getFileCache(file)), changeFolder: () => {revision++;}, stop: () => {active = false;},
         original, disk, editor, conflict, publish, writes: h.writes, inline, quickNote, file, process,
         readBinary, retained: () => retainedQuickNoteDraft(app, file),
@@ -529,6 +530,56 @@ it.each(['refresh', 'folder', 'role', 'runtime', 'close', 'dirty'])('rechecks a 
     }
     view.close();
     expect(f.quickNote).toHaveBeenCalledTimes(2);
+});
+
+it.each(['current', 'superseded'])('guards %s Movie input while reviewed write metadata is absent', async state => {
+    const f = selectedTitle('movie'), view = await f.refusedDraft('Reviewed draft');
+    f.reconcile();
+    const other = state === 'superseded' ? await f.inline() : undefined;
+    const reviewed = f.disk(), cached = f.cache.getFileCache.bind(f.cache);
+    const expected = other ? 'Other draft' : 'New draft';
+    let editable = false, retained: string | undefined;
+    f.publish.mockImplementationOnce(async (target, change) => {
+        const result = await f.process(target, change);
+        other?.type('Other draft');
+        f.cache.getFileCache = () => null;
+        f.refresh();
+        window.setTimeout(() => {
+            editable = !view.input.disabled && !view.input.readOnly;
+            view.type('New draft');
+            retained = f.retained()?.value;
+            view.input.blur();
+            view.button('Review draft')?.click();
+            f.cache.getFileCache = cached;
+            f.refresh();
+        }, 30);
+        return result;
+    });
+    (await view.review()).click();
+    await vi.waitFor(() => expect(f.quickNote).toHaveBeenCalledTimes(2));
+    await expect(f.quickNote.mock.results[1].value).rejects.toBeInstanceOf(ProductionEditCancelledError);
+    expect(editable).toBe(true);
+    expect(retained).toBe(expected);
+    expect(f.disk()).toBe(reviewed);
+    expect(view.input.value).toBe('New draft');
+    expect(f.retained()).toMatchObject({value: expected, before: f.original});
+    if (!other) {
+        expect(view.button('Save draft')).toBeUndefined();
+        await view.review();
+    }
+    view.close();
+    view.close();
+    other?.close();
+    other?.close();
+    const reopened = await f.reopenMovie();
+    expect(reopened.input.value).toBe(expected);
+    const save = await reopened.review();
+    expect(f.quickNote).toHaveBeenCalledTimes(2);
+    expect(f.disk()).toBe(reviewed);
+    save.click();
+    await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+    expect(f.disk()).toBe(writeQuickNote(reviewed, expected));
+    reopened.close();
 });
 
 it('warns once when a newer Movie draft and a dirty pane prevent reviewed save rollback', async () => {
