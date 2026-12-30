@@ -786,10 +786,16 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
                     }
                     detail.append([...new Set(facts.filter(Boolean))].join(' · '));
                 };
-                if (medium && entry.signals !== false) labelUpdates.push(() => {
-                    if (!quietStatus) paintPosterSignals(cover, signalsFor());
-                    update();
-                });
+                if (medium && entry.signals !== false) {
+                    let word = signalsFor().word;
+                    labelUpdates.push(() => {
+                        const signals = signalsFor();
+                        if (word === signals.word) return;
+                        word = signals.word;
+                        if (!quietStatus) paintPosterSignals(cover, signals);
+                        if (listed()) update();
+                    });
+                }
                 present.push(update);
                 update();
             }

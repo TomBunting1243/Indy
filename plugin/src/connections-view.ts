@@ -386,6 +386,10 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
             else {
                 coverShelf(item, head, titles, deps, medium, fn => cleanups.push(fn), {
                     limit: cards, downloaded: kind === 'movie' && strip.key !== 'pinned' ? undefined : false,
+                    mediumOf: strip.key === 'pinned' ? target => {
+                        const role = mediumOf(target);
+                        return role === 'tv-show' ? 'tv' : role;
+                    } : undefined,
                     canOpenMenu: target => guard.allows(target), lead: (menu, target) => lead(menu, target, strip.key === 'pinned')
                 });
                 // The shared cover shelf owns its bubbling click. Reject stale cards

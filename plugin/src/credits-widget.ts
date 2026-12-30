@@ -461,7 +461,7 @@ export function paintShelfPoster(art: HTMLElement, app: App, fm: Record<string, 
 const shelfHides = new WeakMap<HTMLElement,(hidden:ReadonlySet<string>)=>number>();
 
 /** The existing company cover strip, also used for people. */
-export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonly TFile[], deps: Pick<CompanyDeps, 'app' | 'cover'>, medium: CompanyMedium | PeopleMedium, register?: (cleanup: () => void) => void, options: {limit?: number; downloaded?: false; canOpenMenu?: (file: TFile) => boolean; lead?: (menu: Menu, file: TFile) => void | Promise<void>} = {}): void {
+export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonly TFile[], deps: Pick<CompanyDeps, 'app' | 'cover'>, medium: CompanyMedium | PeopleMedium, register?: (cleanup: () => void) => void, options: {limit?: number; downloaded?: false; mediumOf?: (file: TFile) => CompanyMedium | PeopleMedium; canOpenMenu?: (file: TFile) => boolean; lead?: (menu: Menu, file: TFile) => void | Promise<void>} = {}): void {
         // App Store shelf: one row of covers, and "See all" (only when the row can't show them all) expands it in place.
         const strip = item.createDiv({cls: 'library-company-strip'});
         const updates: Array<() => void> = [];
@@ -497,7 +497,7 @@ export function coverShelf(item: HTMLElement, head: HTMLElement, titles: readonl
             const fm = deps.app.metadataCache.getFileCache(title)?.frontmatter ?? {};
             const src = deps.cover(title), name = String(fm.Title ?? title.basename).replace(/\s*\(\d{4}\)\s*$/u, '');
             const art = tile.createDiv({cls: 'library-company-art'});
-            const ownMedium = title.path.startsWith('Library/Books/') ? 'book' : title.path.startsWith('Library/Video Games/') ? 'game' : title.path.startsWith('Library/TV/') ? 'tv' : medium;
+            const ownMedium = options.mediumOf?.(title) ?? (title.path.startsWith('Library/Books/') ? 'book' : title.path.startsWith('Library/Video Games/') ? 'game' : title.path.startsWith('Library/TV/') ? 'tv' : medium);
             const fallback = () => glyph(art, {movie: 'film', tv: 'tv', game: 'gamepad-2', book: 'book-open'}[ownMedium], 'library-company-fallback');
             if (src) {
                 const image = art.createEl('img', {attr: {alt: '', loading: 'lazy', draggable: 'false'}});

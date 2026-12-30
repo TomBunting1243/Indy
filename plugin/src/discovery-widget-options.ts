@@ -25,7 +25,7 @@ export const discoveryWidgets:WidgetSpec[]=[
         choose('order','Show first',{auto:'Quick note',playlists:'Playlists'}),
     ],'Applies the next time you open Quick actions. Edits still save immediately.'),
     widget('link-suggestions','Link cards and suggestions',[art,year,show('status','Show status on cards and suggestions'),show('creator','Show creator in suggestions',false),show('grade','Show grade in suggestions',false),
-        show('preview','Allow Page preview on Library cards')],'Change Live Preview dots in Media pages. Obsidian controls the Page preview modifier.'),
+        show('preview','Allow Page preview on Library cards')],'For dots beside links, go to Settings → Library → Media pages → Link status dots in Live Preview. Obsidian controls the Page preview modifier.'),
     base('posters','posters',[choose('size','Cover size',{auto:'Standard',small:'Smaller',large:'Larger'}),details],
         'badge, detail property, progress, favourite and downloaded games first'),
     base('up-next','up next',[rank,details,choose('move','Move handle',{auto:'At end',start:'At start'})],'read-only playlist order'),

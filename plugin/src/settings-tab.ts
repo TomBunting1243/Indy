@@ -782,6 +782,15 @@ export class SettingsPanel {
         const titleDesc = "Show the title beside the cover even when Obsidian shows the filename.";
         const titles = this.pagePreference(group.listEl, "showMediaTitles", "Always show titles in headers", titleDesc);
         group.addSetting(setting => {
+            const name = "Link status dots in Live Preview", platform = Platform.isMobile ? "mobile" : "desktop";
+            setting.setName(name).setDesc(`Show a coloured dot beside links to Library titles to indicate their status. This setting applies on ${platform}.`)
+                .addToggle(toggle => {
+                    toggle.toggleEl?.setAttribute("aria-label", name);
+                    this.pageControl(setting, "liveDecorations", toggle, model => model.liveDecorations[platform],
+                        (model, value) => { model.liveDecorations[platform] = value; });
+                });
+        });
+        group.addSetting(setting => {
             const name = "Interactive Library blocks";
             setting.setName(name).setDesc("Show embedded Library views, including Home and collection pages. Turn this off to see their code.")
                 .addToggle(toggle => {

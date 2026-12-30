@@ -16,6 +16,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
+.library-movie-editor .mc-widgets .mc-widget-open .mc-hint { min-width: min-content; overflow-wrap: normal; }
 .library-movie-editor .mc-widget-open + .mc-box { margin-block: var(--fd-space-2); }
 .library-movie-editor .mc-widgets .mc-switch { border: 0; }
 .library-movie-editor .mc-widget-option {
