@@ -42,6 +42,11 @@ export const CHECKUP_LABELS: Record<CheckupRule, string> = {
 };
 const safePath = (path: string): boolean => !path.split('/').some(part => part.toLowerCase() === 'resume_session.md');
 const string = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+function ratingLabel(value: unknown): string {
+    if (Array.isArray(value)) return 'List';
+    if (value !== null && typeof value === 'object') return 'Object';
+    return typeof value === 'boolean' ? String(value) : string(value);
+}
 const dateOf = (note: CheckNote): string => string(note.fm['Date Completed']).slice(0, 10);
 const itemKey = (item: CheckItem): string => item.rule + ':' + item.paths.join('|');
 
@@ -1085,7 +1090,7 @@ export class CheckupLedger extends MobileModal {
             heading: rule === 'review' ? 'Marked not a problem' : CHECKUP_LABELS[rule], modalClass: 'library-checkup-queue', items, key: itemKey, failureMessage: checkupFailure,
             identity: item => {
                 const note = queue.notes.get(item.paths[0])!, file = queue.files.get(note.path);
-                const meta = item.rule === 'number-grade' ? `Current rating · ${string(note.fm.Rating)}`
+                const meta = item.rule === 'number-grade' ? `Current rating · ${ratingLabel(note.fm.Rating)}`
                     : item.rule === 'graded-unfinished' ? [checkupGrade(note.fm.Rating), string(note.fm.Status), displayDate(dateOf(note))].filter(Boolean).join(' · ')
                     : item.rule === 'duplicate' ? item.paths.length === 1 ? '1 note' : `${item.paths.length} notes` : CHECKUP_LABELS[item.rule];
                 const sameFile = file?.path === note.path && this.app.vault.getFileByPath(note.path) === file;
@@ -1113,8 +1118,10 @@ export class CheckupLedger extends MobileModal {
         };
         if (review) {step.footer([{text: 'Bring back', cta: true, run: () => mark(false)}, {text: 'Skip', run: () => step.skip()}]); return;}
         const base = [{text: 'Not a problem', run: () => mark(true)}, {text: 'Skip', run: () => step.skip()}];
-        if (item.rule !== 'duplicate' && note.kind !== 'book' && !note.path.startsWith('Library/')) {
-            body.createEl('p', {text: 'Open the note to fix this issue manually.'});
+        const structuredRating = item.rule === 'number-grade' && note.fm.Rating !== null && typeof note.fm.Rating === 'object';
+        if (structuredRating || (item.rule !== 'duplicate' && note.kind !== 'book' && !note.path.startsWith('Library/'))) {
+            if (structuredRating) body.addClass('library-checkup-rating');
+            body.createEl('p', {text: structuredRating ? 'Open the note to review this rating.' : 'Open the note to fix this issue manually.'});
             body.createEl('p', {text: note.path});
             step.footer([...base, {text: 'Open note', cta: true, run: () => {
                 if (allow()) void this.app.workspace.openLinkText(note.path, '', 'tab');
