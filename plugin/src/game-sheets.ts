@@ -239,16 +239,16 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                     this.contentEl.querySelector('textarea')?.setAttribute('aria-label', 'Notes');
                 }
                 markHoursRequired();
-                if (finishFrom) {
-                    if (mobile) {
-                        const actions = this.contentEl.querySelector('.library-finish-actions');
-                        const status = this.contentEl.querySelector('.library-finish-error');
-                        if (actions && status) {
-                            actions.classList.add('library-game-session-actions');
-                            // Keep Save first so an empty status cannot trigger the two-button layout.
-                            actions.append(status);
-                        }
+                if (mode === 'finish' || (mobile && finishFrom)) {
+                    const actions = this.contentEl.querySelector('.library-finish-actions');
+                    const status = this.contentEl.querySelector(':scope > .library-finish-error');
+                    if (actions && status) {
+                        actions.classList.add('library-game-session-actions');
+                        // Keep Save first so an empty status cannot trigger the two-button layout.
+                        actions.append(status);
                     }
+                }
+                if (finishFrom) {
                     this.screen.settings.action.components?.[0]?.selectEl?.setAttribute('aria-label', 'Action');
                     this.contentEl.querySelector('input[type=date]')?.setAttribute('aria-label', 'Played');
                     this.contentEl.querySelector('input[type=number]')?.setAttribute('aria-label', 'Hours');

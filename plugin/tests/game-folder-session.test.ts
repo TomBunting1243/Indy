@@ -1410,12 +1410,12 @@ it.each(['finish', 'complete'] as const)('keeps a %s Review editable when it con
 });
 
 describe('Finish playthrough drafts', () => {
-    function open(status = false, edit = (text: string) => text) {
+    function open(status = false, edit = (text: string) => text, cachedStatus?: string) {
         const f = fixture();
         const before = edit(applyLibraryGameEdit(withoutBom(sessionBytes()),
             {mode: 'session', date: '2026-12-03', hours: '0.5', notes: 'Found the gate'}, today));
         const file = f.addFile(before, legacy + '/Signal.md');
-        Object.assign(f.raw.metadataCache, {getFileCache: () => ({frontmatter: splitMediaFrontmatter(before).fm})});
+        Object.assign(f.raw.metadataCache, {getFileCache: () => ({frontmatter: cachedStatus ? {Type: 'game', Status: cachedStatus} : splitMediaFrontmatter(before).fm})});
         const actions = new GameProductionBridge({
             app: f.app, kindOf: () => 'game', edits: new ProductionEdits(f.app),
             playSheet: f.playSheet, alive: () => true, today: () => today,
@@ -1423,6 +1423,86 @@ describe('Finish playthrough drafts', () => {
         const pending = status ? actions.setStatus!(file, 'Completed') : actions.playthrough!(file, 'finish');
         return {...f, before, file, pending};
     }
+
+    it.each(['Backlog', 'Completed'])('uses the active note for Finished when the cache still says %s', async cached => {
+        const f = open(true, text => text.replaceAll(today, '2026-12-10'), cached);
+        await vi.waitFor(() => expect(f.playSheet).toHaveBeenCalledOnce());
+        expect(f.playSheet.mock.calls[0][1]).toBe('finish');
+        type('input[type=date]', '2026-12-06');
+        type('[aria-label="Review"]', 'A narrow escape');
+        expect(primary().disabled).toBe(true);
+        expect(document.body.textContent).toContain('played on 10 Dec 2026');
+        expect(f.writes).toEqual([]);
+        type('input[type=date]', '2026-12-10');
+        primary().click();
+        await f.pending;
+        expect(f.writes).toHaveLength(1);
+        expect(f.texts.get(f.file.path)).toContain('A narrow escape');
+    });
+
+    it.each(['In Progress', 'Backlog'])('keeps Log finished for an unplayed note with cached status %s', async cached => {
+        const f = open(true, () => withoutBom(fresh()), cached);
+        await vi.waitFor(() => expect(f.playSheet).toHaveBeenCalledOnce());
+        expect(f.playSheet.mock.calls[0][1]).toBe('complete');
+        await shown('Log finished');
+        primary().click();
+        await f.pending;
+        const {body, fm} = splitMediaFrontmatter(f.texts.get(f.file.path)!);
+        expect(parseGameRuns(body, fm)).toMatchObject([{status: 'Completed', started: '', ended: today}]);
+    });
+
+    it('leaves an already finished game alone even when the cache says it is running', async () => {
+        const f = open(true, text => applyLibraryGameEdit(text, {mode: 'finish', date: today}, today), 'In Progress');
+        f.playSheet.mockResolvedValueOnce(null);
+        expect(await f.pending).toBeUndefined();
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it.each(['history', 'mirror'])('refuses conflicting %s before opening either finish sheet', async conflict => {
+        const f = open(true, text => {
+            const changed = text.replace('Status: In Progress', 'Status: Backlog');
+            return conflict === 'history' ? changed.replace('status: In Progress', 'status: Backlog') : changed;
+        }, 'Backlog');
+        f.playSheet.mockResolvedValueOnce(null);
+        await expect(f.pending).rejects.toThrow(/playthrough/iu);
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it('does not open Finished on a replacement file after reading', async () => {
+        const f = open(true);
+        f.addFile(f.before, f.file.path);
+        await expect(f.pending).rejects.toThrow();
+        expect(f.playSheet).not.toHaveBeenCalled();
+        expect(f.writes).toEqual([]);
+    });
+
+    it.each(['refused', 'uncertain'] as const)('keeps %s feedback with Save and date guidance with Finished', async outcome => {
+        const f = fixture(), file = f.addFile(sessionBytes());
+        document.body.classList.add('is-mobile');
+        cleanups.push(() => document.body.classList.remove('is-mobile'));
+        const pending = openGameSheet(f.app, finishSheet, {}, file, 'finish', today,
+            {started, finishFrom: today, saveFinish: async () => outcome});
+        const save = primary(), footer = save.parentElement!;
+        expect(footer.classList.contains('library-mobile-sheet-footer')).toBe(true);
+        expect(footer.classList.contains('library-game-session-actions')).toBe(true);
+        type('input[type=date]', '2026-12-08');
+        const hint = document.querySelector('.library-quick-dates [role=status]')!;
+        expect(hint.textContent).toContain('11 Dec 2026');
+        const status = footer.querySelector('[role=status]');
+        expect(status?.textContent).toBe('');
+        type('input[type=date]', today);
+        type('[aria-label="Review"]', 'One more crossing');
+        save.click();
+        await vi.waitFor(() => expect(status?.textContent).toContain(outcome === 'refused' ? 'Couldn’t finish' : 'Check the game note'));
+        expect(hint.textContent).toBe('');
+        expect(save.disabled).toBe(outcome === 'uncertain');
+        expect(document.querySelector('textarea')!.value).toBe('One more crossing');
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        discardDraft();
+        expect(await pending).toBeNull();
+    });
 
     it.each([false, true])('keeps both fields across a backfill, refusal and retry (status %s)', async status => {
         const f = open(status);
