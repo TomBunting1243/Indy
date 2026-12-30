@@ -1,16 +1,16 @@
 # Select and reorder titles
 
-Open **Library posters** or **Library up next** in a Base to edit one title or select several. For a saved order, open **Library up next** for the queue or **Library best of the year** for year ranks. Each change updates the title note. Other Bases that use the same property reflect the change.
+Open **Indy posters** or **Indy up next** in a Base to edit one title or select several. For a saved order, open **Indy up next** for the queue or **Indy best of the year** for year ranks. Each change updates the title note. Other Bases that use the same property reflect the change.
 
 ![Two selected poster cards with the title count and batch actions](../images/bases-selection-bar.png)
 
 ## Open or edit one title
 
-Click or tap a poster, queue row or timeline event to open its note. Command-click, Ctrl-click or middle-click opens it in a new tab. When you use **Back** in the original tab, Library can return to the same title in the same view.
+Click or tap a poster, queue row or timeline event to open its note. Command-click, Ctrl-click or middle-click opens it in a new tab. When you use **Back** in the original tab, Indy can return to the same title in the same view.
 
 | Control | Effect |
 | --- | --- |
-| **…** on a poster or queue row | Open the quick sheet for a supported title. From an open title note, run **Library: Quick actions…**. |
+| **…** on a poster or queue row | Open the quick sheet for a supported title. From an open title note, run **Indy: Quick actions…**. |
 | Long press on a touch screen | Hold the card or row still for half a second outside selection mode. This opens the quick sheet when available or the file menu otherwise. |
 | **+** (Queue) on a poster | Move an eligible title from **Index** or **Backlog** to **Queue**. This also works for books and games on **Wishlist** even when the setting is off. Playlist posters omit this button. |
 | Right-click | Open the file menu. Queue rows and ranked titles can include movement commands. |
@@ -32,7 +32,7 @@ The button appears when the first result is selectable and the toolbar is visibl
 | **Favourite** | Sets `Favorite: true` for the selection. If all are already favourites, clears the favourite flag for all. |
 | **Copy** | **Copy as list** puts titles and available years on the clipboard. **Copy with grades** includes letter grades and requires at least one grade. Neither changes notes. |
 
-Every medium offers **Index**, **Backlog**, **Queue** and its completion status. TV adds **Watching**, books add **Reading**, and games add **In progress**. With **Settings → Library → Collections → Wishlist for books and games** on, **Wishlist** is available when every selected title is a book or a game. An option marked **· one at a time** requires an individual edit. This includes completing a title without a completion date, completing a game and changing into or out of a game’s **In progress** status. Finish a book in **Reading** individually even if it has an earlier completion date.
+Every medium offers **Index**, **Backlog**, **Queue** and its completion status. TV adds **Watching**, books add **Reading**, and games add **In progress**. With **Settings → Indy → Collections → Wishlist for books and games** on, **Wishlist** is available when every selected title is a book or a game. An option marked **· one at a time** requires an individual edit. This includes completing a title without a completion date, completing a game and changing into or out of a game’s **In progress** status. Finish a book in **Reading** individually even if it has an earlier completion date.
 
 For more than 50 notes, review the count and choose **Change** to confirm. A successful batch offers one **Undo**. If a title or collection changes while you are selecting, choose **Done**, review the notes and select the titles again.
 
@@ -52,7 +52,7 @@ Focus a poster or queue row with Tab. Use the row itself for navigation and the 
 
 ## Move a queue row
 
-Open **Library up next** and filter to `note.Status == "Queue"`. Clear any temporary search so the rows you want to move are visible. Drag a row by its six-dot grip. On touch screens, hold the grip still for a quarter of a second before dragging. Release to save. Press Escape to cancel a drag.
+Open **Indy up next** and filter to `note.Status == "Queue"`. Clear any temporary search so the rows you want to move are visible. Drag a row by its six-dot grip. On touch screens, hold the grip still for a quarter of a second before dragging. Release to save. Press Escape to cancel a drag.
 
 ![Three numbered movie rows, each with a drag handle](../images/bases-queue-handles.png)
 
@@ -69,7 +69,7 @@ When positions tie or differ by less than 0.000001, **Order needs tidying** appe
 
 ## Rank titles for a year
 
-Open **Library best of the year** and filter to the full set of finished titles for one year and medium. A note has one `Year Rank` shared by every Base. Ranking a filtered subset can duplicate ranks held by hidden titles.
+Open **Indy best of the year** and filter to the full set of finished titles for one year and medium. A note has one `Year Rank` shared by every Base. Ranking a filtered subset can duplicate ranks held by hidden titles.
 
 ![Two ranked movies and one more with a Rank button](../images/bases-ranking-controls.png)
 

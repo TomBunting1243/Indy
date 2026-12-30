@@ -1,6 +1,6 @@
 # Add from a list
 
-Use **Library: Add from a list…** in Obsidian’s command palette to look up several titles, review the matches and save the checked rows together. You can also choose **Add from a list…** on a collection page or paste several lines into the corresponding Add search box.
+Use **Indy: Add from a list…** in Obsidian’s command palette to look up several titles, review the matches and save the checked rows together. You can also choose **Add from a list…** on a collection page or paste several lines into the corresponding Add search box.
 
 ![Movies selected with three numbered titles and Find 3 titles](../images/lists-paste.png)
 
@@ -8,7 +8,7 @@ Use **Library: Add from a list…** in Obsidian’s command palette to look up s
 
 **Collection** applies to every line. The command starts on **Movies**. A collection page or Add search starts with its own collection. Split mixed lists into separate searches.
 
-| Collection | What to paste | Where Library looks after checking the vault |
+| Collection | What to paste | Where Indy looks after checking the vault |
 | --- | --- | --- |
 | **Movies** | Title, TMDB movie URL, IMDb title URL or ID such as `tt0113277` | TMDB |
 | **TV** | Show title, TMDB series, season or episode URL, IMDb title URL or ID | TMDB. A TMDB season or episode link identifies the whole series. |
@@ -17,7 +17,7 @@ Use **Library: Add from a list…** in Obsidian’s command palette to look up s
 
 Use [Add media](add.md) for individual Letterboxd, Goodreads, IGDB and Steam links. The list search cannot resolve those URLs. Paste a supported URL or identifier on its own line.
 
-Library ignores blank lines and strips bullets, checkboxes, numbering and a trailing grade from copied titles. For a wikilink it uses the alias if present, otherwise the final part of the target. A trailing year from 1800 to 2099 can follow a space, comma or dash, or appear in parentheses.
+Indy ignores blank lines and strips bullets, checkboxes, numbering and a trailing grade from copied titles. For a wikilink it uses the alias if present, otherwise the final part of the target. A trailing year from 1800 to 2099 can follow a space, comma or dash, or appear in parentheses.
 
 `1. Heat (1995) · B+` searches for `Heat` with 1995 as the year. The grade stays out of the note.
 
@@ -28,17 +28,17 @@ Piranesi (2020)
 9780441172719
 ```
 
-Use the ISBN or an edition link when page count matters. An older Google Books link can identify an existing note locally. To import a new book, replace that link with a title, ISBN or [Open Library link](../reference/links.md#catalog-urls-and-ids).
+Use the ISBN or an edition link when page count matters. A Google Books volume link can identify an existing note. With a linked Google Books key, Indy can also look up that exact volume for a new book. Without a key, use a title, ISBN or [Open Library link](../reference/links.md#catalog-urls-and-ids).
 
-**Find 3 titles** starts a lookup for three entries. The number changes with the input. Above 50 entries the button reads **Find first 50 of …**. Library holds later lines for the next batch. Find makes no note changes.
+**Find 3 titles** starts a lookup for three entries. The number changes with the input. Above 50 entries the button reads **Find first 50 of …**. Indy holds later lines for the next batch. Find makes no note changes.
 
-For Books, allow time for [Open Library lookups](../setup/services.md#books). Library starts at most one catalog request per second. A 50-line list with 50 uncached lookups takes about a minute. Edition checks and retries can take longer.
+For Books, allow time for [Open Library lookups](../setup/services.md#books). Indy starts at most one catalog request per second. A 50-line list with 50 uncached lookups takes about a minute. Edition checks and retries can take longer.
 
 ## Review the matches
 
 ![Unscripted checked with Queue status, no playlist and Change match available](../images/lists-selected.png)
 
-The heading counts selected rows, titles already in the library and choices still open. Library compares titles without case, accents, punctuation or spacing. When you supply a year, an automatic title match can differ by one year in either direction.
+The heading counts selected rows, titles already in the library and choices still open. Indy compares titles without case, accents, punctuation or spacing. When you supply a year, an automatic title match can differ by one year in either direction.
 
 | Row | Action |
 | --- | --- |
@@ -47,7 +47,7 @@ The heading counts selected rows, titles already in the library and choices stil
 | **Choose match…** | Search the candidates by title, year or details. For Books, the picker keeps up to ten results in Open Library order and marks **Search match**. Other searches narrow the choices. |
 | **Chosen** | Use **Change match…** to reopen the choices. **None of these** leaves the row unselected and available to choose again. Escape closes the choices without replacing the previous choice. |
 | **In library** | Usually skipped. Selecting a playlist checks eligible existing titles for membership. For TV you can check an existing series with a TMDB ID to import it at the selected status. |
-| **Already on …** or **Already in this list** | Library skips a playlist member or a repeated input, file or catalog match. |
+| **Already on …** or **Already in this list** | Indy skips a playlist member or a repeated input, file or catalog match. |
 | **No match** | Use **Back** to correct the title or identifier. |
 | **Check conflicting book identities in your library.** | Compare the ISBNs and Open Library keys in the matching notes before importing the book. |
 | **Not checked** | A lookup failed or stopped early. Choose **Try again** to retry those rows. You can also use **Back** and run **Find** with the same text. |
@@ -70,9 +70,9 @@ Changing the playlist recalculates which existing titles to include. Uncheck any
 
 ![Press Reset is first to retry, with Undo available for the saved book](../images/lists-partial.png)
 
-For Movies, Books and Games, **Couldn’t get details** means the detail request failed. Library unchecks that row. If nothing is ready, the review stays open. Otherwise Library can save the ready titles and put failed or **Not checked** lines above the next batch. Check the saved count, then run **Find** again and select the destination for the remaining titles.
+For Movies, Books and Games, **Couldn’t get details** means the detail request failed. Indy unchecks that row. If nothing is ready, the review stays open. Otherwise Indy can save the ready titles and put failed or **Not checked** lines above the next batch. Check the saved count, then run **Find** again and select the destination for the remaining titles.
 
-TV saves the selected series together. If the import fails, Library tries to reverse the batch. Check any recovery notice before trying again. If the folder or playlist changed during review, reopen the list against the current files.
+TV saves the selected series together. If the import fails, Indy tries to reverse the batch. Check any recovery notice before trying again. If the folder or playlist changed during review, reopen the list against the current files.
 
 **Undo** in the result notice reverses the saved batch, including playlist membership and any unmodified notes the import created. If a file has changed since the import, check the notice before retrying. Closing a draft offers **Keep editing** or **Discard changes**. Discarding the remaining text leaves earlier saves in place.
 

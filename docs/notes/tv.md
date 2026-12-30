@@ -1,40 +1,40 @@
 # TV
 
-Run **Library: Open TV** in Obsidian’s command palette, select **Watching**, and open a show to see its seasons, viewing progress and next episode. Choose a season to open its episode guide. You can watch, grade and review individual episodes directly from the guide.
+Run **Indy: Open TV** in Obsidian’s command palette, select **Watching**, and open a show to see its seasons, viewing progress and next episode. Choose a season to open its episode guide. You can watch, grade and review individual episodes directly from the guide.
 
 ![The Good Place header with History, two of 50 watched and Mark S1 E3 watched](../images/tv-show-note.png)
 
 ## Show and season notes
 
-A TV import creates a show note with `Type: tv` and `Series: true`, plus season notes with `Type: tv-season`. Each season contains its own **Episodes** section. Some libraries also have separate episode notes with `Type: tv-episode`. Library matches those notes to the guide by show, season and episode. Logging or reviewing an episode leaves that file structure intact.
+A TV import creates a show note with `Type: tv` and `Series: true`, plus season notes with `Type: tv-season`. Each season contains its own **Episodes** section. Some libraries also have separate episode notes with `Type: tv-episode`. Indy matches those notes to the guide by show, season and episode. Logging or reviewing an episode leaves that file structure intact.
 
 | Control | What it opens or changes |
 | --- | --- |
-| Show status | **Watching**, **Queue**, **Backlog**, **Index** or **Finished**. **Library: Cycle TV status** steps through the first four in that order and returns to **Watching**. |
+| Show status | **Watching**, **Queue**, **Backlog**, **Index** or **Finished**. **Indy: Cycle TV status** steps through the first four in that order and returns to **Watching**. |
 | **Grade**, heart, **Quick note** | Change the current show, season or episode. Each has its own grade, favourite and short note. |
 | **Up next** | Open the named episode note or a detail sheet. The watched count shows progress through the show or season. |
 | **Seasons** | Open a season by selecting its card. Where the card has controls, **Grade** and the heart apply to the season. **Review episode…** opens its episode picker. **Mark season watched…** opens the season form. The card’s three dots or context menu also offers **Edit dates…**. |
-| **More** or **Library: Page actions…** | Show actions for the current level. Show actions can include **Add to playlist…**, **Change poster…**, **Change banner…** and **Update series…**. A season can have its own poster and **Update season…**. |
+| **More** or **Indy: Page actions…** | Show actions for the current level. Show actions can include **Add to playlist…**, **Change poster…**, **Change banner…** and **Update series…**. A season can have its own poster and **Update season…**. |
 | Show or season name above the title | Follow the link back to the parent note. |
 
 TV playlists live in the `Playlists` folder directly under the selected TV folder. For the default folder, that is `Library/TV/Playlists`.
 
-**Next** in the show facts is the next scheduled broadcast. **Up next** is the episode Library suggests watching. **Library: Continue watching** opens the next episode note or its season without marking anything watched.
+**Next** in the show facts is the next scheduled broadcast. **Up next** is the episode Indy suggests watching. **Indy: Continue watching** opens the next episode note or its season without marking anything watched.
 
 ![Episodes with All 13, Unwatched 11 and Watched 2 filters above two watched episodes](../images/tv-season-note.png)
 
 A mixed season with at least four episodes offers **All**, **Unwatched** and **Watched** above the episode list. Choose a filter to narrow the guide. Future episodes appear under **Unwatched**. The filter is temporary and leaves episode notes unchanged.
 
-On a season, choose **Planning**, **Watching**, **Finished** or **Abandoned**. **Library: Mark season abandoned** changes that season’s status. A finished or abandoned season stops offering the usual next unwatched episode in its header.
+On a season, choose **Planning**, **Watching**, **Finished** or **Abandoned**. **Indy: Mark season abandoned** changes that season’s status. A finished or abandoned season stops offering the usual next unwatched episode in its header.
 
 ## Log one episode
 
 | To do this | Use |
 | --- | --- |
 | Record today immediately | Choose the named button, for example **Mark S1 E1 watched**, on the show, season or episode. The confirmation offers **Undo** and a shortcut such as **Review S1 E1**. |
-| Choose a date before saving | On the show, run **Library: Log next episode…**, or use **Log next episode…** in **Page actions…**, **Quick actions…** or the tab menu. **Library: Log…** → **This note** on the show also opens the date form. |
+| Choose a date before saving | On the show, run **Indy: Log next episode…**, or use **Log next episode…** in **Page actions…**, **Quick actions…** or the tab menu. **Indy: Log…** → **This note** on the show also opens the date form. |
 | Choose a particular episode | Open the season’s **Episodes** list. Use the watch circle or **More** → **Episode actions…** → the episode → **Mark watched**. These record today. To choose a different date, use **Review…**. |
-| Log from a separate episode note | Run **Library: Mark episode watched** to record today. Use **Library: Review episode** to include a date, grade or writing. |
+| Log from a separate episode note | Run **Indy: Mark episode watched** to record today. Use **Indy: Review episode** to include a date, grade or writing. |
 
 ![Mark episode watched with the selected episode, date shortcuts and Mark watched button](../images/tv-next-watch.png)
 
@@ -56,15 +56,15 @@ Select an episode title to open its note. Without a separate note, the detail sh
 | Heart, **Add to favourites** or **Remove from favourites** | Change the episode’s favourite flag. |
 | **Open in new tab** | Open an existing episode file from the row’s context menu. |
 
-If the guide has no visible controls, run **Library: Page actions…** on the season and choose **Episode actions…**. Search by episode title or code. The picker shows watch status, date and grade when known.
+If the guide has no visible controls, run **Indy: Page actions…** on the season and choose **Episode actions…**. Search by episode title or code. The picker shows watch status, date and grade when known.
 
 ### Review episode
 
 ![Review episode with Watched, Grade, Favourite and editable review text](../images/tv-review-form.png)
 
-**Library: Review episode** opens a picker on a season and goes straight to the form on an episode note. **Review episode…** on a season card and **Rate & review** in an episode review block reach the same form.
+**Indy: Review episode** opens a picker on a season and goes straight to the form on an episode note. **Review episode…** on a season card and **Rate & review** in an episode review block reach the same form.
 
-**Library: Review next episode** picks differently depending on the active note. On a show it looks first for a watched episode without a grade, then falls back to the next unwatched episode. On an unfinished season it selects the first unwatched aired episode in that season. The title and code at the top identify the episode being edited.
+**Indy: Review next episode** picks differently depending on the active note. On a show it looks first for a watched episode without a grade, then falls back to the next unwatched episode. On an unfinished season it selects the first unwatched aired episode in that season. The title and code at the top identify the episode being edited.
 
 **Watched** starts with the saved date or today. Choose **Grade** or **No grade**, set **Favourite** if shown and edit **Review**. **Save** records the watch date even if the review is empty. It edits the current episode record. It does not add a second screening. To write about the entire show or season, use its **Series Review** or **Season Review** section in Markdown.
 
@@ -73,7 +73,7 @@ If the guide has no visible controls, run **Library: Page actions…** on the se
 | Episode location | Saved result |
 | --- | --- |
 | In the season guide | The season can hold `ep-2-watched`, `ep-2-rating` and `ep-2-favorite` for episode 2. A written review goes under that episode’s `#### Review` heading with its watched date and grade. When this block holds the grade, later grade edits change the block. |
-| Separate episode note | The note holds `Date Watched`, `Completed`, `Rating`, `Favorite` and `## Review`. When saving an episode review, Library moves an existing matching inline review from the season to the episode note. |
+| Separate episode note | The note holds `Date Watched`, `Completed`, `Rating`, `Favorite` and `## Review`. When saving an episode review, Indy moves an existing matching inline review from the season to the episode note. |
 
 If a review save cannot be confirmed and **Copy draft** appears, copy the writing before closing and check both files. If copying fails, the form selects the text for manual copying. **Retry recovery**, when offered, tries to restore the earlier notes. **Discard draft** closes without keeping the draft. After copying, this button becomes **Close**.
 
@@ -83,13 +83,13 @@ If a review save cannot be confirmed and **Copy draft** appears, copy the writin
 
 On a separate episode note, choose **Watched** → **Change date…** or **Page actions…** → **Change watched date…**. In **Watched on**, set **Date watched** to today or earlier and choose **Save**. **Cancel** leaves the date alone. This changes only `Date Watched`. It requires a single date on the episode itself. A second date in the season guide can prevent the edit. For a guide-only episode, change **Watched** in **Review…**.
 
-**Watched** → **Mark unwatched** or **Library: Mark episode unwatched** clears the episode note’s watch date and sets `Completed` to `false`. A status of `Completed`, `Complete` or `Finished` changes to `Unwatched`. A custom status and the review stay in place. On a guide-only row, **Mark unwatched** removes its explicit date. Library refuses that removal if a review date, grade, play count or finished season would still count the episode as watched. A finished season can count episodes aired on or before its recorded finish date as watched. On a separate episode note, an explicit `Completed: false` with no watch date overrides these indications. **Undo last change** reverses the most recent Library change.
+**Watched** → **Mark unwatched** or **Indy: Mark episode unwatched** clears the episode note’s watch date and sets `Completed` to `false`. A status of `Completed`, `Complete` or `Finished` changes to `Unwatched`. A custom status and the review stay in place. On a guide-only row, **Mark unwatched** removes its explicit date. Indy refuses that removal if a review date, grade, play count or finished season would still count the episode as watched. A finished season can count episodes aired on or before its recorded finish date as watched. On a separate episode note, an explicit `Completed: false` with no watch date overrides these indications. **Undo last change** reverses the most recent Indy change.
 
 ## Mark season watched
 
 ![Mark season watched with the remaining episode count, grade, dates, Cancel and Mark watched](../images/tv-whole-season.png)
 
-On an unfinished season, run **Library: Mark season watched…**. The season header or **More** menu, **Page actions…**, the tab menu and the season card on the show all open the same form. The count tells you how many aired episodes will receive the finish date. If none remain, only the season will change.
+On an unfinished season, run **Indy: Mark season watched…**. The season header or **More** menu, **Page actions…**, the tab menu and the season card on the show all open the same form. The count tells you how many aired episodes will receive the finish date. If none remain, only the season will change.
 
 | Field | Default and effect |
 | --- | --- |
@@ -100,7 +100,7 @@ On an unfinished season, run **Library: Mark season watched…**. The season hea
 
 Press Enter to submit, or choose **Cancel** to close the form. If you changed a field, choose **Keep editing** or **Discard changes**. If two properties for the same date disagree, check the season’s Properties before trying again. **Undo** restores the season and affected episode notes together.
 
-To reverse the season action, select **Undo** on the confirmation or open [Recent changes](../help/undo.md) before reloading Library. Changing only the season’s finish date leaves the episode dates in place.
+To reverse the season action, select **Undo** on the confirmation or open [Recent changes](../help/undo.md) before reloading Indy. Changing only the season’s finish date leaves the episode dates in place.
 
 ## Finish a show or season
 
@@ -117,7 +117,7 @@ Finishing a show also finishes eligible seasons without assigning them the show�
 
 ## Dates and history
 
-- **Edit dates…**. Choose **Dates…**, **More** → **Edit dates…** or **Library: Edit TV dates…** on a show or season. Change or clear **Started** or **Finished**, then select **Save**. The finish date must be on or after the start date. Episode dates and status stay the same.
+- **Edit dates…**. Choose **Dates…**, **More** → **Edit dates…** or **Indy: Edit TV dates…** on a show or season. Change or clear **Started** or **Finished**, then select **Save**. The finish date must be on or after the start date. Episode dates and status stay the same.
 - **Quick actions…**. On a completed show or season, edit **Finished** to correct a single unambiguous finish date immediately.
 - **Mark season watched…**. This uses the existing season finish property or creates `Date Completed` if the note has none.
 
@@ -127,14 +127,14 @@ Finishing a show also finishes eligible seasons without assigning them the show�
 
 ## New episodes
 
-Automatic checks are off by default. After setting up TMDB, turn on **Settings → Library → Metadata services → Check for new TV episodes**. This sends show IDs from your selected TV collection to TMDB. Library includes shows in **Watching**, **Queue**, **Backlog** and **Finished** when they have a `tmdb_id` and a blank, returning, in-production or planned airing status.
+Automatic checks are off by default. After setting up TMDB, turn on **Settings → Indy → Metadata services → Check for new TV episodes**. This sends show IDs from your selected TV collection to TMDB. Indy includes shows in **Watching**, **Queue**, **Backlog** and **Finished** when they have a `tmdb_id` and a blank, returning, in-production or planned airing status.
 
-The first check starts about 20 seconds after the workspace opens. Library checks once per local calendar day and retries failed checks hourly. Results stay on this device. The check leaves the Markdown guides unchanged.
+The first check starts about 20 seconds after the workspace opens. Indy checks once per local calendar day and retries failed checks hourly. Results stay on this device. The check leaves the Markdown guides unchanged.
 
 The show’s **Next** date can appear up to 30 days ahead, or 180 days for a season premiere.
 
 **New episodes** on Home compares the latest regular episode aired in the past 90 days with the furthest episode watched. **3 new** means the latest episode number is three beyond that point in the same season. **Season 2 is out** appears when the next season has begun after you finished the previous one. Select a title to open the show. A **Checked … days ago** label appears after three days without a fresh check.
 
-Run **Library: Update series** on the show or **Library: Update season** on its season to compare the notes with TMDB. **Changed** shows up to eight differences and a count of any others. **Save** applies changes to existing notes, including new entries in a supported episode guide. **New** items marked **not added** require separate files. **Removed on TMDB** flags missing catalog entries without deleting your notes. **Mark checked** records the check when nothing changed. **Try again** repeats a failed request.
+Run **Indy: Update series** on the show or **Indy: Update season** on its season to compare the notes with TMDB. **Changed** shows up to eight differences and a count of any others. **Save** applies changes to existing notes, including new entries in a supported episode guide. **New** items marked **not added** require separate files. **Removed on TMDB** flags missing catalog entries without deleting your notes. **Mark checked** records the check when nothing changed. **Try again** repeats a failed request.
 
 [Add shows and seasons](../import/add.md) · [Review catalog changes](../import/updates.md) · [Browse viewing history](../library/history.md)

@@ -1,6 +1,6 @@
 # Add media
 
-Run **Library: Add media** in Obsidian’s command palette to find a title in a catalog, create its Markdown note or change the status of a title you already have. The sheet opens on **Add movie**. Click the title to switch between **Movies**, **TV**, **Books** and **Games**.
+Run **Indy: Add media** in Obsidian’s command palette to find a title in a catalog, create its Markdown note or change the status of a title you already have. The sheet opens on **Add movie**. Click the title to switch between **Movies**, **TV**, **Books** and **Games**.
 
 ![Add movie with TMDB search suggestions, Discover and Queue selected](../images/add-start.png)
 
@@ -8,19 +8,19 @@ Run **Library: Add media** in Obsidian’s command palette to find a title in a 
 
 | Command | Opens on | Other destinations |
 | --- | --- | --- |
-| **Library: Add movie** | **TMDB** → **Queue** | **Backlog**, **Index**, **Watched** |
-| **Library: Add TV** | **TMDB** → **Watching** | **Queue**, **Backlog**, **Index**, **Finished** |
-| **Library: Add book** | **Search** → **Queue** | **Reading**, **Backlog**, **Wishlist** (optional), **Index** |
-| **Library: Add game** | **IGDB** → **Backlog** | **Queue**, **Wishlist** (optional), **Index**, **In progress** |
+| **Indy: Add movie** | **TMDB** → **Queue** | **Backlog**, **Index**, **Watched** |
+| **Indy: Add TV** | **TMDB** → **Watching** | **Queue**, **Backlog**, **Index**, **Finished** |
+| **Indy: Add book** | **Search** → **Queue** | **Reading**, **Backlog**, **Wishlist** (optional), **Index** |
+| **Indy: Add game** | **IGDB** → **Backlog** | **Queue**, **Wishlist** (optional), **Index**, **In progress** |
 
 **Add to** sets the destination. **Queue** gives a title a position in an ordered list. **Backlog** keeps it for later without a queue position. **Index** catalogs it without scheduling it. **Watching**, **Reading** and **In progress** track current activity. **Watched** and **Finished** save `Completed` in the note’s `Status` property.
 
-To track books or games you want to get, open **Settings → Library → Collections** and turn on [Wishlist for books and games](../reference/settings.md#collections). The switch starts off and applies to both collections in this vault. Use **Backlog** for a title you already have and **Queue** for one you plan to start next. **Wishlist** works with catalog results, **Add without lookup** and [list imports](lists.md#status-and-playlist). Turning it off keeps existing [Wishlist entries](../search/syntax.md#status-values).
+To track books or games you want to get, open **Settings → Indy → Collections** and turn on [Wishlist for books and games](../reference/settings.md#collections). The switch starts off and applies to both collections in this vault. Use **Backlog** for a title you already have and **Queue** for one you plan to start next. **Wishlist** works with catalog results, **Add without lookup** and [list imports](lists.md#status-and-playlist). Turning it off keeps existing [Wishlist entries](../search/syntax.md#status-values).
 
 These palette commands lock the destination for the selected medium. Reopen the ordinary command to choose a different one.
 
-- **Library: Add movie to Queue**, **Library: Add movie to Backlog**, **Library: Add movie to Index**, **Library: Add movie to Watched**
-- **Library: Add show to Watching**, **Library: Add show to Queue**, **Library: Add show to Backlog**, **Library: Add show to Index**, **Library: Add show to Finished**
+- **Indy: Add movie to Queue**, **Indy: Add movie to Backlog**, **Indy: Add movie to Index**, **Indy: Add movie to Watched**
+- **Indy: Add show to Watching**, **Indy: Add show to Queue**, **Indy: Add show to Backlog**, **Indy: Add show to Index**, **Indy: Add show to Finished**
 
 The same commands use the [collection folders](../setup/folders.md) you selected. Setup suggests `Library/Movies`, `Library/TV`, `Library/Books` and `Library/Video Games`. A custom folder supplies the local titles and receives new notes. If setup opens, choose the missing folder. If the selection changes during a search, reopen Add and check the destination again.
 
@@ -36,11 +36,11 @@ Choose the catalog to look up new titles or **Library** to search existing notes
 | **Filters** | Opens the available filters on a compact screen. Wider layouts show individual controls. A field generally needs at least two available values to appear. A switch such as **Not in library** hides matches already in the collection. |
 | **Exclude…**, **Include instead…** | Change whether the next value rules titles out or includes them. Use **Search … values…** in long menus to find a value. |
 | **Remove** (×), **Clear**, **Clear filters** | Remove a single filter, clear a field from its menu or clear the active filters. Backspace at the beginning of the search box removes the last filter. |
-| **List**, **Posters** | Switch between rows and a cover grid. Compact screens, Books and Coming soon start in List. Other wide searches start in Posters. Open **…** when the view buttons are hidden. Library remembers the view separately for compact and wide layouts on this device. |
+| **List**, **Posters** | Switch between rows and a cover grid. Compact screens, Books and Coming soon start in List. Other wide searches start in Posters. Open **…** when the view buttons are hidden. Indy remembers the view separately for compact and wide layouts on this device. |
 | **Sort and group** | On a compact screen, look in **…** for the available sorts and groups. Select a sort again to reverse order or choose **Ascending** or **Descending** when available. **Group by …** adds headings. **No grouping** removes them. Sort and grouping preferences stay on this device. |
 | **Save search…** | Enter a name and choose **Save**. Reapply it from the empty field. **Remove "…"** deletes the matching saved search. On a compact screen, look in **…** for the save or remove command. In book catalog search, the menu is named **View and saved searches**. |
 
-Saved searches are separate for each medium and source. If Library finds an older list in this vault, it can show those searches until your first change. Saving or removing a search stores the resulting list on this device and leaves the older file untouched. [Saved searches](../search/saved.md) explains storage and reuse.
+Saved searches are separate for each medium and source. If Indy finds an older list in this vault, it can show those searches until your first change. Saving or removing a search stores the resulting list on this device and leaves the older file untouched. [Saved searches](../search/saved.md) explains storage and reuse.
 
 ### Find titles by a person or studio
 
@@ -52,7 +52,7 @@ Type `Nolan` in **Add movie**. If Christopher Nolan is the first person shown, h
 
 Choose a person or developer to focus on their titles, then type to narrow the list. Remove the name to return to the original search. That choice lasts while the sheet is open. You can save the original text search or a book’s author filter.
 
-After a pause, Library can send your search to TMDB or IGDB to look up people or developers. It can also request credits for one matching name, even when you’ve typed only part of it. Select a title to preview it and use the usual Add button to save it. For a local search across the notes you already have, use [Library: Search](../search/search.md#find-titles-by-name).
+After a pause, Indy can send your search to TMDB or IGDB to look up people or developers. It can also request credits for one matching name, even when you’ve typed only part of it. Select a title to preview it and use the usual Add button to save it. For a local search across the notes you already have, use [Indy: Search](../search/search.md#find-titles-by-name).
 
 ### Catalog controls
 
@@ -71,7 +71,7 @@ In an ordinary Add search, switching to **Coming soon** changes **Add to** to **
 
 For example, `Little Women rating:>=7` in Movies keeps title matches with a TMDB average of at least 7 out of 10 and at least 25 votes. With no title, `rating:>=7` uses Discover and requires at least 200 votes.
 
-### Library controls
+### Indy controls
 
 All four local searches offer **Status**, **Genre**, **Decade** and **Favourite**, with **Recently added** and **Title** as sort options. The other choices depend on the collection.
 
@@ -105,7 +105,7 @@ Paste a full URL into the search field to look up one item. A recognized link fo
 
 ## Add movie
 
-Search **TMDB** by title or paste a TMDB movie, IMDb title or Letterboxd film URL. Library reads the Letterboxd film page to find its TMDB ID. Select one movie. An existing match can show **Move to …** for a different status or **Update** for the current one.
+Search **TMDB** by title or paste a TMDB movie, IMDb title or Letterboxd film URL. Indy reads the Letterboxd film page to find its TMDB ID. Select one movie. An existing match can show **Move to …** for a different status or **Update** for the current one.
 
 Search for `Dune` and compare the year and director. In the [results above](#search-and-filter), **Index** marks David Lynch’s 1984 film and **Watched · B+** shows the viewing status and grade for *Dune: Part Two*. Select Denis Villeneuve’s 2021 film, choose **Queue** and click **Add to queue**.
 
@@ -118,7 +118,7 @@ In a wide window, edit the movie beside the results. On a phone, select one movi
 | Field | What to record |
 | --- | --- |
 | **Quick note** | Write a short reminder, such as who recommended the movie. |
-| **Playlists** | Check the playlists you want the movie to join. Library looks for eligible notes in the `Playlists` subfolder of your selected Movies folder. |
+| **Playlists** | Check the playlists you want the movie to join. Indy looks for eligible notes in the `Playlists` subfolder of your selected Movies folder. |
 
 ![Add movie with Watched on set to Service or format and an editable Name field](../images/add-watch.png)
 
@@ -135,7 +135,7 @@ Choose **Watched** as the destination. In a wide window, fill in the viewing fie
 | **Review later** | When offered, leave **Review** empty and turn this on to add a reminder. |
 | **Playlists** | Check the playlists you want the movie to join when the list appears. |
 
-After you save a viewing with **Service or format**, Library remembers the name for this vault on this device. **Undo** leaves the suggestion in place. Choose **×** beside the name to forget the suggestion. Saved viewings keep the name.
+After you save a viewing with **Service or format**, Indy remembers the name for this vault on this device. **Undo** leaves the suggestion in place. Choose **×** beside the name to forget the suggestion. Saved viewings keep the name.
 
 Choose [Add theater…](../notes/movies.md#add-theater) to save a new venue separately. Closing Add movie afterward leaves the theater note in place. A rewatch records its own source.
 
@@ -143,7 +143,7 @@ Choose **Log watch** or **Log rewatch** to save the viewing.
 
 ## Add TV
 
-Search **TMDB** by show name or paste a TMDB or IMDb title URL. A TMDB season or episode URL selects the series. Select one or more shows. Library uses the series ID to find existing notes. For a new show it imports the series and regular seasons into the selected TV folder. Specials (season 0) are excluded. A local series needs a TMDB ID for this operation. You can mark an existing show **Finished** without importing its seasons.
+Search **TMDB** by show name or paste a TMDB or IMDb title URL. A TMDB season or episode URL selects the series. Select one or more shows. Indy uses the series ID to find existing notes. For a new show it imports the series and regular seasons into the selected TV folder. Specials (season 0) are excluded. A local series needs a TMDB ID for this operation. You can mark an existing show **Finished** without importing its seasons.
 
 ![The Studio in Add TV with its creators, two seasons, 20 episodes and returning status](../images/add-tv.png)
 
@@ -157,7 +157,7 @@ Set **Finished** to a day through today. Use the calendar, the arrows for one or
 
 To enter a date in words, type a phrase such as `2 weeks ago` in **Date phrase** and choose **Use …** or press Enter to apply the interpreted date. If you see **Not recognized**, clear the phrase or enter another one before continuing.
 
-Choose **Select** to confirm the show or **Cancel** to skip it. Library submits the confirmed shows after the last prompt.
+Choose **Select** to confirm the show or **Cancel** to skip it. Indy submits the confirmed shows after the last prompt.
 
 ## Add book
 
@@ -170,11 +170,11 @@ Choose **Search** to look up a book online or **Library** to select a note you a
 | Google Books result or volume link | A Google Books result identifies a specific volume. **View on Google Books** opens its catalog page. Add rechecks the selected volume; it does not substitute another edition. The note stores the ID, source link and bibliographic facts, not Google’s cover or description. |
 | Open Library title search or work link | **Open Library work** groups editions of a book. **First published** refers to the work. A cover can show a different printing from yours. |
 | ISBN or Open Library edition link | For a specific copy, enter its ISBN alone, for example `9781635575637` for a 245-page edition of *Piranesi*. Check **Published**, **Publisher**, **Pages** and **ISBN** when available. If the ISBN returns no verified edition, check the number or paste the [edition link](../reference/links.md#catalog-urls-and-ids). |
-| Goodreads book link | Library can read the Goodreads page, look up its ISBN on Open Library or search the configured catalog for its title. Review the results and choose the correct book. |
+| Goodreads book link | Indy can read the Goodreads page, look up its ISBN on Open Library or search the configured catalog for its title. Review the results and choose the correct book. |
 
-When you paste an edition link, Library can use its ISBN to fill in missing authors or cover art if Open Library confirms the same edition. Either detail can be absent.
+When you paste an edition link, Indy can use its ISBN to fill in missing authors or cover art if Open Library confirms the same edition. Either detail can be absent.
 
-Select one or more books. **Possible duplicate** means Library needs help distinguishing a match. Check the existing note under **Library** and compare authors, ISBNs and Open Library keys before trying again. Choose **Reading** to start now. Record a finish from the [book note](../notes/books.md#log-finished-edit-finish-and-read-again).
+Select one or more books. **Possible duplicate** means Indy needs help distinguishing a match. Check the existing note under **Library** and compare authors, ISBNs and Open Library keys before trying again. Choose **Reading** to start now. Record a finish from the [book note](../notes/books.md#log-finished-edit-finish-and-read-again).
 
 ## Add game
 
@@ -184,7 +184,7 @@ Search **IGDB** by title. Paste an IGDB game URL or a Steam store app URL to res
 
 Use the developer and play modes to distinguish results with similar titles. **Platforms** lists up to six systems. In the example, **+5 more** means IGDB lists five additional systems for *Stardew Valley*.
 
-**In progress** starts one game at a time. For a new game, Library first saves the note to **Backlog** and opens **Start playing**. Confirm the play details to change the status. Canceling that step leaves the new note in **Backlog**. To record a finish, use the [game note](../notes/games.md#finish-playthrough-and-log-finished).
+**In progress** starts one game at a time. For a new game, Indy first saves the note to **Backlog** and opens **Start playing**. Confirm the play details to change the status. Canceling that step leaves the new note in **Backlog**. To record a finish, use the [game note](../notes/games.md#finish-playthrough-and-log-finished).
 
 ## Add without lookup
 

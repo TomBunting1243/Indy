@@ -1,6 +1,6 @@
 # Playlists
 
-A playlist keeps an ordered set of titles from one medium. Open **Playlists** on the collection index if that section is available. From anywhere, use **Library: Browse saved searches and playlists** to find playlists across libraries.
+A playlist keeps an ordered set of titles from one medium. Open **Playlists** on the collection index if that section is available. From anywhere, use **Indy: Browse saved searches and playlists** to find playlists across libraries.
 
 ![A TV playlist showing progress, the next show and the All shows table](../images/playlists-overview.png)
 
@@ -23,9 +23,9 @@ For example, if Books uses `Reading`, creating **Earthsea** saves `Reading/Playl
 
 Changing a collection’s folder leaves existing playlists, title links, written order and Base filters untouched. If you switch Books from `Reading` to `Reconnected`, the Earthsea playlist can show a folder warning in place of counts and actions. The desktop warning names both folders. On a phone, the shorter message names the original folder to select again. You can still read the note. If it disappears from **Saved items**, open it by its original path.
 
-To edit Earthsea again, open **Settings → Library → Collections → Media folders → Choose folders…**. Choose **Change** beside **Books** (or **Reconnect** if the folder is unavailable), select `Reading` and choose **Save folders**. The original members and controls return. To keep using `Reconnected`, create a separate playlist there.
+To edit Earthsea again, open **Settings → Indy → Collections → Media folders → Choose folders…**. Choose **Change** beside **Books** (or **Reconnect** if the folder is unavailable), select `Reading` and choose **Save folders**. The original members and controls return. To keep using `Reconnected`, create a separate playlist there.
 
-Older book and game playlists can stay in `Library/Books/Playlists` or `Library/Video Games/Playlists`. Library can recognize the original title folder from a generated Base. Select that folder to keep editing the playlist in place. If Library can’t verify the source, check **Media Type**, **Playlist Source Folder** if present and the Base filters. If the warning names a title outside the folder, check that title’s **Playlists** links.
+Older book and game playlists can stay in `Library/Books/Playlists` or `Library/Video Games/Playlists`. Indy can recognize the original title folder from a generated Base. Select that folder to keep editing the playlist in place. If Indy can’t verify the source, check **Media Type**, **Playlist Source Folder** if present and the Base filters. If the warning names a title outside the folder, check that title’s **Playlists** links.
 
 ## Add titles from the playlist
 
@@ -33,13 +33,13 @@ Older book and game playlists can stay in `Library/Books/Playlists` or `Library/
 
 ### Movies, books and games
 
-In the **Add to** picker, type part of a title. A search shows up to 20 local filename matches. Starting at two characters, Library also sends the search to the medium’s catalog after a short pause. Up to ten catalog results appear below the local matches. The first catalog result shows its source. Use the arrow keys to highlight a title and press Enter to choose it. Selecting a new catalog title opens its Add window for review.
+In the **Add to** picker, type part of a title. A search shows up to 20 local filename matches. Starting at two characters, Indy also sends the search to the medium’s catalog after a short pause. Up to ten catalog results appear below the local matches. The first catalog result shows its source. Use the arrow keys to highlight a title and press Enter to choose it. Selecting a new catalog title opens its Add window for review.
 
 | Source label | Result |
 | --- | --- |
-| **From TMDB** | Movies with release years. Library skips known movie IDs. |
+| **From TMDB** | Movies with release years. Indy skips known movie IDs. |
 | **From Open Library** | Search by title for a **Work** or by ISBN for an **Edition**. You can also paste an Open Library work or edition link. Check the author and year when supplied. |
-| **From IGDB** | Games with release years and platforms. Library skips known game IDs. |
+| **From IGDB** | Games with release years and platforms. Indy skips known game IDs. |
 
 Enter `Character Limit` to find the work. Enter `9781529914696` to look up a particular edition of the same title. Check the label beside the year before choosing **Add**.
 
@@ -47,7 +47,7 @@ Enter `Character Limit` to find the work. Enter `9781529914696` to look up a par
 
 ![ISBN 9781529914696 returns the 2024 edition of Character Limit with an Add button](../images/playlist-isbn.png)
 
-For Books, **In Library** with **Add** links the matching local note. If **Add** is absent, check the local matches and their ISBNs. **Already on this playlist** identifies an existing member. An older Google Books link can find a single local match. To look up a new book, use a title, ISBN or Open Library link.
+For Books, **In Library** with **Add** links the matching local note. If **Add** is absent, check the local matches and their ISBNs. **Already on this playlist** identifies an existing member. A Google Books volume link can find a local match or look up that exact volume with a linked Google Books key. Without a key, use a title, ISBN or Open Library link.
 
 For a new title, select **Add** to review the catalog result in the Add window. Completing Add creates a library note and links it to the playlist. **Undo** in the playlist notice removes the membership. The new book stays in your library. [Add from a list](../import/lists.md#save-and-retry) offers a separate Undo for the entire import.
 
@@ -57,13 +57,13 @@ If you see **Couldn’t reach Open Library. Try again.** or **Can't search right
 
 ![Add shows from your TV library with note paths and Skip](../images/playlists-shows.png)
 
-**Add shows…** searches whole shows already in the selected TV folder. Type part of a filename and check the path under each result. Choose **Skip** immediately after creation to leave the playlist empty. When you reopen the picker, **Close** leaves the current members unchanged. **No matching shows** means the current text found nothing. **No more shows to add** means there are no eligible shows left. To include a new show, add it to TV first. Seasons and episodes cannot join this playlist. The header counts the shows currently linked to the playlist. An older playlist’s `Shows Count` property can differ from this total. Library leaves that property unchanged.
+**Add shows…** searches whole shows already in the selected TV folder. Type part of a filename and check the path under each result. Choose **Skip** immediately after creation to leave the playlist empty. When you reopen the picker, **Close** leaves the current members unchanged. **No matching shows** means the current text found nothing. **No more shows to add** means there are no eligible shows left. To include a new show, add it to TV first. Seasons and episodes cannot join this playlist. The header counts the shows currently linked to the playlist. An older playlist’s `Shows Count` property can differ from this total. Indy leaves that property unchanged.
 
 ## Add from a title note
 
 If a movie or game in a custom folder has no **Playlist** button, open the playlist and choose **Add titles…**.
 
-In **Quick actions**, select **Add to playlist…**. You can also choose **Playlist** in the title header or run **Library: Add to playlist…** on the active note. For TV, open the whole show. Seasons and episodes can’t join a playlist.
+In **Quick actions**, select **Add to playlist…**. You can also choose **Playlist** in the title header or run **Indy: Add to playlist…** on the active note. For TV, open the whole show. Seasons and episodes can’t join a playlist.
 
 - **Existing playlist.** Choose a name to link the title. The picker excludes playlists the title already belongs to. Adding a link leaves the written order in the playlist unchanged. To place the title last, add it from the playlist itself.
 - **New playlist…** opens a form with the current title. If no playlist is available to add it to, the form opens directly. When you search the picker, matching playlists appear first. Select **New playlist…** to use the search text as an editable name.
@@ -92,7 +92,7 @@ For pasted text, choose **New** → **Add from a list…**. Paste one title per 
 
 | Control | Action |
 | --- | --- |
-| **Follow** / **Following** | Include the playlist in **Continue** on Library Home when it has a next title. Choose **Following** to stop. Library stores the choice in plugin settings by playlist path. |
+| **Follow** / **Following** | Include the playlist in **Continue** on Indy Home when it has a next title. Choose **Following** to stop. Indy stores the choice in plugin settings by playlist path. |
 | **Next:** followed by a title | Opens quick actions for the first unfinished title in order, skipping abandoned titles. Select the row itself to open its note. |
 | **See all** / **Show less** | Expand or collapse a list longer than 30 titles. The collapsed range starts up to two rows before **Next** when possible. |
 | **More** (•••) | Open the available order, note, completion and copy actions. |
@@ -108,7 +108,7 @@ Order options appear for editable playlists with at least two members. Selecting
 | Action | Effect |
 | --- | --- |
 | **Release order** | Earliest release first. Uses `Release Date`, then `Year`, `Publish Year` or `Release Year`. Undated titles come last. |
-| **Watch order**, **Read order** or **Play order** | Earliest completion first. Library uses the first field with valid dates among `Date Completed`, `Date-Completed`, `Date Finished` and `Finished`. Titles without dates follow in release order. |
+| **Watch order**, **Read order** or **Play order** | Earliest completion first. Indy uses the first field with valid dates among `Date Completed`, `Date-Completed`, `Date Finished` and `Finished`. Titles without dates follow in release order. |
 | **A to Z** | Sorts by title, ignoring initial A, An or The. |
 | **Note** | Opens the playlist’s Quick note. Select **Save** to change the text on the playlist without editing a member. |
 | **Mark playlist complete** / **Mark playlist not complete** | Sets `Playlist Completed` and records today in `Playlist Completed Date`. Marking it incomplete clears the date. Each member keeps its own status. Movies, TV and Games support a **Finished playlists** section on indexes that include one. |
@@ -117,13 +117,13 @@ Order options appear for editable playlists with at least two members. Selecting
 
 Copy commands require at least one verified member. If membership, order or copied details change while the menu is open, reopen it before copying. **Try again** retries a failed clipboard write.
 
-The same controls work in the default or a selected custom folder when Library can verify the playlist and its source. An empty playlist still offers **Note** and **Mark playlist complete**. With one title, you can remove it or copy the list. More than one title adds the order choices. If the playlist changes while the menu is open, check the new order and reopen the menu.
+The same controls work in the default or a selected custom folder when Indy can verify the playlist and its source. An empty playlist still offers **Note** and **Mark playlist complete**. With one title, you can remove it or copy the list. More than one title adds the order choices. If the playlist changes while the menu is open, check the new order and reopen the menu.
 
 ### Move or remove a member
 
 ![Move to top, Move up and Remove from playlist on the last movie](../images/playlists-move.png)
 
-Drag the grip beside a title, or select it to open **Actions for** that title. **Move to top**, **Move up** and **Move down** appear where the position allows. **Remove from playlist** removes the membership link and keeps the title note. A previous order link can remain under **Items**. Use **Undo** in the notice to reverse a change. If Library reports that it could not confirm a write, check both notes before retrying.
+Drag the grip beside a title, or select it to open **Actions for** that title. **Move to top**, **Move up** and **Move down** appear where the position allows. **Remove from playlist** removes the membership link and keeps the title note. A previous order link can remain under **Items**. Use **Undo** in the notice to reverse a change. If Indy reports that it could not confirm a write, check both notes before retrying.
 
 ## Membership and Base views
 
@@ -134,7 +134,7 @@ Playlists:
   - "[[Films/Playlists/Directors]]"
 ```
 
-A link in prose or a numbered row in the playlist alone does not add a member. To check membership in Search, use the [playlist filter](../search/syntax.md#playlist-names). Library reads the ordered links under `## Items` first, then older `Playlist Order - <playlist filename without extension>` values, then year and title. Keep one plain note link per list item. Ambiguous, duplicate or unresolved links can prevent a reorder.
+A link in prose or a numbered row in the playlist alone does not add a member. To check membership in Search, use the [playlist filter](../search/syntax.md#playlist-names). Indy reads the ordered links under `## Items` first, then older `Playlist Order - <playlist filename without extension>` values, then year and title. Keep one plain note link per list item. Ambiguous, duplicate or unresolved links can prevent a reorder.
 
 New playlists include an embedded Base. Its tabs filter the member notes independently of the header’s order.
 
