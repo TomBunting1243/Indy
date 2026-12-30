@@ -106,15 +106,10 @@ function describeAutosave(row:HTMLElement,field:HTMLTextAreaElement,text=autosav
  return hint;
 }
 
-interface NoteWriteSlot {revision:number;pending?:{promise:Promise<void>};}
+interface NoteWriteSlot {reviewing?:boolean;revision:number;pending?:{promise:Promise<void>};}
 interface NoteRequest {value:string;explicit:boolean;version:number;owner:object|undefined;}
 const sameNoteRequest=(a:NoteRequest|undefined,b:NoteRequest):boolean=>Boolean(a&&a.value===b.value&&a.version===b.version&&a.owner===b.owner);
 const noteWrites=new WeakMap<App,WeakMap<TFile,Map<string,NoteWriteSlot>>>();
-function writeSlot(app:App,file:TFile,path:string):NoteWriteSlot{
- let files=noteWrites.get(app);if(!files){files=new WeakMap();noteWrites.set(app,files);}
- let paths=files.get(file);if(!paths){paths=new Map();files.set(file,paths);}
- let slot=paths.get(path);if(!slot){slot={revision:0};paths.set(path,slot);}return slot;
-}
 
 export interface QuickSheetHost {
  root:HTMLElement; modalEl:HTMLElement|null; scope:Scope|null;
@@ -591,7 +586,13 @@ export class QuickSheetBody {
   this.#setNoteHint('Draft changed elsewhere. Copy this text.');
   return true;
  }
- #reviewGap(){return this.busy.has('note')&&this.#noteFailure?.needsReview&&this.ownedTitleCacheMissing();}
+ #writeSlot():NoteWriteSlot{
+  const {app,file}=this.deps,path=this.#notePath;
+  let files=noteWrites.get(app);if(!files){files=new WeakMap();noteWrites.set(app,files);}
+  let paths=files.get(file);if(!paths){paths=new Map();files.set(file,paths);}
+  let slot=paths.get(path);if(!slot){slot={revision:0};paths.set(path,slot);}return slot;
+ }
+ #reviewGap(){return this.#noteFailure?.needsReview&&this.#writeSlot().reviewing&&this.ownedTitleCacheMissing();}
  private ownedTitleCacheMissing():boolean{
   const {app,file}=this.deps;
   return this.sameStatusOwner()&&app.metadataCache.getFileCache(file)?.frontmatter==null;
@@ -651,7 +652,7 @@ export class QuickSheetBody {
   return app.vault.cachedRead(file);
  }
  async #loadNote(area:TextAreaComponent):Promise<void>{
-  const {app,file}=this.deps,slot=writeSlot(app,file,this.#notePath);
+  const {app,file}=this.deps,slot=this.#writeSlot();
   while(this.#note===area&&this.active()){
    if(slot.pending){await slot.pending.promise;continue;}
    const revision=slot.revision,draft=retainedQuickNoteDraft(app,file,this.#notePath);
@@ -712,7 +713,7 @@ export class QuickSheetBody {
   };
   // Review grants one explicit save against these bytes without advancing the retained baseline.
   const review=async()=>{
-   const {app,file}=this.deps,slot=writeSlot(app,file,this.#notePath),read=++this.#noteRead;
+   const {file}=this.deps,slot=this.#writeSlot(),read=++this.#noteRead;
    const current=()=>this.#noteRecovery===panel&&read===this.#noteRead&&this.active()&&this.#currentNoteDraft()===draft&&this.#sameNote();
    try{
     while(slot.pending&&current())await slot.pending.promise;
@@ -760,11 +761,13 @@ export class QuickSheetBody {
   if(this.busy.has('note')){if(!sameNoteRequest(this.#noteAttempt,request))this.#noteQueued=request;return;}
   if(value===this.#noteSaved&&!explicit&&!this.#noteDirty)return;
   this.#noteAttempt=request;this.#noteRead++;this.busy.add('note');
-  const slot=writeSlot(this.deps.app,this.deps.file,this.#notePath),prior=slot.pending,pending={promise:Promise.resolve()};
+  const slot=this.#writeSlot(),prior=slot.pending,pending={promise:Promise.resolve()};
   slot.pending=pending;slot.revision++;
   // One key-wide promise includes the whole queue, so a reopened sheet cannot start
   // another writer before every request from the old sheet has settled.
   pending.promise=Promise.resolve(prior?.promise).then(async()=>{
+   // A peer can own the retained draft while this reviewed write is still publishing.
+   slot.reviewing=!!review;
    for(let attempt:NoteRequest|undefined=request;attempt&&this.live();attempt=this.#noteQueued,this.#noteQueued=undefined){
     this.#noteAttempt=attempt;if(!review)this.#noteFailure=undefined;
     const {value,explicit,version,owner}=attempt,before=review?.before??this.#noteBefore!;
@@ -809,7 +812,7 @@ export class QuickSheetBody {
      if(this.live()&&!(error instanceof ProductionEditCancelledError))this.#noteRefused(error,attempt,before,review);
     }
    }
-  }).finally(()=>{this.busy.delete('note');if(slot.pending===pending)slot.pending=undefined;});
+  }).finally(()=>{slot.reviewing=false;this.busy.delete('note');if(slot.pending===pending)slot.pending=undefined;});
   void this.track(pending.promise,true);
  }
  #noteRefused(error:unknown,request:NoteRequest,before:string,review?:NoteReview):void{
@@ -843,7 +846,7 @@ export class QuickSheetBody {
   this.#saveNote(undefined,false,true);
   if(this.busy.has('note')){
    if(!this.#noteFailure?.needsReview)this.#setNoteHint('Saving…');
-   return writeSlot(this.deps.app,this.deps.file,this.#notePath).pending?.promise;
+   return this.#writeSlot().pending?.promise;
   }
  }
  #setNoteHint(message?:string):void{
@@ -912,14 +915,14 @@ export class QuickSheetBody {
   *  failed, so the next film can draw at once (#102 r8: 64.9 ms on battery waiting for writes this body didn't have). */
  idle():boolean{
   if(this.active()){this.saveReview?.(true);this.#saveNote(undefined,false,true);}
-  return this.ownedInFlight===0&&!writeSlot(this.deps.app,this.deps.file,this.#notePath).pending&&!this.#noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
+  return this.ownedInFlight===0&&!this.#writeSlot().pending&&!this.#noteFailure&&!this.reviewFailure&&!this.seenStatusFailure;
  }
  async settled():Promise<void>{
   // Draining flushes each input revision once. Only a new input or explicit field save can retry a refusal.
   let unexpected:{error:unknown}|undefined;
   for(;;){
    if(this.active()){this.saveReview?.(true);this.#saveNote(undefined,false,true);}
-   const slot=writeSlot(this.deps.app,this.deps.file,this.#notePath).pending,pending=[...this.pending,...(slot?[slot.promise]:[])];
+   const slot=this.#writeSlot().pending,pending=[...this.pending,...(slot?[slot.promise]:[])];
    if(!pending.length){if(this.seenStatusFailure)throw this.seenStatusFailure;if(!this.live())return;if(this.#noteFailure)throw this.#noteFailure.error;if(this.reviewFailure)throw this.reviewFailure.error;if(unexpected)throw unexpected.error;return;}
    for(const result of await Promise.allSettled(pending))if(result.status==='rejected')unexpected??={error:result.reason};
   }
@@ -950,7 +953,7 @@ export class QuickSheetBody {
    if(value===saved){state('un');if(inputRevision!==attempted?.version){this.reviewFailure=undefined;refusal?.setText('');}return;}
    if(value===requested||draining&&attempted?.value===value&&attempted.version===inputRevision){state('rq');return;}
    attempted={value,version:inputRevision};const read=++revision;requested=value;
-   const slot=writeSlot(app,file,this.#notePath),prior=slot.pending,pending={promise:Promise.resolve()};slot.pending=pending;slot.revision++;
+   const slot=this.#writeSlot(),prior=slot.pending,pending={promise:Promise.resolve()};slot.pending=pending;slot.revision++;
    state('wp');pending.promise=Promise.resolve(prior?.promise).then(async()=>{
     if(!this.live()){state('cx');return;}this.reviewFailure=undefined;
     const expectedIdentity={path:this.#notePath,file};

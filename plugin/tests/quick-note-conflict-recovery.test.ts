@@ -532,12 +532,13 @@ it.each(['refresh', 'folder', 'role', 'runtime', 'close', 'dirty'])('rechecks a 
     expect(f.quickNote).toHaveBeenCalledTimes(2);
 });
 
-it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Movie input while reviewed write metadata is absent', async state => {
+it.each(['current', 'superseded', 'owner', 'beforeinput', 'direct close'])('guards %s Movie input while reviewed write metadata is absent', async state => {
     const f = selectedTitle('movie'), view = await f.refusedDraft('Reviewed draft');
     f.reconcile();
     const other = state !== 'current' ? await f.inline() : undefined;
     const reviewed = f.disk(), cached = f.cache.getFileCache.bind(f.cache);
-    const expected = other ? 'Other draft' : 'New draft';
+    const owner = state === 'owner';
+    const expected = owner ? 'During gap' : other ? 'Other draft' : 'New draft';
     const direct = state === 'direct close', cancel = state === 'beforeinput';
     const beforeInput = () => view.input.dispatchEvent(new Event('beforeinput', {bubbles: true, cancelable: true}));
     let editable = false, retained: string | undefined, allowed = false, warned = false;
@@ -547,6 +548,11 @@ it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Mov
         f.cache.getFileCache = () => null;
         if (!cancel && !direct) f.refresh();
         window.setTimeout(() => {
+            if (owner) {
+                other!.type('During gap');
+                other!.input.blur();
+                other!.button('Review draft')?.click();
+            }
             editable = !view.input.disabled && !view.input.readOnly;
             if (cancel || !other) allowed = beforeInput();
             // A non-cancellable edit can already be visible when input fires.
@@ -566,7 +572,7 @@ it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Mov
     (await view.review()).click();
     await vi.waitFor(() => expect(f.quickNote).toHaveBeenCalledTimes(2));
     await expect(f.quickNote.mock.results[1].value).rejects.toBeInstanceOf(ProductionEditCancelledError);
-    expect(editable).toBe(state !== 'superseded');
+    expect(editable).toBe(state !== 'superseded' && !owner);
     if (cancel || !other) expect(allowed).toBe(!other);
     if (direct) expect(warned).toBe(true);
     expect(retained).toBe(expected);
@@ -576,6 +582,13 @@ it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Mov
     if (!other) {
         expect(view.button('Save draft')).toBeUndefined();
         await view.review();
+    }
+    const latest = owner ? 'After refresh' : expected;
+    if (owner) {
+        expect(other!.input.disabled || other!.input.readOnly).toBe(false);
+        other!.type(latest);
+        expect(f.retained()?.value).toBe(latest);
+        expect(other!.button('Review draft')).toBeDefined();
     }
     if (!direct) view.close();
     if (other) {
@@ -594,20 +607,20 @@ it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Mov
         view.input.select();
         expect(view.input.selectionEnd).toBe(view.input.value.length);
         view.input.blur();
-        expect(f.retained()?.value).toBe('Other draft');
+        expect(f.retained()?.value).toBe(latest);
     }
     view.close();
     expect(view.root.isConnected).toBe(false);
     other?.close();
     other?.close();
     const reopened = await f.reopenMovie();
-    expect(reopened.input.value).toBe(expected);
+    expect(reopened.input.value).toBe(latest);
     const save = await reopened.review();
     expect(f.quickNote).toHaveBeenCalledTimes(2);
     expect(f.disk()).toBe(reviewed);
     save.click();
     await vi.waitFor(() => expect(f.retained()).toBeUndefined());
-    expect(f.disk()).toBe(writeQuickNote(reviewed, expected));
+    expect(f.disk()).toBe(writeQuickNote(reviewed, latest));
     reopened.close();
 });
 
