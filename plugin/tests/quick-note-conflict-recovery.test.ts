@@ -39,6 +39,7 @@ vi.mock('obsidian', async load => {
     class Notice {
         containerEl = document.body.createDiv();
         messageEl = this.containerEl.createDiv();
+        constructor(message: string) {this.messageEl.textContent = message;}
         hide() {this.containerEl.remove();}
     }
     return {...api, Modal, Notice};
@@ -466,6 +467,27 @@ it.each(['blocked', 'restored', 'refused'])('keeps Movie Undo only for a known o
     } else expect(f.disk()).toBe(f.original);
 });
 
+it('warns once when a newer Movie draft and a dirty pane prevent reviewed save rollback', async () => {
+    const f = selectedTitle('movie'), view = await f.refusedDraft('Reviewed draft');
+    f.reconcile();
+    const reviewed = f.disk();
+    f.publish.mockImplementationOnce(async (target, change) => {
+        const result = await f.process(target, change);
+        view.type('New draft');
+        f.conflict('before');
+        return result;
+    });
+    (await view.review()).click();
+    await vi.waitFor(() => expect(document.body.textContent?.match(/Couldn’t confirm the save/gu)).toHaveLength(1));
+    expect(f.disk()).toBe(writeQuickNote(reviewed, 'Reviewed draft'));
+    expect(f.retained()).toMatchObject({value: 'New draft', before: f.original});
+    expect(view.input.value).toBe('New draft');
+    expect(view.button('Review draft')).toBeDefined();
+    expect(recentChanges()).toEqual([]);
+    view.close();
+    view.close();
+});
+
 describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', kind => {
     it('reviews a retained inline draft after a prose edit and restores the reviewed file on Undo', async () => {
         const f = selectedTitle(kind), first = await f.refusedDraft();
@@ -568,6 +590,35 @@ describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', 
         first.close();
         reopened.close();
         reopened.close();
+    });
+
+    it.each(['saved', 'discarded', 'pending'])('keeps review on takeover with a %s peer edit', async state => {
+        const f = selectedTitle(kind), first = await f.inline();
+        first.type('Old draft');
+        f.conflict('before');
+        let refuse!: (error: Error) => void;
+        if (state === 'pending') f.quickNote.mockImplementationOnce(() => new Promise((_, reject) => {refuse = reject;}));
+        const second = await f.inline();
+        first.input.blur();
+        if (state === 'pending') await vi.waitFor(() => expect(refuse).toBeDefined());
+        else await vi.waitFor(() => expect(first.button('Review draft')).toBeDefined());
+        if (state === 'discarded') f.peerSave(f.original);
+        else f.reconcile();
+        const reviewed = f.disk();
+        second.type('New draft');
+        second.input.blur();
+        if (state === 'pending') refuse(Error(UNSAVED_EDITOR));
+        await vi.waitFor(() => expect(second.button('Review draft')).toBeDefined());
+        const reopened = await f.inline();
+        expect(reopened.input.value).toBe('New draft');
+        expect(f.quickNote).toHaveBeenCalledTimes(1);
+        expect(f.writes).toEqual([]);
+        (await reopened.review()).click();
+        await vi.waitFor(() => expect(f.retained()).toBeUndefined());
+        expect(f.disk()).toBe(writeQuickNote(reviewed, 'New draft'));
+        reopened.close();
+        second.close();
+        first.close();
     });
 
     it('guards a pending retry against new input and waits for it before reading again', async () => {

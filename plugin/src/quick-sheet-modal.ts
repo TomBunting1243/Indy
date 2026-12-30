@@ -656,8 +656,10 @@ export class QuickSheetBody {
  private claimNoteInput(value:string):void{
   if(this.noteBefore===undefined)return;
   this.noteDraftOwner=this.noteInputOwner;
+  const drafts=draftsFor(this.deps.app,this.deps.file),retained=drafts.get(this.notePath);
+  if(retained?.before===this.noteBefore&&retained.failure?.needsReview)this.noteFailure=retained.failure;
   const failure=this.noteFailure?.needsReview?this.noteFailure:undefined;
-  draftsFor(this.deps.app,this.deps.file).set(this.notePath,{owner:this.noteInputOwner,version:this.noteVersion,path:this.notePath,before:this.noteBefore,value,failure});
+  drafts.set(this.notePath,{owner:this.noteInputOwner,version:this.noteVersion,path:this.notePath,before:this.noteBefore,value,failure});
  }
  private canReviewNoteDraft():boolean{
   const {kind,actions,bookScope}=this.deps;
@@ -797,7 +799,14 @@ export class QuickSheetBody {
   if(review||conflict){
    // Keep input typed during the initial refusal, but never let a late retry reset a newer review.
    this.noteQueued=undefined;
-   if(!draft||draft!==this.currentNoteDraft()||(review&&draft!==review.draft))return;
+   if(!draft||draft!==this.currentNoteDraft()||(review&&draft!==review.draft)){
+    // A different sheet may have taken over while the initial save was pending.
+    if(!review&&draft?.before===before&&!draft.failure?.needsReview){
+     drafts.set(this.notePath,{...draft,failure:{error,needsReview:true}});
+    }
+    if(review&&error instanceof Error&&'hasPartialWrites' in error&&error.hasPartialWrites===true)showFailure(error,draftFailure(error));
+    return;
+   }
    this.noteFailure={error,needsReview:true};
    drafts.set(this.notePath,{...draft,failure:this.noteFailure});
    this.offerNoteReview();
