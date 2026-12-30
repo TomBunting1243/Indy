@@ -1,6 +1,6 @@
 # Indy for Obsidian
 
-> **Version note:** Indy is the new name of Library. Public Beta 1 (1.0.0, build `78ceb678`) still appears as Library in Obsidian. The documentation also covers the newer source build; Practice, Google Books and poster downloads are not in that published beta. Screenshots may show the previous name. The plugin ID `jack-library`, existing notes, folder paths and hotkeys do not change.
+> **Public Beta 2 (1.0.1):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
 
 Indy is a plugin for Obsidian that lets you search for **movies, television shows, video games and books**, add them to your vault as detailed Markdown notes and organize them into a library.
 
@@ -264,26 +264,26 @@ Catalog searches can send what you type to the provider. Pasting a Letterboxd or
 
 ## Installation
 
-Indy 1.0.0 requires **Obsidian 1.11.4 or later**. Install it in each vault where you want to use it.
+Indy 1.0.1 requires **Obsidian 1.11.4 or later**. Install it in each vault where you want to use it.
 
 **With BRAT**
 
 1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from **Settings → Community plugins → Browse**.
 2. In **Settings → BRAT**, select **+** beside **Beta plugin list** (**Add beta plugin**).
 3. Enter `TomBunting1243/Indy` in **Repository**, then press Tab or tap outside the field. No GitHub token is needed.
-4. Choose **Latest version** to follow updates or **1.0.0 (Prerelease)** to stay on this beta. Select **Add plugin**.
+4. Choose **Latest version** to follow updates or **1.0.1 (Prerelease)** to stay on this beta. Select **Add plugin**.
 5. If **Enable after installing the plugin** is off, enable **Indy** in **Settings → Community plugins**.
 
 **Manual installation**
 
-1. Open [Public Beta 1 (1.0.0)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.0). Under **Assets**, download `main.js`, `manifest.json` and `styles.css` from that release.
+1. Open [Public Beta 2 (1.0.1)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.1). Under **Assets**, download `main.js`, `manifest.json` and `styles.css` from that release.
 2. In your vault, create `.obsidian/plugins/jack-library/`. If you use a custom configuration folder, substitute its name for `.obsidian`.
 3. Put all three files directly inside `jack-library`. Restart Obsidian.
 4. Open **Settings → Community plugins**, turn on community plugins if prompted and enable **Indy**.
 
-In **Set up your library**, choose the collections you want, select their folders and connect your catalogs. You can create the collection pages together or skip them. To reopen setup, run **Indy: Set up collections**.
+On first enable, try the offline **Practice** flow or choose **Skip to setup**. Then choose the collections you want, select their folders and connect your catalogs. You can create the collection pages together or skip them. To reopen setup, run **Indy: Set up collections**.
 
-**Already using Indy?** In **Settings → Indy → About → Version**, check for `1.0.0 · build 78ceb678`. If you want Public Beta 1 and see another build of 1.0.0, [reinstall Public Beta 1](https://github.com/TomBunting1243/Indy/wiki/Install-or-update-Indy#reinstall-public-beta-1). [Back up your installation](https://github.com/TomBunting1243/Indy/wiki/Install-or-update-Indy#update-an-existing-installation) and keep the `jack-library` folder. Use one updater for Indy in each vault. Indy reuses your settings, and Obsidian keeps hotkeys for commands whose IDs haven’t changed. To use hotkeys for individual collection sections, turn on **Settings → Indy → Collections → Collection section commands**.
+**Already using Indy?** In **Settings → Indy → About → Version**, check for `1.0.1 · build de570c54`. If you see an older build, [reinstall Public Beta 2](https://github.com/TomBunting1243/Indy/wiki/Install-or-update-Indy#reinstall-public-beta-2). [Back up your installation](https://github.com/TomBunting1243/Indy/wiki/Install-or-update-Indy#update-an-existing-installation) and keep the `jack-library` folder. Use one updater for Indy in each vault. Indy reuses your settings, and Obsidian keeps hotkeys for commands whose IDs haven’t changed. To use hotkeys for individual collection sections, turn on **Settings → Indy → Collections → Collection section commands**.
 
 ## Documentation
 

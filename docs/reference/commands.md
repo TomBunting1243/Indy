@@ -4,7 +4,7 @@ Open Obsidian’s **Command palette** and type `Indy:` to find a Indy command. T
 
 ![Obsidian’s command palette filtered to Indy commands](../images/commands-palette.png)
 
-Public Beta 1 registers 58 commands by default. Turning on [Collection section commands](settings.md#collection-section-commands) brings the total to 102. The palette shows only the commands available in the current tab. If a title action is missing, open the title in its selected collection folder and check its status. Some commands require Indy to finish indexing.
+Public Beta 2 registers 60 commands by default. Turn on [Collection section commands](settings.md#collection-section-commands) for 44 additional shortcuts. The palette shows only the commands available in the current tab. If a title action is missing, open the title in its selected collection folder and check its status. Some commands require Indy to finish indexing.
 
 [Navigation](#navigation) · [Add](#add) · [Collection sections](#collection-sections) · [Note actions](#note-actions) · [TV](#tv)
 
@@ -37,7 +37,7 @@ The five page commands use the locations below even when you choose different fo
 | Command | Effect |
 | --- | --- |
 | **Indy: Set up collections** | Set up standard folders in a new vault. With collections configured, choose folders, link services or manage Home and collection pages. |
-| **Indy: Open handbook** | In the unreleased source build, opens six [offline guides](../setup/folders.md#how-indy-works). Choose **Try adding Vertigo** in the first guide to practice without changing your vault. |
+| **Indy: Open handbook** | Opens six [offline guides](../setup/folders.md#how-indy-works). Choose **Try adding Vertigo** in the first guide to practice without changing your vault. |
 | **Indy: Checkup** | Opens the library checks once the index is ready. |
 | **Indy: Recent changes** | Lists recent Indy changes and their available actions. |
 | **Indy: Undo last change** | Runs Undo for the latest eligible Indy change, even if another note is open. **Nothing to undo** means no eligible entry remains. |

@@ -1,6 +1,6 @@
 # Indy 1.0 manual
 
-> **Version note:** Indy is the new name of Library. Public Beta 1 (1.0.0, build `78ceb678`) still appears as Library in Obsidian. This manual also covers the newer source build; Practice, Google Books and poster downloads are not in that published beta. Screenshots may show the previous name. The plugin ID `jack-library`, existing notes, folder paths and hotkeys do not change.
+> **Public Beta 2 (1.0.1):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
 
 Indy saves movies, TV shows, books and games as Markdown notes in Obsidian. You choose the folders, search a catalog and confirm which title to save. You can then update its metadata, log activity and organize the notes into collections and playlists.
 
@@ -15,31 +15,29 @@ Indy requires **Obsidian 1.11.4** or later. Check your version under **Settings 
 1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from **Settings → Community plugins → Browse**.
 2. In **Settings → BRAT**, select **+** beside **Beta plugin list** (**Add beta plugin**).
 3. Enter `TomBunting1243/Indy` in **Repository**, then press Tab or tap outside the field. No GitHub token is needed.
-4. Choose **Latest version** to follow updates or **1.0.0 (Prerelease)** to stay on this beta. Select **Add plugin**.
+4. Choose **Latest version** to follow updates or **1.0.1 (Prerelease)** to stay on this beta. Select **Add plugin**.
 5. If **Enable after installing the plugin** is off, enable **Indy** in **Settings → Community plugins**.
 
 **Manual installation**
 
-1. Open [Public Beta 1 (1.0.0)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.0). Under **Assets**, download `main.js`, `manifest.json` and `styles.css`.
+1. Open [Public Beta 2 (1.0.1)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.1). Under **Assets**, download `main.js`, `manifest.json` and `styles.css`.
 2. Create `.obsidian/plugins/jack-library/` inside your vault. Put the three files directly in that folder and restart Obsidian.
 3. In **Settings → Community plugins**, select **Turn on community plugins** if prompted, then enable **Indy**.
 
-If Indy is already installed, check **Settings → Indy → About → Version**. Public Beta 1 is `1.0.0 · build 78ceb678`. If you want Public Beta 1 and see another build of 1.0.0, [reinstall Public Beta 1](setup/install.md#reinstall-public-beta-1). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
+If Indy is already installed, check **Settings → Indy → About → Version**. Public Beta 2 is `1.0.1 · build de570c54`. If you want Public Beta 2 and see an older build, [reinstall Public Beta 2](setup/install.md#reinstall-public-beta-2). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
 
 ## 2. Choose a media folder
 
-**Public Beta 1** opens **Set up your library** on first enable.
+On first enable, Indy opens **Add movie** for [offline practice](setup/folders.md#how-indy-works). Try adding *Vertigo* without changing your vault. Choose **Skip to setup** before practicing or **Set up collections** after saving a sample. On a phone, tap **Set up**.
 
-The **unreleased source build** opens **Add movie** for [offline practice](setup/folders.md#how-indy-works). Try adding *Vertigo* without changing your vault. Choose **Skip to setup** before practicing or **Set up collections** after saving a sample. On a phone, tap **Set up**.
-
-To reopen setup, open the command palette with Command-P on macOS or Ctrl-P on Windows and Linux. On mobile, use **Command palette** in the ribbon menu. Run **Indy: Set up collections**. In the source build, **Indy: Open handbook** lets you practice again.
+To reopen setup, open the command palette with Command-P on macOS or Ctrl-P on Windows and Linux. On mobile, use **Command palette** in the ribbon menu. Run **Indy: Set up collections**. **Indy: Open handbook** lets you practice again.
 
 ![Set up your library with standard collection folders and an option for Markdown only](images/setup-start.png)
 
 1. If setup shows the standard folders, **Movies**, **TV**, **Books** and **Games** start checked. Keep **Movies** selected for this tutorial. To set up just one collection, choose **Deselect all** and check that collection.
-2. For plain Markdown and properties, check **Markdown only for new media notes** (**Markdown only** in the source build). Automatic headers stay visible. Leave it unchecked for interactive notes. In the source build, turn on **Download posters for new titles** to save supported images in an `Artwork` folder beside each note. Otherwise the note links to the online image.
+2. For plain Markdown and properties, check **Markdown only**. Automatic headers stay visible. Leave it unchecked for interactive notes. Turn on **Download posters for new titles** to save supported images in an `Artwork` folder beside each note. Otherwise the note links to the online image.
 3. Choose **Set up 4 collections** or the count shown. Indy creates the selected folders. For existing titles or different paths, use **Use existing or custom folders…** instead. If setup already shows **Use existing notes**, choose it. [Choose and preview your folders](setup/folders.md#choose-a-folder), then select **Save folders**.
-4. In Public Beta 1, use **Metadata services** to link catalog keys. In the source build, open **Catalog search → Link catalog keys** to see your options. Choose **Continue** to skip keys. Open Library works without one.
+4. Open **Catalog search → Link catalog keys** to see your options. Choose **Continue** to skip keys. Open Library works without one.
 5. For interactive notes, review the selected [Home and collection pages](setup/folders.md#home-and-collection-pages). Adjust the selection and choose **Create 5 pages** or the count shown, or choose **Skip pages**. On **Your library is ready**, choose **Done**, **Open** beside an existing page or **Add a title**. With Movies alone, choose **Add movie**.
 
 To add folders later, open **Settings → Indy → Collections → Media folders**. Changing folders leaves existing titles in place. See [Media folders](setup/folders.md) for the controls available in each location.
@@ -62,7 +60,7 @@ Interactive notes are the default unless you selected Markdown only during setup
 
 For Movies or TV, sign in to [TMDB’s API settings](https://www.themoviedb.org/settings/api) and request an **API Key** for version 3. Use the shorter API key in Indy. The **API Read Access Token** is a different credential.
 
-1. Open **Settings → Indy → Metadata services**. During setup, use **Metadata services** in Public Beta 1 or **Catalog search → Link catalog keys** in the source build.
+1. Open **Settings → Indy → Metadata services**. During setup, use **Catalog search → Link catalog keys**.
 2. Beside **TMDB API key**, choose **Link…**. Select an existing secret or choose **Add secret**. For a new secret, in **ID**, enter `library-tmdb`. Paste the key into **Secret** and select **Save**.
 3. Check the status below **TMDB API key**. A stored key is available to Indy on this device. The search in the next section checks whether TMDB accepts it.
 
