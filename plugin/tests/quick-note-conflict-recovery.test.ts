@@ -532,21 +532,29 @@ it.each(['refresh', 'folder', 'role', 'runtime', 'close', 'dirty'])('rechecks a 
     expect(f.quickNote).toHaveBeenCalledTimes(2);
 });
 
-it.each(['current', 'superseded'])('guards %s Movie input while reviewed write metadata is absent', async state => {
+it.each(['current', 'superseded', 'beforeinput', 'direct close'])('guards %s Movie input while reviewed write metadata is absent', async state => {
     const f = selectedTitle('movie'), view = await f.refusedDraft('Reviewed draft');
     f.reconcile();
-    const other = state === 'superseded' ? await f.inline() : undefined;
+    const other = state !== 'current' ? await f.inline() : undefined;
     const reviewed = f.disk(), cached = f.cache.getFileCache.bind(f.cache);
     const expected = other ? 'Other draft' : 'New draft';
-    let editable = false, retained: string | undefined;
+    const direct = state === 'direct close', cancel = state === 'beforeinput';
+    const beforeInput = () => view.input.dispatchEvent(new Event('beforeinput', {bubbles: true, cancelable: true}));
+    let editable = false, retained: string | undefined, allowed = false, warned = false;
     f.publish.mockImplementationOnce(async (target, change) => {
         const result = await f.process(target, change);
         other?.type('Other draft');
         f.cache.getFileCache = () => null;
-        f.refresh();
+        if (!cancel && !direct) f.refresh();
         window.setTimeout(() => {
             editable = !view.input.disabled && !view.input.readOnly;
-            view.type('New draft');
+            if (cancel || !other) allowed = beforeInput();
+            // A non-cancellable edit can already be visible when input fires.
+            if (!cancel || allowed) view.type('New draft');
+            if (direct) {
+                view.close();
+                warned = view.root.isConnected && !!view.root.textContent?.includes('Copy this text');
+            }
             retained = f.retained()?.value;
             view.input.blur();
             view.button('Review draft')?.click();
@@ -558,17 +566,38 @@ it.each(['current', 'superseded'])('guards %s Movie input while reviewed write m
     (await view.review()).click();
     await vi.waitFor(() => expect(f.quickNote).toHaveBeenCalledTimes(2));
     await expect(f.quickNote.mock.results[1].value).rejects.toBeInstanceOf(ProductionEditCancelledError);
-    expect(editable).toBe(true);
+    expect(editable).toBe(state !== 'superseded');
+    if (cancel || !other) expect(allowed).toBe(!other);
+    if (direct) expect(warned).toBe(true);
     expect(retained).toBe(expected);
     expect(f.disk()).toBe(reviewed);
-    expect(view.input.value).toBe('New draft');
+    expect(view.input.value).toBe(cancel ? 'Reviewed draft' : 'New draft');
     expect(f.retained()).toMatchObject({value: expected, before: f.original});
     if (!other) {
         expect(view.button('Save draft')).toBeUndefined();
         await view.review();
     }
+    if (!direct) view.close();
+    if (other) {
+        expect(view.root.isConnected).toBe(true);
+        expect(view.input.readOnly).toBe(true);
+        expect(view.input.disabled).toBe(false);
+        expect(view.root.textContent).toContain('Closing again discards it');
+        expect(view.button('Review draft')).toBeUndefined();
+        expect(beforeInput()).toBe(false);
+        if (state === 'superseded') {
+            view.type('Late composition');
+            view.close();
+            expect(view.root.isConnected).toBe(true);
+            expect(view.input.value).toBe('Late composition');
+        }
+        view.input.select();
+        expect(view.input.selectionEnd).toBe(view.input.value.length);
+        view.input.blur();
+        expect(f.retained()?.value).toBe('Other draft');
+    }
     view.close();
-    view.close();
+    expect(view.root.isConnected).toBe(false);
     other?.close();
     other?.close();
     const reopened = await f.reopenMovie();
