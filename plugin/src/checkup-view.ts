@@ -42,6 +42,11 @@ export const CHECKUP_LABELS: Record<CheckupRule, string> = {
 };
 const safePath = (path: string): boolean => !path.split('/').some(part => part.toLowerCase() === 'resume_session.md');
 const string = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+function ratingLabel(value: unknown): string {
+    if (Array.isArray(value)) return 'List';
+    if (value !== null && typeof value === 'object') return 'Object';
+    return typeof value === 'boolean' ? String(value) : string(value);
+}
 const dateOf = (note: CheckNote): string => string(note.fm['Date Completed']).slice(0, 10);
 const itemKey = (item: CheckItem): string => item.rule + ':' + item.paths.join('|');
 
@@ -927,7 +932,7 @@ function checkupFailure(error: unknown): string | undefined {
         case 'Library: the note has newer editor changes':
             return 'An open note has newer edits. Save them, then reopen Checkup.';
         case 'Library: conflicting rating properties':
-            return 'Rating and rating disagree. Check both properties before changing the grade.';
+            return 'Rating and rating disagree. Keep one value in the note, then reopen Checkup.';
         case 'Media frontmatter unavailable':
         case 'Media frontmatter needs review':
             return 'Check the properties in these notes, then reopen Checkup.';
@@ -1085,7 +1090,7 @@ export class CheckupLedger extends MobileModal {
             heading: rule === 'review' ? 'Marked not a problem' : CHECKUP_LABELS[rule], modalClass: 'library-checkup-queue', items, key: itemKey, failureMessage: checkupFailure,
             identity: item => {
                 const note = queue.notes.get(item.paths[0])!, file = queue.files.get(note.path);
-                const meta = item.rule === 'number-grade' ? `Current rating · ${string(note.fm.Rating)}`
+                const meta = item.rule === 'number-grade' ? `Current rating · ${ratingLabel(note.fm.Rating)}`
                     : item.rule === 'graded-unfinished' ? [checkupGrade(note.fm.Rating), string(note.fm.Status), displayDate(dateOf(note))].filter(Boolean).join(' · ')
                     : item.rule === 'duplicate' ? item.paths.length === 1 ? '1 note' : `${item.paths.length} notes` : CHECKUP_LABELS[item.rule];
                 const sameFile = file?.path === note.path && this.app.vault.getFileByPath(note.path) === file;
@@ -1113,8 +1118,10 @@ export class CheckupLedger extends MobileModal {
         };
         if (review) {step.footer([{text: 'Bring back', cta: true, run: () => mark(false)}, {text: 'Skip', run: () => step.skip()}]); return;}
         const base = [{text: 'Not a problem', run: () => mark(true)}, {text: 'Skip', run: () => step.skip()}];
-        if (item.rule !== 'duplicate' && note.kind !== 'book' && !note.path.startsWith('Library/')) {
-            body.createEl('p', {text: 'Open the note to fix this issue manually.'});
+        const structuredRating = item.rule === 'number-grade' && note.fm.Rating !== null && typeof note.fm.Rating === 'object';
+        if (structuredRating || (item.rule !== 'duplicate' && note.kind !== 'book' && !note.path.startsWith('Library/'))) {
+            if (structuredRating) body.addClass('library-checkup-rating');
+            body.createEl('p', {text: structuredRating ? 'Open the note to review this rating.' : 'Open the note to fix this issue manually.'});
             body.createEl('p', {text: note.path});
             step.footer([...base, {text: 'Open note', cta: true, run: () => {
                 if (allow()) void this.app.workspace.openLinkText(note.path, '', 'tab');
@@ -1126,12 +1133,30 @@ export class CheckupLedger extends MobileModal {
             step.commit(label, [() => checkupEdit(this.app, step.edits, file, patch, label, admission)]);
         };
         if (item.rule === 'number-grade') {
-            let grade = '';
-            const footer = () => step.footer([...base, {text: grade ? 'Save grade' : 'Clear rating', cta: true, run: () => write({Rating: grade || undefined}, grade ? 'graded ' + grade : 'rating cleared')}]);
-            new SettingGroup(body).addSetting(setting => {setting.setName('Grade').addDropdown(dropdown => {
-                for (const [value, label] of gradeOptions()) dropdown.addOption(value, label);
-                dropdown.setValue('').onChange(value => {grade = value; footer();});
-            });}); footer();
+            body.addClass('library-checkup-rating');
+            const grades = gradeOptions().filter(([value]) => value !== '');
+            new SettingGroup(body).addSetting(setting => {
+                setting.setName('Grade');
+                const select = setting.controlEl.createEl('select', {cls: 'dropdown', attr: {'aria-label': 'Grade'}});
+                select.createEl('option', {text: 'Keep current rating', attr: {value: ''}});
+                for (const [value, label] of grades) select.createEl('option', {text: label, attr: {value}});
+                select.createEl('option', {text: 'Clear rating', attr: {value: 'clear'}});
+                const footer = () => {
+                    const value = select.value, clear = value === 'clear';
+                    const valid = grades.some(([grade]) => grade === value);
+                    const buttons = step.footer([...base, {
+                        text: clear ? 'Clear rating' : 'Save grade', cta: !clear, disabled: !clear && !valid,
+                        run: () => {
+                            if (select.value !== value) return;
+                            if (clear) write({Rating: undefined}, 'rating cleared');
+                            else if (valid) write({Rating: value}, 'graded ' + value);
+                        },
+                    }]);
+                    if (clear) buttons[base.length]?.addClass('mod-warning');
+                };
+                select.addEventListener('change', footer);
+                footer();
+            });
         } else if (item.rule === 'graded-unfinished') {
             const date = dateOf(note), when: When = {mode: date.length === 7 ? 'month' : date ? 'day' : 'unknown', value: date};
             let finish: HTMLButtonElement | undefined;

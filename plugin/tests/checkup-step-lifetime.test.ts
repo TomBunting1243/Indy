@@ -34,12 +34,12 @@ it('unlocked generic attempts preserve navigation but late completion cannot rep
 });
 
 function openMovieCheckup(root = 'Catalog/Movies', old = 'Library/Movies', artSources: ArtSources = {load: async () => [], fetch: async () => new ArrayBuffer(0)},
-    kind: 'movie' | 'book' = 'movie', fields: Record<string, string | number> = {}) {
+    kind: 'movie' | 'book' = 'movie', fields: Record<string, unknown> = {}) {
     const f = createMockApp();
     f.files.set(root, new TFolder(root)); f.files.set(old, new TFolder(old));
     f.files.set(root + '/.hidden', new TFolder(root + '/.hidden'));
     const fm = {Type: kind === 'book' ? 'Book' : 'Movie', Title: 'Example', tmdb_id: 42, Rating: 8, ...fields};
-    const text = '---\n' + Object.entries(fm).map(([key, value]) => `${key}: ${value}`).join('\n') + '\n---\n';
+    const text = '---\n' + Object.entries(fm).map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join('\n') + '\n---\n';
     const files = [root + '/A.md', root + '/B.md', root + '/.hidden/Copy.md', old + '/A.md']
         .map(path => f.addFile(path, text) as unknown as TFile);
     Object.assign(f.app.vault, {
@@ -87,6 +87,112 @@ it('offers only active collection duplicates, excluding old-root and hidden deco
 });
 
 const action = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.library-finish-actions button')].find(button => button.textContent === text);
+const grade = () => document.querySelector<HTMLSelectElement>('select[aria-label="Grade"]')!;
+function chooseGrade(value: string) {
+    const select = grade();
+    select.value = value === 'Clear rating' ? 'clear' : value;
+    select.dispatchEvent(new Event('change'));
+}
+
+it.each([false, true, 0, 'unrated'])('shows the current rating %s before offering a correction', async Rating => {
+    const f = openMovieCheckup('Library/Movies/Selected', 'Library/Movies', undefined, 'movie', {Rating});
+    const path = f.entries[0].path, before = f.texts.get(path)!;
+    f.openRule('number-grade');
+    expect(document.querySelector('.library-finish-meta')?.textContent).toBe(`Current rating · ${Rating}`);
+    expect(grade().value).toBe('');
+    expect(action('Save grade')!.disabled).toBe(true);
+    expect(f.writes).toEqual([]);
+    if (Rating !== false) return;
+    chooseGrade('Clear rating');
+    expect(f.writes).toEqual([]);
+    action('Clear rating')!.click();
+    await flush();
+    expect(f.texts.get(path)).toBe(before.replace('Rating: false\n', ''));
+    await (seen.undoToast.mock.calls[0][1] as () => Promise<void>)();
+    expect(f.texts.get(path)).toBe(before);
+    expect(document.body.textContent).toContain('Current rating · false');
+});
+
+it.each([{label: 'List', Rating: [8, 9]}, {label: 'Object', Rating: {score: 8}}])(
+    'opens the note for a $label rating without offering edits', async ({label, Rating}) => {
+        const f = openMovieCheckup('Library/Movies/Selected', 'Library/Movies', undefined, 'movie', {Rating});
+        const before = new Map(f.texts), open = vi.fn();
+        Object.assign(f.app.workspace, {openLinkText: open});
+        f.openRule('number-grade');
+        expect(document.body.textContent).toContain('Current rating · ' + label);
+        expect(document.body.textContent).toContain('Open the note to review this rating.');
+        expect(grade()).toBeNull();
+        expect(action('Save grade')).toBeUndefined();
+        expect(action('Clear rating')).toBeUndefined();
+        expect(action('Not a problem')).toBeDefined();
+        action('Open note')!.click();
+        expect(open).toHaveBeenCalledWith(f.entries[0].path, '', 'tab');
+        action('Skip')!.click();
+        await flush();
+        expect(f.writes).toEqual([]);
+        expect(f.texts).toEqual(before);
+    });
+
+it('keeps the rating until a valid choice is confirmed and resets on Skip', async () => {
+    const f = openMovieCheckup('Library/Movies/Selected');
+    f.openRule('number-grade');
+    expect(action('Clear rating')).toBeUndefined();
+    expect(action('Save grade')!.disabled).toBe(true);
+    expect(grade().selectedOptions[0].textContent).toBe('Keep current rating');
+    grade().add(new Option('Unknown', 'unknown'));
+    for (const value of ['unknown', '']) {
+        chooseGrade('Clear rating');
+        expect(action('Clear rating')!.classList.contains('mod-warning')).toBe(true);
+        chooseGrade(value);
+        const save = action('Save grade')!;
+        expect(save.disabled).toBe(true);
+        save.disabled = false;
+        save.click();
+    }
+    chooseGrade('Clear rating');
+    action('Skip')!.click();
+    await flush();
+    expect(grade().value).toBe('');
+    expect(f.writes).toEqual([]);
+});
+
+it('discards an unconfirmed clear on dismissal', async () => {
+    const f = openMovieCheckup('Library/Movies/Selected');
+    const before = new Map(f.texts);
+    f.openRule('number-grade');
+    chooseGrade('Clear rating');
+    (seen.sheets.at(-1) as {close(): void}).close();
+    await flush();
+    expect(f.writes).toEqual([]);
+    expect(f.texts).toEqual(before);
+});
+
+it('saves only the selected grade and resets on advance and Undo', async () => {
+    const f = openMovieCheckup('Library/Movies/Selected');
+    const path = f.entries[0].path, before = f.texts.get(path)!;
+    f.openRule('number-grade');
+    chooseGrade('B+');
+    expect(f.writes).toEqual([]);
+    action('Save grade')!.click();
+    await flush();
+    expect(f.texts.get(path)).toBe(before.replace('Rating: 8', 'Rating: B+'));
+    expect(grade().value).toBe('');
+    chooseGrade('Clear rating');
+    await (seen.undoToast.mock.calls[0][1] as () => Promise<void>)();
+    expect(f.texts.get(path)).toBe(before);
+    expect(grade().value).toBe('');
+});
+
+it.each(['B+', 'Clear rating'])('blocks %s when rating properties disagree', async choice => {
+    const f = openMovieCheckup('Library/Movies/Selected', 'Library/Movies', undefined, 'movie', {rating: 6});
+    f.openRule('number-grade');
+    chooseGrade(choice);
+    action(choice === 'B+' ? 'Save grade' : choice)!.click();
+    await flush();
+    expect(f.writes).toEqual([]);
+    expect(document.body.textContent).toContain('Rating and rating disagree. Keep one value in the note, then reopen Checkup.');
+});
+
 
 it('keeps the last dismissed pair reviewable after a settings refresh and restores both notes', async () => {
     const f = openMovieCheckup();
@@ -125,6 +231,7 @@ it.each(['movie', 'book'] as const)('does not clear an unseen %s rating when the
     expect(document.body.textContent).toContain('Current rating · 8');
     const newer = f.texts.get(file.path)!.replace('Rating: 8', 'Rating: 9');
     f.texts.set(file.path, newer);
+    chooseGrade('Clear rating');
     action('Clear rating')!.click();
     await flush();
     expect(f.texts.get(file.path)).toBe(newer);
@@ -138,6 +245,7 @@ it.each(['movie', 'book'] as const)('keeps unrelated %s edits and restores the e
     f.openRule('number-grade');
     const newer = '\uFEFF' + f.texts.get(file.path)!.replace(/\n/gu, '\r\n') + 'New personal words.\r\n';
     f.texts.set(file.path, newer);
+    chooseGrade('Clear rating');
     action('Clear rating')!.click();
     await flush();
     expect(f.texts.get(file.path)).toBe(newer.replace('Rating: 8\r\n', ''));
@@ -202,6 +310,7 @@ it('does not offer a stale grade action for a same-path replacement', async () =
     f.openRule('number-grade');
     await flush();
     expect(action('Clear rating')).toBeUndefined();
+    expect(action('Save grade')).toBeUndefined();
     expect(f.files.get(original.path)).toBe(replacement);
     expect(f.writes).toEqual([]);
 });
@@ -223,6 +332,7 @@ it('rechecks a retained grade action at the forward transform after a folder rou
         f.select(f.old); f.select(f.root);
         return process(target, transform);
     });
+    chooseGrade('Clear rating');
     action('Clear rating')!.click();
     await flush();
     expect(f.texts.get(file.path)).toBe(before);
@@ -234,6 +344,7 @@ it('refuses a grade save when the raw Movie role changed with the cache still st
     const file = f.entries[0], changed = f.texts.get(file.path)!.replace('Type: Movie', 'Type: Game');
     f.openRule('number-grade');
     f.texts.set(file.path, changed);
+    chooseGrade('Clear rating');
     action('Clear rating')!.click();
     await flush();
     expect(f.texts.get(file.path)).toBe(changed);
@@ -401,6 +512,7 @@ it('reports all findings for a custom movie and offers a manual repair without w
     Object.assign(f.app.workspace, {openLinkText: open});
     f.openRule('number-grade');
     expect(action('Clear rating')).toBeUndefined();
+    expect(action('Save grade')).toBeUndefined();
     expect(document.body.textContent).toContain('Open the note to fix this issue manually.');
     action('Open note')!.click();
     expect(open).toHaveBeenCalledWith(f.entries[0].path, '', 'tab');
@@ -471,6 +583,7 @@ it('keeps unexpected folder errors private when opening a Checkup item', async (
     expect(document.querySelector('.library-finish-error')?.textContent).toBe('Couldn’t check this note. Reopen Checkup.');
     expect(document.body.textContent).not.toContain('/example/home');
     expect(action('Clear rating')).toBeUndefined();
+    expect(action('Save grade')).toBeUndefined();
     expect(action('Skip')).toBeDefined();
     expect(f.writes).toEqual([]);
 });
