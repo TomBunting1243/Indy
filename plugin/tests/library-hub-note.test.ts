@@ -95,7 +95,7 @@ it('asks before writing, and offers the Home note again after Cancel', async () 
     const open = f.callbacks.get('open-library')!;
     open();
     await button('Create note');
-    expect(document.querySelector('h2')?.textContent).toBe('Create Library note?');
+    expect(document.querySelector('h2')?.textContent).toBe('Create Indy note?');
     expect(document.querySelector('.library-confirm-sheet p')?.textContent).toContain(HOME);
     expect(f.writes).toEqual([]);
     await choose('Cancel');
@@ -424,7 +424,7 @@ const hubCommands = [
     {id:'open-books', path:BOOKS},
     {id:'open-games', path:NOTES[3][0]},
 ];
-const notReady = 'Library isn’t ready to create a page. Check that its files have synced and try again.';
+const notReady = 'Indy isn’t ready to create a page. Check that its files have synced and try again.';
 
 // A no-op navigation waits for the prior callback's asynchronous work, including
 // its lazy import and any post-confirmation checks, without opening a leaf.

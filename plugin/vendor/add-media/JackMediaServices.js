@@ -21,8 +21,8 @@ function searchProblem(provider, error) {
     if (pressure) return pressure;
     if (error?.message === "Library: selected TV folder settings changed") return "The TV folder changed. Reopen Add TV.";
     if (error?.code === "credentials") {
-        if (provider === "TMDB") return "Check your TMDB key in Library settings.";
-        if (provider === "IGDB") return "Check your Twitch client ID and secret in Library settings.";
+        if (provider === "TMDB") return "Check your TMDB key in Indy settings.";
+        if (provider === "IGDB") return "Check your Twitch client ID and secret in Indy settings.";
     }
     return typeof navigator !== "undefined" && navigator.onLine === false
         ? `${provider} is unavailable offline.` : `Couldn’t search ${provider}.`;
@@ -37,16 +37,16 @@ function addProblem(error, fallback) {
     if (typeof text !== "string" || /https?:\/\/|[\r\n]|(?:token|secret|api[_-]?key)=/iu.test(text)) return fallback;
     if (text === existingTitle) return text;
     if (text === "Library can't add new titles here yet") return "Reopen the playlist to add a new title.";
-    if (text === "Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.") return text;
-    if (text === "TV provider unavailable" || text === "Library: TV provider unavailable") return "Couldn’t load the show from TMDB. Check the TMDB connection in Library settings.";
+    if (text === "Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy." || text === "Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.") return "Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy.";
+    if (text === "TV provider unavailable" || text === "Library: TV provider unavailable") return "Couldn’t load the show from TMDB. Check the TMDB connection in Indy settings.";
     if (text === "Start playing is unavailable") return "Start playing is unavailable. Check the game note.";
-    if (text === "Library: tmdb credentials") return "Check your TMDB key in Library settings.";
-    if (text === "Library: igdb credentials") return "Check your Twitch client ID and secret in Library settings.";
+    if (text === "Library: tmdb credentials") return "Check your TMDB key in Indy settings.";
+    if (text === "Library: igdb credentials") return "Check your Twitch client ID and secret in Indy settings.";
     if (text.startsWith("Movie Add: notes retained or restoration unverified · ")) {
         return `Some changes may remain. Check ${text.slice(text.indexOf(" · ") + 3)} before continuing.`;
     }
     if (/^Library: (?:tmdb|igdb|openLibrary) (?:credentials|network|http|payload|rate-limit|busy|input|disposed)\b/u.test(text)) return fallback;
-    if (/^(?:Library: |Library couldn’t verify |Movie Add: |Book Add: |Game Add: |TV Add: |The theater changed\.|The selected book moved|Choose a title that can be used|Use TMDB to finish|Movie (?:release changed|details changed|provider identity)|Media frontmatter unavailable|TMDB didn't return|IGDB didn't return|Nothing was written\.)/u.test(text)) return text;
+    if (/^(?:Library: |(?:Library|Indy) couldn’t verify |Movie Add: |Book Add: |Game Add: |TV Add: |The theater changed\.|The selected book moved|Choose a title that can be used|Use TMDB to finish|Movie (?:release changed|details changed|provider identity)|Media frontmatter unavailable|TMDB didn't return|IGDB didn't return|Nothing was written\.)/u.test(text)) return text;
     return fallback;
 }
 

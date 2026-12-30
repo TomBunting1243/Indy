@@ -29,7 +29,7 @@ export function registerLibraryMediaCommands(plugin: Plugin & {disposed?: boolea
 }
 
 export function listLoading(): void {
-    new Notice('Library is still loading. Try again in a moment.');
+    new Notice('Indy is still loading. Try again in a moment.');
 }
 
 export function openNowSafely(plugin: {openNow(): Promise<void>; disposed: boolean}): void {

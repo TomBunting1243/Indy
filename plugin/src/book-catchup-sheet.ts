@@ -171,9 +171,9 @@ function bookFailure(error: unknown): string | undefined {
         case 'Library: the Book changed · choose it again':
         case 'Library: the Book changed during verification': return 'The Book changed. Review the note and reopen Catch up.';
         case 'Library: the Book moved or was replaced': return 'The book moved or was replaced. Reopen Catch up.';
-        case 'Library: the finish date was not saved · original note restored': return 'The finish date wasn’t saved. Library restored the original note.';
+        case 'Library: the finish date was not saved · original note restored': return 'The finish date wasn’t saved. Indy restored the original note.';
         case 'Library: selected Books folder is unavailable':
-        case 'Library: selected Books folder moved or was replaced': return 'Can’t access the Books folder. Check your folder choice in Library settings.';
+        case 'Library: selected Books folder moved or was replaced': return 'Can’t access the Books folder. Check your folder choice in Indy settings.';
         case 'Library: the note is no longer a Book': return 'The note is no longer a book. Check its Type property.';
         case 'Library: the Book is no longer finished': return 'This book is no longer finished. Check the Status property in the note.';
         default: return undefined;

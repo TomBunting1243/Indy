@@ -172,7 +172,7 @@ export class ViewHost extends MarkdownRenderChild {
             if (known === false && current() && this.block) renderLiteralFence(root, this.block.source);
             if (current() && !showLiteral()) {this.containerEl.setAttribute('aria-busy','false');const doc=this.containerEl.ownerDocument;if(focused&&(doc.activeElement===doc.body||this.containerEl.contains(doc.activeElement)))root.querySelector<HTMLElement>('.library-unavailable')?.focus({preventScroll:true});drawn();}
         }
-        catch { if (current() && showLiteral()) return; const active = current(); scope.unload(); if (active) {this.containerEl.setAttribute('aria-busy','false');root.empty(); root.createEl('p', {text: `Library couldn’t show ${this.viewPath.replace(/^Resources\/Views\//u, '')}`}); console.error('Library: view failed', {view: this.viewPath, phase: 'render'}); } }
+        catch { if (current() && showLiteral()) return; const active = current(); scope.unload(); if (active) {this.containerEl.setAttribute('aria-busy','false');root.empty(); root.createEl('p', {text: `Indy couldn’t show ${this.viewPath.replace(/^Resources\/Views\//u, '')}`}); console.error('Library: view failed', {view: this.viewPath, phase: 'render'}); } }
         if (current()) this.onTiming?.(performance.now() - start);
     }
 }

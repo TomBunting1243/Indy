@@ -41,7 +41,7 @@ export function watchWishlist(app: App, listener: () => void): () => void {
 }
 
 export class WishlistDisabledError extends Error {
-    constructor() { super('Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.'); }
+    constructor() { super('Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy.'); }
 }
 
 /** Recognition of stored Status values is independent of offering a new destination. */

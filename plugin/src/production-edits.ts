@@ -522,7 +522,7 @@ export class ProductionEdits {
                 try {await restore();}
                 catch (failure) {
                     reportError('note-rollback', failure);
-                    if (this.ownsSession()) this.notify('Library: newer edits prevent Undo · ' + book.path, restore);
+                    if (this.ownsSession()) this.notify('Newer edits prevent Undo · ' + book.path, restore);
                     throw new AggregateError([error, failure], 'Library: newer edits prevent Undo', {cause: error});
                 }
                 throw error;

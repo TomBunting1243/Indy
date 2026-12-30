@@ -320,7 +320,7 @@ export function chooseArt(app: App, file: TFile, kind: string, role: ArtRole, so
                                 ? error.message : 'The title is unavailable. Reopen the note and choose again.'});
                             return;
                         }
-                        const message = error instanceof Error && /^(?:TMDB|IGDB) isn’t set up in Library’s settings$/u.test(error.message) ? error.message : role === 'poster' ? 'Couldn’t load posters · try again' : 'Couldn’t load banners · try again';
+                        const message = error instanceof Error && /^(?:TMDB|IGDB) isn’t set up in (?:Library|Indy)’s settings$/u.test(error.message) ? error.message.replace('Library’s settings', 'Indy’s settings') : role === 'poster' ? 'Couldn’t load posters · try again' : 'Couldn’t load banners · try again';
                         body.createDiv({cls: 'library-shots-empty', text: message});
                         retry = body.createEl('button', {text: 'Try again', attr: {type: 'button'}});
                         retry.addEventListener('click', () => void load());

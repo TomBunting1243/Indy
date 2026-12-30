@@ -87,7 +87,7 @@ it('creates only Highlights after one confirmation across concurrent taps, with 
     m.app.fileManager.trashFile = async file => {m.files.delete(file.path); m.texts.delete(file.path);};
     await Promise.all([open(m), open(m)]);
     expect(confirmAction).toHaveBeenCalledExactlyOnceWith(m.app, {
-        title: 'Create Highlights?', body: 'Library will create Library/Highlights.md and open it.', cta: 'Create page'
+        title: 'Create Highlights?', body: 'Indy will create Library/Highlights.md and open it.', cta: 'Create page'
     });
     expect(m.writes).toEqual([{operation: 'create', path, content: libraryPageBytes('Highlights')}]);
     expect(m.texts.get(path)).toBe('---\ncssclasses:\n  - folio-page\n  - folio-hub\n  - NoProps\n  - max\n---\n\n' + block('library-highlights'));

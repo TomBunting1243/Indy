@@ -105,7 +105,7 @@ export function headerDeps(plugin: LibraryPlugin, readBookFolders?: () => import
     const api = plugin.api!,
         app = plugin.app;
     const playlistActive = plugin.playlistActivity();
-    const unavailable = () => Promise.reject(new Error('This older Library block is unavailable.'));
+    const unavailable = () => Promise.reject(new Error('This older Indy block is unavailable.'));
     return {
         app,
         openLens: (query, from) => plugin.openLens(query, from),

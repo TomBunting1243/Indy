@@ -355,6 +355,27 @@ it.each(['success', 'offline', 'stale', 'local'] as const)('uses the current pos
 });
 
 
+it.each(['Library', 'Indy'])('shows the current brand for credential feedback from %s', async brand => {
+    installObsidianDom();
+    const f = fixture(), before = '---\nTitle: Sample\ntmdb_id: 123\n---\nAuthored prose.\n';
+    f.texts.set(f.file.path, before);
+    Object.assign(f.app.metadataCache, {getFileCache: () => ({frontmatter: {tmdb_id: 123}})});
+    const modal = document.body.createDiv();
+    modal.addClasses = names => modal.classList.add(...names);
+    const open = vi.spyOn(MobileModal.prototype, 'open').mockImplementation(function (this: MobileModal) {
+        Object.assign(this, {modalEl: modal, contentEl: modal.createDiv(), setTitle: () => {}, close: () => this.onClose()});
+        this.onOpen();
+    });
+    try {
+        const choice = chooseArt(f.app, f.file, 'movie', 'poster', {...sources, load: async () => {throw Error(`TMDB isn’t set up in ${brand}’s settings`);}}, f.edits, {returnUndo: true});
+        await vi.waitFor(() => expect(modal.querySelector('.library-shots-empty')?.textContent).toBe('TMDB isn’t set up in Indy’s settings'));
+        expect(f.createBinary).not.toHaveBeenCalled();
+        expect(f.texts.get(f.file.path)).toBe(before);
+        modal.querySelector<HTMLButtonElement>('.modal-button-container button:not(.mod-cta)')!.click();
+        await expect(choice).resolves.toBeNull();
+    } finally {open.mockRestore(); modal.remove();}
+});
+
 it('binds an explicit poster action to the originally offered URL before requesting bytes', async () => {
     const f = fixture(), before = '---\nTitle: Sample\nCover: ' + option.full + '\n---\nA note.\n';
     f.texts.set(f.file.path, before);

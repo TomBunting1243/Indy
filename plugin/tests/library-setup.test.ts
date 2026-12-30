@@ -115,7 +115,7 @@ it.each([false, true])('bypasses the guide and returns to Add after a targeted r
     const f = setup(first, 'movie', true);
     expect(find('Skip to setup')).toBeUndefined();
     expect(find('Set up collections')).toBeUndefined();
-    expect(find('How Library works')).toBeUndefined();
+    expect(find('How Indy works')).toBeUndefined();
     click('Use existing notes');
     await folderReady();
     click('Save folders');
@@ -126,7 +126,7 @@ it.each([false, true])('bypasses the guide and returns to Add after a targeted r
 it('keeps deferral on first enable only, returns from metadata and dismisses with Escape or close', () => {
     const first = setup(true);
     click('Skip to setup');
-    expect(first.dialog.textContent).toContain('To return, run Library: Set up collections from the command palette.');
+    expect(first.dialog.textContent).toContain('To return, run Indy: Set up collections from the command palette.');
     click('Not now');
     expect(first.release).toHaveBeenCalledOnce();
     const f = setup();
@@ -302,7 +302,7 @@ it.each(['dismiss', 'pagehide', 'unload', 'show failure'])('binds motion to the 
         const dispose = mount();
         fixtures.push(dispose);
         click('Skip to setup');
-        click('How Library works');
+        click('How Indy works');
         click('Back to setup');
         click('Metadata services');
         expect(unbind).not.toHaveBeenCalled();
@@ -397,7 +397,7 @@ it('opens the handbook directly and can finish without starting collection setup
     const f = setup(false, undefined, true, false, true);
     expect(document.activeElement).toBe(find('Back'));
     expect(f.dialog.querySelector('.ls-handbook__article')).toBeTruthy();
-    expect(f.dialog.querySelector('h2')?.textContent).toBe('Library handbook');
+    expect(f.dialog.querySelector('h2')?.textContent).toBe('Indy handbook');
     expect(find('Back')).toBeDefined();
     expect(find('Skip to setup')).toBeDefined();
     expect(find('Not now')).toBeUndefined();
@@ -442,7 +442,7 @@ it.each(['scope', 'capture'])('handles only the active guide’s Escape via %s, 
         const handbook = find('Handbook')!;
         handbook.focus();
         handbook.click();
-        expect(title.textContent).toBe('Library handbook');
+        expect(title.textContent).toBe('Indy handbook');
         const back = find('Back')!;
         expect(document.activeElement).toBe(back);
         for (const modifier of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey', 'isComposing']) {
@@ -459,7 +459,7 @@ it.each(['scope', 'capture'])('handles only the active guide’s Escape via %s, 
         expect(escapeKey(inner)).toBe(true);
         nested.dispatchEvent(new Event('cancel', {bubbles: true, cancelable: true}));
         nested.remove();
-        expect(title.textContent).toBe('Library handbook');
+        expect(title.textContent).toBe('Indy handbook');
         back.focus();
         host.mockClear();
         expect(escapeKey(back)).toBe(false);
@@ -482,11 +482,11 @@ it('removes the guide shortcut on setup return, replay exit, pagehide and unload
     click('Skip to setup');
     expect(stack).toHaveLength(0);
     expect(escapeKey(f.dialog.querySelector('h2')!)).toBe(true);
-    click('How Library works');
+    click('How Indy works');
     expect(stack).toHaveLength(1);
     click('Back to setup');
     expect(stack).toHaveLength(0);
-    click('How Library works');
+    click('How Indy works');
     expect(stack).toHaveLength(1);
     window.dispatchEvent(new Event('pagehide'));
     expect(stack).toHaveLength(0);
@@ -498,7 +498,7 @@ it('removes the guide shortcut on setup return, replay exit, pagehide and unload
     expect(direct.release).toHaveBeenCalledOnce();
 });
 
-it.each(['standard', 'management'])('returns from How Library works to the %s draft and its original focus', async mode => {
+it.each(['standard', 'management'])('returns from How Indy works to the %s draft and its original focus', async mode => {
     const pref = preferences();
     vi.mocked(setupPreference).mockReturnValue(pref);
     const f = mode === 'standard' ? await quickSetup(false) : {...setup(), pref};
@@ -510,12 +510,12 @@ it.each(['standard', 'management'])('returns from How Library works to the %s dr
     }
     posterBox().querySelector('input')!.click();
     const draft = boxes().map(box => box.checked);
-    const replay = find('How Library works')!;
+    const replay = find('How Indy works')!;
     const replays = () => f.dialog.querySelectorAll('.library-collections-replay, .library-guide-replay');
     expect(replays()).toHaveLength(1);
     if (mode === 'standard') {
         expect(f.dialog.querySelector('.library-setup-head > button.library-collections-replay')).toBe(replay);
-        expect(replay.getAttribute('aria-label')).toBe('How Library works');
+        expect(replay.getAttribute('aria-label')).toBe('How Indy works');
         expect(replay.nextElementSibling).toBe(f.dialog.querySelector('button[aria-label="Close"]'));
     } else expect(replay.matches('.library-guide-replay')).toBe(true);
     replay.click();
@@ -591,7 +591,7 @@ it.each(['Back', 'Cancel'])('hides both replay exits until %s dismisses the read
     boxes()[1].click();
     posterBox().querySelector('input')!.click();
     const draft = boxes().map(box => box.checked);
-    const replay = find('How Library works')!;
+    const replay = find('How Indy works')!;
     replay.click();
     openPracticeNote(f.dialog, 'The Hobbit');
     const setupExit = find('Back to setup')!;
@@ -652,7 +652,7 @@ it.each(['new', 'existing'] as const)('offers an opt-in for %s collections witho
     expect(help.textContent).toContain('Google Books covers stay online');
     expect(help.textContent).toContain('Screenshots folder');
     expect(help.textContent).toContain('If a download fails, the online link stays.');
-    expect(help.textContent).toContain('Library: Page actions… → Download current poster');
+    expect(help.textContent).toContain('Indy: Page actions… → Download current poster');
     expect(box.checked).toBe(false);
     box.click();
     click('Not now');
@@ -701,7 +701,7 @@ it('keeps practice in previews while preserving the folder draft and launching o
     boxes()[1].click();
     boxes()[3].click();
     expect(file()).toBe('Vertigo (1958).md');
-    click('How Library works');
+    click('How Indy works');
     expect(f.dialog.querySelector('[data-fd-control=guide-status]')?.textContent).toBe('Queue');
     expect(f.dialog.textContent).toContain('Artwork/A Short Hike');
     click('Back to setup');

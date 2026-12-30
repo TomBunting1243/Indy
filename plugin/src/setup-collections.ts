@@ -33,7 +33,7 @@ export function posterChoice(container: HTMLElement, value: boolean | undefined,
     details.ontoggle = () => {
         if (details.open && details.isConnected) details.scrollIntoView?.({block: 'nearest'});
     };
-    const action = 'Library: Page actions… → Download current poster';
+    const action = 'Indy: Page actions… → Download current poster';
     details.createEl('p', {text: 'Images stay online by default. If a download fails, the online link stays.'});
     details.createEl('p', {text: 'Turning downloads off keeps existing files.'});
     details.createEl('p', {text: 'For one poster, use ' + action + '.'});
@@ -119,7 +119,7 @@ export function mountCollections(parent: HTMLElement, preview: StandardFolderPre
             line('ls-example-image', 'image', download ? 'Artwork/ for supported images' : 'Online ' + image);
         }
     }
-    const command = 'Library: Set up collections';
+    const command = 'Indy: Set up collections';
     body.createDiv({cls: 'library-collection-hint', text: 'To return, run ' + command + ' from the command palette.'});
     const foot = parent.createDiv('library-setup-foot');
     button(foot, {kind: 'quiet', label: 'Not now', signal, onClick: cancel}).addClass('library-setup-back');

@@ -22,7 +22,7 @@ import {hubMarkdown} from './hub-markdown';
 
 export async function saveTemplate(plugin: LibraryPlugin, kind: DocumentKind, body: string | null, expected: DocumentTemplate | undefined) {
     if (body !== null) exampleNote(kind,body,plugin.settings.markdownOnlyNewNotes);
-    if (plugin.disposed || !plugin.runtimeReady) throw new DocumentIssue('Wait for Library to finish opening.');
+    if (plugin.disposed || !plugin.runtimeReady) throw new DocumentIssue('Wait for Indy to finish opening.');
     const next = body === null ? undefined : {version:1 as const,revision:(expected?.revision ?? 0) + 1,body};
     const change = new SettingsEdit(settings => {
         const current = settings.documentTemplates?.[kind];
@@ -34,9 +34,9 @@ export async function saveTemplate(plugin: LibraryPlugin, kind: DocumentKind, bo
         else delete settings.documentTemplates;
     });
     try {await change.save(plugin);}
-    catch {throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');}
+    catch {throw new DocumentIssue('Indy couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');}
     if (!change.confirmed || JSON.stringify(plugin.settings.documentTemplates?.[kind]) !== JSON.stringify(next)) {
-        throw new DocumentIssue('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
+        throw new DocumentIssue('Indy couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
     }
 }
 
@@ -131,7 +131,7 @@ export async function planForNote(plugin: LibraryPlugin, kind: DocumentKind, fil
     const plan = await previewArrangement(plugin.app,file,before => {
         const validate = (content: string) => {
             if (indexKind(kind)) {
-                if (!isHubContent(file.path,content)) throw new DocumentIssue('This note doesn’t match the selected Library index. Check its Markdown before applying the template.');
+                if (!isHubContent(file.path,content)) throw new DocumentIssue('This note doesn’t match the selected Indy index. Check its Markdown before applying the template.');
             } else if (!scope.accepts(file,splitMediaFrontmatter(content).fm)) throw changed();
         };
         validate(before);

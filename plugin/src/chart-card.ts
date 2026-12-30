@@ -43,7 +43,7 @@ export async function mountChartCard(root: HTMLElement, file: TFile, deps: Chart
     try {model = await loadChartModel(fm, reader);}
     catch {
         if (!current()) return false;
-        return message(fm.sales_data != null && fm.sales_data !== '' ? SALES_UNAVAILABLE : 'Library couldn’t read this chart’s data. Choose a visible JSON file in this vault.');
+        return message(fm.sales_data != null && fm.sales_data !== '' ? SALES_UNAVAILABLE : 'Indy couldn’t read this chart’s data. Choose a visible JSON file in this vault.');
     }
     if (!current()) return false;
     if (model.kind === 'sales' && !model.series.length) return message(SALES_EMPTY);

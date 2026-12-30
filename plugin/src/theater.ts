@@ -138,7 +138,7 @@ function filmFeedback(error: unknown): string {
 function inventoryFeedback(error: unknown): string {
     switch (error instanceof Error ? error.message : '') {
         case 'Library: selected Movie folder is unavailable':
-            return 'The Movies folder is unavailable. Check Media folders in Settings → Library.';
+            return 'The Movies folder is unavailable. Check Media folders in Settings → Indy.';
         case 'Library: selected Movie folder settings changed':
         case 'Library: selected Movie folder moved or was replaced':
             return 'The movie folder or note changed. Reopen the film picker.';

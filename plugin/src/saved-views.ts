@@ -250,7 +250,7 @@ export class SavedViews extends MobileModal {
             header.createDiv({cls: 'history-path', text: MEDIA[viewing.medium].label + ' · ' + (viewing.lens.trim() || 'All titles')});
         }
         if (viewing && unavailable) stateLine(root, {kind: 'failed', signal,
-            text: 'The selected ' + MEDIA[viewing.medium].label + ' folder is unavailable. Check your Library settings.',
+            text: 'The selected ' + MEDIA[viewing.medium].label + ' folder is unavailable. Check your Indy settings.',
             action: {label: 'Try again', onClick: () => {if (current()) this.load(viewing);}}});
         const pending = viewing && !unavailable && pendingIndex(viewing.medium);
         if (viewing && pending) root.createDiv({attr: {role: 'status'},

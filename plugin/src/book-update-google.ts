@@ -9,7 +9,7 @@ import {validWatchDate} from './watch-date-valid';
 
 export interface GoogleUpdateSource {configured(): Promise<boolean>; volume(id: string): Promise<GoogleVolume>;}
 export const invalidGoogleBook = 'The saved book source is invalid or conflicting. Check the book’s properties before updating.';
-const missingKey = 'Link a Google Books key in Library’s settings to update this saved volume.';
+const missingKey = 'Link a Google Books key in Indy’s settings to update this saved volume.';
 const mismatch = 'Google Books couldn’t verify this edition. Check the saved volume and ISBN in Properties.';
 const empty = (v: unknown) => v == null || v === '' || Array.isArray(v) && v.length === 0;
 const compact = (s: string) => s.replace(/[-\s]/gu, '').toUpperCase();

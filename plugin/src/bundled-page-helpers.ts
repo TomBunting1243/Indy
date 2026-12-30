@@ -23,7 +23,7 @@ export function createPackagedPageHelpers(
         const promise = actions?.run(name, file);
         if (!promise) return false;
         void promise.catch((error: unknown) => {
-            if (active()) new Notice(error instanceof Error ? error.message : 'Library: action unavailable');
+            if (active()) new Notice(error instanceof Error ? error.message : 'This action is unavailable');
         });
         return true;
     };

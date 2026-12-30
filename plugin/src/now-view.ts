@@ -234,7 +234,7 @@ export function createNowRenderer<Row extends NowRow = NowRow, Deps extends NowD
    }
    const action = visible.length ? deps.openQueue : group.pending ? undefined : deps.openSetup;
    if (group.queue && action) {
-    const label = visible.length ? 'See all' : 'Set up Library';
+    const label = visible.length ? 'See all' : 'Set up Indy';
     if (node.see && node.see.textContent !== label) {node.see.onclick = null;node.see.remove();node.see = undefined;}
     node.see ??= node.list.createEl('button', {cls: 'library-now-see', text: label, attr: {type: 'button'}});
     node.see.onclick = action;

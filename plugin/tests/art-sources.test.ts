@@ -91,8 +91,8 @@ describe('note art sources', () => {
         const f = fixture({'IGDB ID': 8});
         expect((await f.load('game')).map(o => o.id)).toEqual(['cover', 'art']);
         f.igdb.art.mockRejectedValue({code: 'credentials'});
-        await expect(f.load('game')).rejects.toThrow('IGDB isn’t set up in Library’s settings');
+        await expect(f.load('game')).rejects.toThrow('IGDB isn’t set up in Indy’s settings');
         const movie = fixture({tmdb_id: 9}); movie.tmdb.images.mockRejectedValue({code: 'credentials'});
-        await expect(movie.load('movie')).rejects.toThrow('TMDB isn’t set up in Library’s settings');
+        await expect(movie.load('movie')).rejects.toThrow('TMDB isn’t set up in Indy’s settings');
     });
 });

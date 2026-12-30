@@ -192,7 +192,7 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                     onPrimary: async () => {
                         if (!this.screen || saving || uncertain || this.draftGuard?.confirming || this.modalEl.inert) return;
                         if (!wishlistDestinationAllowed(app, 'game', moveTo ?? draft.nextStatus ?? '')) {
-                            this.screen?.setError('Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.');
+                            this.screen?.setError('Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy.');
                             return;
                         }
                         const error = errorText() || (!finishing && !validHours() ? 'Enter the hours you played.' : '');

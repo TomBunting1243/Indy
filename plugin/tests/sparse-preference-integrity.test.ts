@@ -116,7 +116,7 @@ it.each(['saved', 'refused', 'lost acknowledgement'])('isolates a first header e
         expect(warning.closest('[hidden],[inert],[aria-hidden=true]')).toBeNull();
         expect(getComputedStyle(warning).display).not.toBe('none');
         expect(getComputedStyle(warning).visibility).not.toBe('hidden');
-        expect(warning.textContent).toBe('Library reloaded settings after a save error. Check the page header switch.');
+        expect(warning.textContent).toBe('Indy reloaded settings after a save error. Check the page header switch.');
         expect(h.containerEl.textContent).not.toMatch(/refused|lost reply/iu);
     }
     expect(Notice.shown).toEqual([]);

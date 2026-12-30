@@ -402,8 +402,8 @@ it('ignores an old Settings owner after a delayed read and allows retry after a 
     }
 });
 
-const headerReloaded = 'Library reloaded settings after a save error. Check the page header switch.';
-const headerUnconfirmed = 'Library couldn’t confirm the page header change. Reload Library and check the setting.';
+const headerReloaded = 'Indy reloaded settings after a save error. Check the page header switch.';
+const headerUnconfirmed = 'Indy couldn’t confirm the page header change. Reload Indy and check the setting.';
 const headerWarning = '.library-header-save-warning[role="alert"]';
 
 function headerPanel(notifyOnSet = false) {
@@ -431,7 +431,7 @@ function headerPanel(notifyOnSet = false) {
     // toggles a DOM switch each and pass every click through its registered change handler.
     const original = Setting.prototype.addToggle;
     const draw = vi.spyOn(Setting.prototype, 'addToggle').mockImplementation(function (this: Setting, build) {
-        if (!['Automatic headers and widgets', 'Interactive Library blocks', 'Check for new TV episodes'].includes(this.name)) return original.call(this, build);
+        if (!['Automatic headers and widgets', 'Interactive Indy blocks', 'Check for new TV episodes'].includes(this.name)) return original.call(this, build);
         this.settingEl.addClass('setting-item');
         this.settingEl.createDiv({cls: 'setting-item-name', text: this.name});
         const button = this.controlEl.createEl('button', {attr: {role: 'switch', 'aria-label': this.name}});
@@ -593,7 +593,7 @@ it('does not publish a stale header warning when a newer edit succeeds on the re
 it.each(['unrelated edit', 'hide and reopen'] as const)(
     'reports a current header failure after %s during its deferred settings reload', async action => {
         const h = headerPanel();
-        const blocks = () => h.containerEl.querySelector<HTMLButtonElement>('button[role=switch][aria-label="Interactive Library blocks"]')!;
+        const blocks = () => h.containerEl.querySelector<HTMLButtonElement>('button[role=switch][aria-label="Interactive Indy blocks"]')!;
         let finish!: () => void;
         const pending = new Promise<void>(resolve => {finish = resolve;});
         try {
@@ -722,15 +722,15 @@ it('accepts a genuine rapid reversal even when the second header choice equals t
 });
 
 it.each(['previous value', 'published value', 'unreadable'] as const)(
-    'restoring Interactive Library blocks never writes back and accepts a later click after reload shows %s', async outcome => {
+    'restoring Interactive Indy blocks never writes back and accepts a later click after reload shows %s', async outcome => {
         const h = headerPanel(true);
-        const blocks = () => h.containerEl.querySelector<HTMLButtonElement>('button[role=switch][aria-label="Interactive Library blocks"]')!;
+        const blocks = () => h.containerEl.querySelector<HTMLButtonElement>('button[role=switch][aria-label="Interactive Indy blocks"]')!;
         try {
             const original = blocks(), previous = h.plugin.settings.renderBlocks;
             const restored = outcome === 'published value' ? !previous : previous;
             const message = outcome === 'unreadable'
-                ? 'Library couldn’t confirm the change. Reload Library and check the setting.'
-                : 'Library reloaded settings after a save error. Check the setting.';
+                ? 'Indy couldn’t confirm the change. Reload Indy and check the setting.'
+                : 'Indy reloaded settings after a save error. Check the setting.';
             const requests: boolean[] = [];
             h.plugin.saveSettings.mockImplementation(async () => {
                 const request = SettingsEdit.take(h.plugin.settings)!;
@@ -1112,7 +1112,7 @@ it.each(['success','refused','lost acknowledgement'])('unlinks only the requeste
     };
     const button=(label:string)=>parent.querySelector<HTMLButtonElement>('[aria-label="Unlink '+label+'"]')!;
     render();
-    expect(rows[0].desc).toContain('Unlink stops Library from using the key here and leaves it in Obsidian.');
+    expect(rows[0].desc).toContain('Unlink stops Indy from using the key here and leaves it in Obsidian.');
     expect(button('OMDb API key')).toBeNull();
     expect(button('Google Books API key')).toBeTruthy();
     expect(button('IGDB client ID').hidden).toBe(false);

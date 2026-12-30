@@ -192,7 +192,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
         onLensChange: () => builder?.refresh(),
         saved: deps.saved, separateSaveAction: true,
         empty: ({lens, total, clear, clearSearch}) => {
-            if (deps.folder?.() === null) return {icon: 'folder-x', title: `Choose a folder for ${def.noun[1]} in Library settings`};
+            if (deps.folder?.() === null) return {icon: 'folder-x', title: `Choose a folder for ${def.noun[1]} in Indy settings`};
             if (pending()) return {icon: 'clock', title: `Still indexing ${def.noun[1]}…`};
             if (!total) return {icon: def.icon, title: `No ${def.noun[1]} in this folder yet`};
             const recovery = lens.tokens.length ? {text: 'Clear filters', onClick: clear} : {text: 'Clear search', onClick: clearSearch};
@@ -252,7 +252,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
             const group = new SettingGroup(note.createDiv({cls: 'library-finish-group library-lens-format'}));
             group.addSetting(setting => { setting.setName('Show as').addDropdown(d => {
                 d.selectEl?.setAttribute('aria-label', 'Show as');
-                for (const [key, label] of [['posters', 'Library · Posters'], ['list', 'Library · List'], ['cards', 'Base · Cards'], ['table', 'Base · Table']]) d.addOption(key, label);
+                for (const [key, label] of [['posters', 'Indy · Posters'], ['list', 'Indy · List'], ['cards', 'Base · Cards'], ['table', 'Base · Table']]) d.addOption(key, label);
                 d.setValue(state.layout).onChange(v => { state.layout = v; render(); });
             }); });
             group.addSetting(setting => { setting.setName('Show up to').addDropdown(d => {
@@ -319,7 +319,7 @@ export function renderLibraryLens(root: HTMLElement, file: TFile, def: MediaDef,
                     .map(token => describeToken(token, schema));
                 warning.hidden = !omitted.length;
                 warning.setText(omitted.length ? `This Base leaves out ${omitted.map(label => `“${label}”`).join(', ')}. This Base may include more titles.` : '');
-                details.setText(out.baseSummary ?? 'This Library widget keeps the query, filters and sort. It leaves out grouping.');
+                details.setText(out.baseSummary ?? 'This Indy widget keeps the query, filters and sort. It leaves out grouping.');
                 details.hidden = !details.textContent;
                 mechanics.hidden = !out.baseDetails;
                 explanation.setText(out.baseDetails ?? '');

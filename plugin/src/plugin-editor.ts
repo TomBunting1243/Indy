@@ -428,7 +428,7 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
     plugin.registerObsidianProtocolHandler('jack-library', params => {
         void plugin.editorSurfaces
             .dispatch(params, () => plugin.app.vault.getName())
-            .catch(() => new obsidian.Notice("Library couldn't open that link · interface unavailable"));
+            .catch(() => new obsidian.Notice("Indy couldn't open that link · interface unavailable"));
     });
     const suggest = new LibraryEditorSuggest(plugin.app, plugin.index, {
         images: bridge.api.images,

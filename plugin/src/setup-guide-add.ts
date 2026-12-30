@@ -343,7 +343,7 @@ export function mountGuideAdd(parent: HTMLElement, ctx: GuideContext): void {
             }
             if (local) return ctx.hint('Choose a saved title to change its status.');
             if (matches.some(match => match.id === 'movie' && !match.inLibrary)) {
-                return ctx.hint('Library makes a note for each title. Choose Hitchcock’s Vertigo (1958).');
+                return ctx.hint('Indy makes a note for each title. Choose Hitchcock’s Vertigo (1958).');
             }
             ctx.hint(matches.length === 1 ? 'Choose ' + guideBase(matches[0]) + '.' : 'Select a title and choose where it belongs.');
         }

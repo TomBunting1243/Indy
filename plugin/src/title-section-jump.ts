@@ -175,7 +175,7 @@ export function registerTitleSectionJump(plugin: LibraryPlugin, current: () => b
         const rows = targets();
         if (!rows.length) {
             new Notice(titleShortcuts(kind, settings.layouts[kind]).length
-                ? 'No matching section headings in this note.' : 'Choose section shortcuts in Library settings.');
+                ? 'No matching section headings in this note.' : 'Choose section shortcuts in Indy settings.');
             return;
         }
         const list = new Menu(), action = mounted?.action;

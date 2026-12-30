@@ -129,10 +129,10 @@ async function createPage(app: App, name: string, path: string, page: LibraryPag
     const validHome = await verified();
     if (!active()) return null;
     if (!validHome) {
-        new Notice('Open or create Library Home before adding this page.');
+        new Notice('Open or create Indy home before adding this page.');
         return null;
     }
-    if (!await confirmAction(app, {title: `Create ${name}?`, body: `Library will create ${path} and open it.`, cta: 'Create page'}) || !active()) return null;
+    if (!await confirmAction(app, {title: `Create ${name}?`, body: `Indy will create ${path} and open it.`, cta: 'Create page'}) || !active()) return null;
     const bytes = libraryPageBytes(page);
     let created: TFile;
     const release = await reserveCreationPaths(app, [path]);

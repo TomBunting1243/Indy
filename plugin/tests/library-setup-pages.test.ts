@@ -83,7 +83,7 @@ it('preselects only Home and assigned collections, and writes just the confirmed
     expectAddCue(panel, addHelp);
     expect(find('Choose more pages')).toBeDefined();
     expect(panel.querySelector('.library-page-status.is-success .library-receipt-icon')?.getAttribute('aria-hidden')).toBe('true');
-    expect(panel.querySelector('.library-setup-reminder')?.textContent).toContain('Library: Open handbook');
+    expect(panel.querySelector('.library-setup-reminder')?.textContent).toContain('Indy: Open handbook');
     expect(panel.querySelector('details')?.open).toBe(false);
     expect(panel.textContent).toContain('Google Books covers stay online.');
     expect(panel.textContent).toContain('Download current poster');

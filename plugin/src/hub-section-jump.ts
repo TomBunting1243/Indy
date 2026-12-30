@@ -117,7 +117,7 @@ export async function jumpHubSection(app: App, file: TFile, view: MarkdownView, 
                 if (!owns()) return;
                 headings = app.metadataCache.getFileCache(file)?.headings ?? [];
             }
-            if (!headings.length) {new Notice('Library couldn’t find the page headings. Try again.'); return;}
+            if (!headings.length) {new Notice('Indy couldn’t find the page headings. Try again.'); return;}
         }
         const destination = section.key === 'lenses' ? searchTarget(file.path, view.getViewData(), headings) : section.heading;
         const targets = headings.filter(item => item.level === 2 && item.heading === destination);

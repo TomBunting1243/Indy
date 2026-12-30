@@ -516,7 +516,7 @@ export class ListAddSheet extends MobileModal {
         this.playlists = undefined;
         this.choices = [];
         if (this.medium === 'tv' && !tvAccess) {
-            this.error = 'Library: the selected TV folder is unavailable';
+            this.error = 'The selected TV folder is unavailable';
             this.sync();
             return;
         }

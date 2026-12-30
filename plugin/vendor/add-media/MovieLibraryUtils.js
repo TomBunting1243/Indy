@@ -356,7 +356,7 @@ async function replaceExistingMovie(host, file, payload, options) {
         // Only recovery of this already-started scoped group can outlive its owner.
         const detached = scoped && (mode === "rollback" || mode === "retry");
         if ((!detached && options.active?.() === false) || !atCapturedPath(doc)) {
-            throw new Error("Movie Add: note moved, was replaced, or Library closed.");
+            throw new Error("Movie Add: note moved, was replaced, or Indy closed.");
         }
         if (!scoped) return;
         if (mode === "write") {

@@ -99,8 +99,8 @@ it("keeps the guide local and restores focus, scroll and native controls", () =>
         "https://www.themoviedb.org/settings/api", "https://dev.twitch.tv/console/apps", "https://developers.google.com/books/docs/v1/using",
     ]);
     expect(content.textContent).toContain("v3 API Key");
-    expect(content.textContent).toContain("Library sends it to TMDB with movie and TV requests.");
-    expect(content.textContent).toContain("Library sends both to Twitch for an access token. IGDB receives the token and Client ID with game requests.");
+    expect(content.textContent).toContain("Indy sends it to TMDB with movie and TV requests.");
+    expect(content.textContent).toContain("Indy sends both to Twitch for an access token. IGDB receives the token and Client ID with game requests.");
     expect(content.textContent).toContain("Linking checks that Obsidian has a value.");
     expect(content.textContent).toContain("Twitch Client ID goes in Secret");
     expect(button("Done").hidden).toBe(true);
@@ -117,9 +117,9 @@ it("confirms only secret IDs, handles refusals and ignores stale pickers", () =>
     const {app, rows, controls, setSecret, done, save, dispose, deactivate} = setup();
     expect(rows.mock.calls.flat()).toEqual(["TMDB API key","IGDB client ID","IGDB client secret","Google Books API key","Where keys are kept"]);
     const storage = (rows.mock.contexts.at(-1) as Setting).desc;
-    expect(storage).toContain("Library saves only the secret ID on this device. Links take effect immediately.");
-    expect(storage).toContain("Unlink stops Library from using the key here and leaves it in Obsidian.");
-    expect(document.body.textContent).toContain("You can link keys later in Settings → Library.");
+    expect(storage).toContain("Indy saves only the secret ID on this device. Links take effect immediately.");
+    expect(storage).toContain("Unlink stops Indy from using the key here and leaves it in Obsidian.");
+    expect(document.body.textContent).toContain("You can link keys later in Settings → Indy.");
     expect(button("Link…").getAttribute("aria-label")).toBe("Link TMDB API key");
     const unlink = button("Unlink");
     expect(unlink.hidden).toBe(true);
@@ -163,7 +163,7 @@ it.each([
     expect(intro.textContent).toContain("You can add titles by hand. No key needed.");
     expect(intro.textContent).toContain("Add without lookup (Manual on smaller screens).");
     expect(intro.textContent?.includes("Open Library works without a key.")).toBe(assigned.some(medium => medium === "book"));
-    expect(intro.textContent).toContain("You can link keys later in Settings → Library.");
+    expect(intro.textContent).toContain("You can link keys later in Settings → Indy.");
     expect(document.querySelector(".ls-stage-heading")?.textContent).toBe(
         {movie: "Vertigo", tv: "The Twilight Zone", game: "A Short Hike", book: "The Hobbit"}[assigned[0]]);
     const keys = document.querySelector<HTMLDetailsElement>("details.metadata-keys")!;
@@ -192,7 +192,7 @@ it.each([
     expect(reopened).not.toBe(original);
     original.change?.("saved-id");
     help.click();
-    expect(document.body.textContent?.includes("For daily episode checks, turn on Check for new TV episodes in Settings → Library → Metadata services.")).toBe(assigned.some(medium => medium === "tv"));
+    expect(document.body.textContent?.includes("For daily episode checks, turn on Check for new TV episodes in Settings → Indy → Metadata services.")).toBe(assigned.some(medium => medium === "tv"));
     expect(document.links.length).toBe(3);
     expect(button("Continue").hidden).toBe(true);
     reopened.change?.("saved-id");

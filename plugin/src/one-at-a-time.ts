@@ -129,10 +129,10 @@ function reason(error: unknown, specific?: OneAtATimeSpec<unknown>['failureMessa
         case 'Library: check Queue Position before changing this game.': return 'Check Queue Position before changing this game.';
         case 'Library: selected Game folder settings changed': return 'Your Games folder settings changed. Reopen Sort played games.';
         case 'Library: selected Game folder is unavailable':
-        case 'Library: selected Game folder moved or was replaced': return 'Can’t access the Games folder. Check your folder choice in Library settings.';
+        case 'Library: selected Game folder moved or was replaced': return 'Can’t access the Games folder. Check your folder choice in Indy settings.';
         case 'Library: selected Movie folder settings changed': return 'Your Movies folder settings changed. Reopen Seen.';
         case 'Library: selected Movie folder is unavailable':
-        case 'Library: selected Movie folder moved or was replaced': return 'Can’t access the Movies folder. Check your folder choice in Library settings.';
+        case 'Library: selected Movie folder moved or was replaced': return 'Can’t access the Movies folder. Check your folder choice in Indy settings.';
         case 'Library: the Game moved or was replaced': return 'The game moved or was replaced. Reopen Sort played games.';
         case 'Library: the watch source changed; check again': return 'Watched on changed. Check the note before choosing where you watched.';
         case 'Library: the note changed; check again': return 'The note changed. Review it before making more changes.';

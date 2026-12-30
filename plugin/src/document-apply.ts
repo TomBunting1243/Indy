@@ -197,7 +197,7 @@ function checkPanes(expected: ReadonlyMap<WorkspaceLeaf, Pane>, current: Readonl
 }
 
 function linksTo(links: App['metadataCache']['resolvedLinks'], path: string) {
-    if (!links) throw new ArrangementError('Library couldn’t verify the notes that link here. Check this note’s backlinks.');
+    if (!links) throw new ArrangementError('Indy couldn’t verify the notes that link here. Check this note’s backlinks.');
     const readers: Readers = new Map();
     for (const source in links) {
         if (source === path || !Object.hasOwn(links, source)) continue;
@@ -213,7 +213,7 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     const images = batches.get(batch)!;
     const {vault, workspace, metadataCache} = app;
     if (!(file instanceof TFile) || protectedPath(file.path) || isResearchRunPath(file.path) || isTrackingPath(file.path)) {
-        throw new ArrangementError('Library can’t rearrange this note. Choose another note.');
+        throw new ArrangementError('Indy can’t rearrange this note. Choose another note.');
     }
     const adapter = vault.adapter;
     const target = identify(file);
@@ -259,7 +259,7 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
     const after = transform(before);
     if (typeof after !== 'string' || after.includes('\0') || decoder.decode(encoder.encode(after)) !== after ||
         before.startsWith('\uFEFF') !== after.startsWith('\uFEFF')) {
-        throw new ArrangementError('Library couldn’t preserve the Markdown encoding. Check the note before rearranging it.');
+        throw new ArrangementError('Indy couldn’t preserve the Markdown encoding. Check the note before rearranging it.');
     }
     check(target, generation, panes);
 
@@ -305,8 +305,8 @@ export async function previewArrangement(app: App, file: TFile, transform: (befo
             generations.set(file, {});
             throw Object.assign(
                 new ArrangementError(action === 'Undo'
-                    ? 'Library couldn’t confirm Undo. Check this note before making more edits.'
-                    : 'Library couldn’t confirm the layout change. Check this note before making more edits.'),
+                    ? 'Indy couldn’t confirm Undo. Check this note before making more edits.'
+                    : 'Indy couldn’t confirm the layout change. Check this note before making more edits.'),
                 {hasPartialWrites: true, uncertainPaths: [path]},
             );
         }

@@ -93,7 +93,7 @@ describe('theater film inventory and search',()=>{
   expect(h.writes).toEqual([]);
  });
  it.each([
-  ['unavailable','The Movies folder is unavailable. Check Media folders in Settings → Library.'],
+  ['unavailable','The Movies folder is unavailable. Check Media folders in Settings → Indy.'],
   ['unknown','Couldn’t read the Movies folder. Try again.'],
   ['empty','No films available to log.'],
  ])('distinguishes an %s inventory without falling back or rescanning',async(state,message)=>{

@@ -154,7 +154,7 @@ async function refreshPerson(app: App, file: TFile, current: ReferenceHeaderGuar
     try {
         const outcome = await runPersonGenerator(app, file, undoNotice, current);
         if (!current()) return;
-        if (outcome === 'missing') undoNotice('Couldn’t refresh · Library is unavailable');
+        if (outcome === 'missing') undoNotice('Couldn’t refresh · Indy is unavailable');
         if (outcome === 'not-found') undoNotice('Couldn’t find that person on TMDB');
     } catch {if (current()) undoNotice('Couldn’t refresh from TMDB');}
 }

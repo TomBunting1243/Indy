@@ -377,6 +377,6 @@ export function seenAttention(deps: SeenDeps): Array<{text: string; open: () => 
                 ];
             },
         });
-        };const now=chunkNow<QuickChunk>('quick-sheet');if(now)open(now);else void loadChunk<QuickChunk>('quick-sheet').then(open).catch(()=>{if(deps.active?.()!==false)new Notice('Library is still loading · try again in a moment');});
+        };const now=chunkNow<QuickChunk>('quick-sheet');if(now)open(now);else void loadChunk<QuickChunk>('quick-sheet').then(open).catch(()=>{if(deps.active?.()!==false)new Notice('Indy is still loading · try again in a moment');});
     }}];
 }

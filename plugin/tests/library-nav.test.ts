@@ -85,7 +85,7 @@ describe('Library jump', () => {
     });
     it('models Home and four media destinations in order, four counts and only the current check', () => {
         const model = libraryMenuModel(file.path, counts);
-        expect(model.map(item => item.label)).toEqual(['Library', 'Movies', 'TV', 'Books', 'Games']);
+        expect(model.map(item => item.label)).toEqual(['Indy', 'Movies', 'TV', 'Books', 'Games']);
         expect(model.map(item => item.count)).toEqual([undefined, 2, 2, 2, 2]);
         expect(model.filter(item => item.checked).map(item => item.label)).toEqual(['TV']);
         expect(counts.rows).toHaveBeenCalledTimes(4);
@@ -93,7 +93,7 @@ describe('Library jump', () => {
     });
     it('never asks for rows or displays zero while the index is loading', () => {
         const model = libraryMenuModel(file.path, {...counts, isReady: false});
-        expect(model.map(item => item.label)).toEqual(['Library', 'Movies', 'TV', 'Books', 'Games']);
+        expect(model.map(item => item.label)).toEqual(['Indy', 'Movies', 'TV', 'Books', 'Games']);
         expect(model.every(item => item.count === undefined)).toBe(true);
         expect(counts.rows).not.toHaveBeenCalled();
     });
@@ -110,6 +110,7 @@ describe('Library jump', () => {
         const plugin = {addCommand: vi.fn(), registerEvent: vi.fn(), register: (fn: () => void) => cleanup.push(fn)};
         registerLibraryNav(plugin as unknown as Plugin, typed, counts);
         expect(plugin.addCommand.mock.calls.map(([command]) => command.id)).toEqual(['open-library', 'open-movies', 'open-tv', 'open-books', 'open-games']);
+        expect(plugin.addCommand.mock.calls.map(([command]) => command.name)).toEqual(['Open Indy home', 'Open Movies', 'Open TV', 'Open Books', 'Open Games']);
         for (const [command] of plugin.addCommand.mock.calls) {
             expect(command.checkCallback).toBeUndefined();
             app.vault.getFileByPath.mockReturnValue(new TFile(MEDIA_LIBRARIES.find(item => item.id === command.id)!.path));
@@ -276,7 +277,7 @@ describe('Hub title jump', () => {
             title.focus(); button.dispatchEvent(new Event('pointerdown', {bubbles: true})); button.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); button.focus(); button.click();
             expect(parentInput).not.toHaveBeenCalled(); expect(document.activeElement).toBe(button);
             expect(menus.at(-1)?.entries.filter(item => item.checked).map(item => item.title.trim())).toEqual([hub.file.path === file.path ? 'TV  2' : 'Movies  2']);
-            expect(menus.at(-1)?.entries.map(item => item.title.trim())).toEqual(['Library', 'Movies  2', 'TV  2', 'Books  2', 'Games  2']);
+            expect(menus.at(-1)?.entries.map(item => item.title.trim())).toEqual(['Indy', 'Movies  2', 'TV  2', 'Books  2', 'Games  2']);
             title.focus(); title.textContent = 'Renamed'; expect(document.activeElement).toBe(title); expect(title.nextElementSibling).toBe(button);
         }
     });

@@ -211,7 +211,7 @@ class MatchPicker extends MobileSuggestModal<Candidate> {
             const results = await this.search(query.trim() || this.initial);
             return results.filter(row => providerNumber(row.id) !== undefined && row.title.trim());
         } catch {
-            new Notice('Couldn’t search ' + this.source + '. Check Library settings and try again.');
+            new Notice('Couldn’t search ' + this.source + '. Check Indy settings and try again.');
             return [];
         }
     }
@@ -436,7 +436,7 @@ export async function openTitleUpdate(app: App, edits: ProductionEdits | FolderP
         await note.verify();
         let data: TmdbDetails | IgdbGame | null;
         try {data = await provider.details(picked.id);}
-        catch {throw new Error('Couldn’t check ' + source + '. Check Library settings and try again.');}
+        catch {throw new Error('Couldn’t check ' + source + '. Check Indy settings and try again.');}
         await note.verify();
         if (!data) throw new Error('The provider has no information for that ID.');
         return titleMetadataPlan(note, kind, picked.id, data, tvToday(), app.vault);

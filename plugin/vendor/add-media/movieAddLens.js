@@ -335,7 +335,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
         /* -------------------------------------------------------- writing */
         // The preview writer keeps its own Undo receipt.
         const previewWriter = options.target === "preview" ? app.plugins?.getPlugin?.("jack-library")?.movies : null;
-        if (options.target === "preview" && !previewWriter) throw new Error("Enable Library to add movie previews.");
+        if (options.target === "preview" && !previewWriter) throw new Error("Enable Indy to add movie previews.");
         const writePreview = async (movie, status, completion, snapshotDetails) => {
 
             const details = movie.manual ? { title: movie.title } : await movieProvider("details").details("movie", Number(movie.id));
@@ -704,7 +704,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 if (!scoped) throw error;
                 // Leave the step mounted so Back and Escape can still return to the picker.
                 needsReopen = true;
-                container.createDiv({ text: "The Movies folder is unavailable. Check it in Library settings and reopen Add movie.", attr: { role: "alert" } });
+                container.createDiv({ text: "The Movies folder is unavailable. Check it in Indy settings and reopen Add movie.", attr: { role: "alert" } });
                 step?.setPrimary(null, false);
                 return;
             }
@@ -1415,8 +1415,8 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
     } catch (error) {
         console.error("Library: Add movie failed");
         new tp.obsidian.Notice(error?.message === "Library: media folder settings are not confirmed"
-            ? "Confirm your collection folders in Library settings before opening Add movie."
-            : "Couldn’t open Add movie. Check the Movies folder in Library settings.");
+            ? "Confirm your collection folders in Indy settings before opening Add movie."
+            : "Couldn’t open Add movie. Check the Movies folder in Indy settings.");
         return null;
     }
 }

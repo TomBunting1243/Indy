@@ -103,7 +103,7 @@ it.each([false, true])('distinguishes Pin guidance, unavailable, pending and fil
     };
     await empty('   ', guidance);
     expect(search.searchAll).not.toHaveBeenCalled();
-    await empty('  KIND:movie North', 'The Movies folder is unavailable. Check Media folders in Settings → Library.');
+    await empty('  KIND:movie North', 'The Movies folder is unavailable. Check Media folders in Settings → Indy.');
     await empty('North', 'Indexing your library…');
     search.searchPending.mockReturnValue(false);
     await empty('North', 'No matching titles.');

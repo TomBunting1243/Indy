@@ -7,7 +7,7 @@ import type {LibraryEditorSuggest, LibraryEditorSuggestion} from './editor-sugge
 // The expansion count is bounded by the search limit and may still be growing.
 type SearchItem = LibraryEditorSuggestion | {kind: 'all'; total: number};
 const SHOWN = 20, CEILING = 500;
-const MOVIE_FOLDER_UNAVAILABLE = 'The Movies folder is unavailable. Check Media folders in Settings → Library.';
+const MOVIE_FOLDER_UNAVAILABLE = 'The Movies folder is unavailable. Check Media folders in Settings → Indy.';
 const movieQuery = (query: string): boolean => /^\s*kind:movie(?:\s|$)/iu.test(query);
 
 export function searchEmptyText(query: string, search: Pick<LibraryEditorSuggest, 'movieFolderUnavailable' | 'searchPending'>): string {

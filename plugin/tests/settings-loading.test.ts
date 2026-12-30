@@ -22,8 +22,8 @@ it.each(['cold','hot','refresh'])('reports %s load failure without diagnostics a
     tab.display();
     if(mode==='refresh') tab.refresh();
     await vi.waitFor(()=>expect(tab.containerEl.textContent).toBe(mode==='cold'
-        ? 'This version of Obsidian can’t load Library settings. Update Obsidian and try again.'
-        : 'Library settings couldn’t load. Close and reopen Settings to try again.'));
+        ? 'This version of Obsidian can’t load Indy settings. Update Obsidian and try again.'
+        : 'Indy settings couldn’t load. Close and reopen Settings to try again.'));
     tab.hide();
     loader.chunkNow.mockReturnValue({SettingsPanel:class {display(){tab.containerEl.setText('Recovered');}}});
     tab.display();

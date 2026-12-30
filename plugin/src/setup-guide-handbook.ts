@@ -27,8 +27,8 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('add', 'movie', {add: createPractice().add}),
         more: 'How do I add my own movies?',
         details: [
-            'Choose a Movies folder in *Library: Set up collections*. Run *Library: Add movie* and choose *Add without lookup* (*Manual* on smaller screens).',
-            'For credits and artwork, link TMDB in *Settings → Library → Metadata services*. Searches can send text as you type.',
+            'Choose a Movies folder in *Indy: Set up collections*. Run *Indy: Add movie* and choose *Add without lookup* (*Manual* on smaller screens).',
+            'For credits and artwork, link TMDB in *Settings → Indy → Metadata services*. Searches can send text as you type.',
             'TV uses the same key. Games use IGDB. For books, Open Library needs no key.',
         ],
     },
@@ -43,7 +43,7 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('note', 'game'),
         more: 'What other statuses can I use?',
         details: [
-            '*Where is Wishlist?* Turn on *Wishlist for books and games* in Settings → Library → Collections.',
+            '*Where is Wishlist?* Turn on *Wishlist for books and games* in Settings → Indy → Collections.',
             'Choose *Start playing…* on the game note. The status changes to *In progress*. Find the game under *Playing* in Games.',
             'Choose *Finished* to record a finish. *End and move* marks the playthrough as abandoned.',
         ],
@@ -59,9 +59,9 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('note', 'tv'),
         more: 'How do I log movies, books and games?',
         details: [
-            'Movie · Run *Library: Log viewing…* to record a date and grade.',
-            'Book · Run *Library: Update progress…* and enter your current page.',
-            'Game · During a playthrough, run *Library: Log session…*. Enter *0.5* hours for half an hour.',
+            'Movie · Run *Indy: Log viewing…* to record a date and grade.',
+            'Book · Run *Indy: Update progress…* and enter your current page.',
+            'Game · During a playthrough, run *Indy: Log session…*. Enter *0.5* hours for half an hour.',
         ],
     },
     {
@@ -75,14 +75,14 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('note', 'game'),
         more: 'Where do posters and covers go?',
         details: [
-            'Viewing an online image can contact its host. Use *Library: Page actions… → Download current poster* to keep a supported image in *Artwork/* beside the note.',
-            'For future additions, enable *Download posters for new titles* in Settings → Library → Metadata services. Google Books covers and movie stills stay online.',
+            'Viewing an online image can contact its host. Use *Indy: Page actions… → Download current poster* to keep a supported image in *Artwork/* beside the note.',
+            'For future additions, enable *Download posters for new titles* in Settings → Indy → Metadata services. Google Books covers and movie stills stay online.',
         ],
     },
     {
         title: 'Find titles again', compact: 'Search', icon: 'search', scene: 'book',
         steps: [
-            'Run *Library: Search* in the command palette.',
+            'Run *Indy: Search* in the command palette.',
             'Search for *The Hobbit* and open the book by J.R.R. Tolkien.',
             'Check the edition and your current page.',
         ],
@@ -90,7 +90,7 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('search', undefined, {search: 'The Hobbit'}),
         more: 'How do I find my queue?',
         details: [
-            'Run *Library: Open Now* for current and queued titles. In *Library: Search*, try *kind:movie,game status:Queue* for queued movies and games.',
+            'Run *Indy: Open Now* for current and queued titles. In *Indy: Search*, try *kind:movie,game status:Queue* for queued movies and games.',
             'Save a search to follow changing results. Use a playlist to keep a handpicked list in your own order.',
         ],
     },
@@ -105,7 +105,7 @@ const chapters: Chapter[] = [
         tryIt: ctx => ctx.go('note', 'book'),
         more: 'Why is Undo unavailable?',
         details: [
-            'In your vault, *Library: Recent changes* lists eligible changes from this session on this device. Later edits can block Undo.',
+            'In your vault, *Indy: Recent changes* lists eligible changes from this session on this device. Later edits can block Undo.',
         ],
     },
 ];

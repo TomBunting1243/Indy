@@ -39,7 +39,7 @@ export function bindDocumentDefaults(app: App, read: () => DocumentDefaults | un
 }
 export function defaultFor(app: App, kind: DocumentKind): DocumentTemplate | undefined {
     const template = readers.get(app)?.read()?.[kind];
-    if (template?.revision === 0) throw Error('Check the saved note template in Library settings.');
+    if (template?.revision === 0) throw Error('Check the saved note template in Indy settings.');
     return template;
 }
 export function writesPlainTitles(app: App): boolean {

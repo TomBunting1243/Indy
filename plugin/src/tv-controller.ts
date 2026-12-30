@@ -30,6 +30,6 @@ export class TvController extends Component {
     menu(_menu: Menu, _file: TFile): boolean {return false;}
     updateMenu(_menu: Menu, _file: TFile): void {}
     setStatus(_file: TFile, _status: string): Promise<void> {
-        return Promise.reject(new Error('This older Library block is unavailable.'));
+        return Promise.reject(new Error('This older Indy block is unavailable.'));
     }
 }

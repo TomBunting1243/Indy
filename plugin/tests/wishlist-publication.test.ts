@@ -52,7 +52,7 @@ describe('Wishlist publication', () => {
             const {writer, request, writes} = setup(medium);
             const error: unknown = await writer.prepare(request(1)).then(() => null, reason => reason);
             expect(error).toBeInstanceOf(Error);
-            expect(failureMessage(error, 'No change')).toBe('Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.');
+            expect(failureMessage(error, 'No change')).toBe('Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy.');
             expect(writes).toEqual([]);
         });
         it(medium + ' rechecks a prepared draft after settings change and at the final publication step', async () => {

@@ -1,7 +1,7 @@
 import {Setting} from 'obsidian';
 import type {LibraryMotionPreference} from './motion-preference';
 
-const description = 'Skip animations and fades in Library on this device. Your system’s reduced motion setting still applies.';
+const description = 'Skip animations and fades in Indy on this device. Your system’s reduced motion setting still applies.';
 
 export function mountMotionSetting(parent: HTMLElement, preference: LibraryMotionPreference, root = parent): () => void {
     const releaseDocument = preference.bindSettings(parent.ownerDocument);

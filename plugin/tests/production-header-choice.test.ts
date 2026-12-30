@@ -154,7 +154,7 @@ describe('the ordinary page header choice', () => {
         (when === 'before' ? h.rejectBefore : h.rejectAfter).add(1);
         h.click();
         await vi.waitFor(() => h.expectHeaderWarning(
-            'Library reloaded settings after a save error. Check the page header switch.'));
+            'Indy reloaded settings after a save error. Check the page header switch.'));
         expect(h.processes()).toBe(1);
         expect(h.writes).toHaveLength(when === 'before' ? 0 : 1);
         expect(h.plugin.settings.productionHeader).toBe(when === 'before');
@@ -171,7 +171,7 @@ describe('the ordinary page header choice', () => {
         h.plugin.loadData.mockRejectedValueOnce(Error('sensitive adapter detail'));
         h.click();
         await vi.waitFor(() => h.expectHeaderWarning(
-            'Library couldn’t confirm the page header change. Reload Library and check the setting.'));
+            'Indy couldn’t confirm the page header change. Reload Indy and check the setting.'));
         expect(JSON.stringify(Notice.shown)).not.toContain('sensitive');
         expect(h.toggle().getValue()).toBe(true);
         expect(h.plugin.settings.productionHeaderChosen).toBeUndefined();

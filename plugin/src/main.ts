@@ -344,7 +344,7 @@ export default class LibraryPlugin extends Plugin {
     private artSourcePromise?: Promise<ArtSources>;
     private defaultArtSources(): Promise<ArtSources> {
         return (this.artSourcePromise ??= loadChunk<LibraryViews>('library-views').then(chunk => {
-            if (!this.api) throw new Error('Library is still loading');
+            if (!this.api) throw new Error('Indy is still loading');
             return chunk.createArtSources(this.app, this.api.providers);
         }));
     }
@@ -463,7 +463,7 @@ export default class LibraryPlugin extends Plugin {
             () => this.runtimeReady,
             () => this.openListAdd(),
             () => {
-                new obsidian.Notice('Library: could not open this interface. Try again.');
+                new obsidian.Notice('Indy: could not open this interface. Try again.');
             }
         );
         this.loadMs = performance.now() - start;
@@ -587,7 +587,7 @@ export default class LibraryPlugin extends Plugin {
                     root.empty();
                     root.createDiv({
                         cls: 'library-dashboard-error',
-                        text: 'Library couldn’t draw this lens · ' + (error instanceof Error ? error.message : 'unavailable')
+                        text: 'Indy couldn’t draw this lens · ' + (error instanceof Error ? error.message : 'unavailable')
                     });
                 });
         });
@@ -632,7 +632,7 @@ export default class LibraryPlugin extends Plugin {
             owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt, entry === 'handbook');
             attempt?.shown();
         }).catch(() => {
-            if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice('Couldn’t open Library setup. Try again.');
+            if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice('Couldn’t open Indy setup. Try again.');
             release();
         });
     }

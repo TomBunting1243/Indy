@@ -162,7 +162,7 @@ describe('opt-in Movie scope at the Library host', () => {
         expect(h.roots()).toEqual([h.selected]);
 
         await h.refresh(explicit(undefined));
-        expect(await h.render('kind:movie')).toMatchObject({titles: [], empty: 'The Movies folder is unavailable. Check Media folders in Settings → Library.'});
+        expect(await h.render('kind:movie')).toMatchObject({titles: [], empty: 'The Movies folder is unavailable. Check Media folders in Settings → Indy.'});
         expect((await h.render('')).titles).toEqual(['Other Book', 'Other Game', 'Other Show']);
         expect(h.roots()).toEqual([]);
 

@@ -26,7 +26,7 @@ export function offerPlaylist(entry: Entry) {
     let unchanged: (() => boolean) | undefined, applied = 0;
     const current = (writing = false, created?: TFile, verified?: ReadonlySet<TFile>) => {
         try {
-            if (!active()) return refuse('Library closed.');
+            if (!active()) return refuse('Indy closed.');
             if (!entry.current()) return refuse(entry.failureReason?.() || 'The search changed.');
             if (entry.pending(created)) return refuse('The library is indexing titles.');
             const count = writing ? verified?.size ?? 0 : 0;

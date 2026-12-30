@@ -23,7 +23,7 @@ const imageSlot = (kind: DocumentKind, id: string) => kind === 'movie' && id ===
 const hubMarker = /^```library\r?\nview (?:Resources\/Views\/)?media-hub(?:\/view\.js)?[ \t]+(\{[^\n]+\})[ \t]*\r?\n```(?=\r?\n|$)/u;
 const placement = (id: string) => '```library\nview document-block ' + JSON.stringify({block:id}) + '\n```';
 const slot = (id: string, text: string) => `<!-- folio-slot:${id} -->\n\n${text ? text + '\n\n' : ''}<!-- /folio-slot:${id} -->`;
-const ambiguous = () => new DocumentIssue('Library can’t separate these sections safely. Check the headings and Markdown blocks.');
+const ambiguous = () => new DocumentIssue('Indy can’t separate these sections safely. Check the headings and Markdown blocks.');
 const trimBreaks = (text: string) => text.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/gu,'');
 const derived = (kind: DocumentKind): readonly string[] => indexKind(kind) ? [] : DERIVED_BLOCKS[kind];
 /** Index notes also accept spaces after either delimiter. Never inventory YAML comments as headings. */
@@ -276,7 +276,7 @@ export function prepareNewNote(app: App, kind: DocumentKind, source: string, tit
     const plain = !indexKind(kind) && writesPlainTitles(app);
     const result = saved ? compileDocument(kind,saved.body,source,title,plain).content : plain ? plainNewTitle(source) : source;
     if (plain && /^ {0,3}(?:```|~~~)[ \t]*(?:library|base)\b/imu.test(result)) {
-        throw new DocumentIssue('This title contains a Library or Bases block. Check the Markdown before adding it in plain Markdown mode.');
+        throw new DocumentIssue('This title contains an Indy or Bases block. Check the Markdown before adding it in plain Markdown mode.');
     }
     return plain ? reconcileMarkdownGrade(app,result,result,true) : result;
 }

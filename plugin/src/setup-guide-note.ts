@@ -34,7 +34,7 @@ function headlineFacts(item: Item): string[] {
 function identity(header: HTMLElement, ctx: GuideContext) {
     const {example: item, signal} = ctx;
     const {id, medium, title, year, creator, favorite} = item;
-    const crumbs = header.createEl('nav', {cls: 'library-header-crumbs', attr: {'aria-label': 'Library navigation'}});
+    const crumbs = header.createEl('nav', {cls: 'library-header-crumbs', attr: {'aria-label': 'Indy navigation'}});
     for (const name of guideFolder(medium).split('/')) {
         if (crumbs.childElementCount) crumbs.createSpan({cls: 'lh-sep', text: '›'});
         crumbs.createSpan('lh-crumb').createSpan({cls: 'lh-crumb-label', text: name});

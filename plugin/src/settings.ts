@@ -140,8 +140,8 @@ export class LibrarySettingTab extends PluginSettingTab {
         this.panel?.hide();
         this.panel = null;
         this.containerEl.setText(typeof DecompressionStream !== "function"
-            ? "This version of Obsidian can’t load Library settings. Update Obsidian and try again."
-            : "Library settings couldn’t load. Close and reopen Settings to try again.");
+            ? "This version of Obsidian can’t load Indy settings. Update Obsidian and try again."
+            : "Indy settings couldn’t load. Close and reopen Settings to try again.");
     }
 
     refresh() {

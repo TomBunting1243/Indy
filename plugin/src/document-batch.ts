@@ -34,8 +34,8 @@ function failure(path: string, error: unknown): BatchRow {
     const uncertain = !!error && typeof error === 'object' && 'hasPartialWrites' in error && error.hasPartialWrites === true;
     return {path, status: uncertain ? 'uncertain' : 'skipped',
         reason: error instanceof DocumentIssue ? error.message : uncertain
-            ? 'Library couldn’t confirm the change. Check this note before making more edits.'
-            : 'Library couldn’t check this note. Review its Markdown.'};
+            ? 'Indy couldn’t confirm the change. Check this note before making more edits.'
+            : 'Indy couldn’t check this note. Review its Markdown.'};
 }
 
 // Report one count for the complete selection. Never attempt a second write
@@ -113,7 +113,7 @@ export async function previewBatch(plugin: LibraryPlugin, kind: DocumentKind, fi
     for (const {file, path} of selected) {
         if (operation.stopped()) throw new DocumentIssue('Preview canceled. No notes changed.');
         try {
-            if (!eligible.has(file) || file.path !== path || !alive()) throw new DocumentIssue('Library couldn’t confirm this selection. Choose the note again.');
+            if (!eligible.has(file) || file.path !== path || !alive()) throw new DocumentIssue('Indy couldn’t confirm this selection. Choose the note again.');
             const plan = await planForNote(plugin, kind, file, body, alive, batch);
             const {before, after, preserved, changes} = plan;
             if (plan.path !== path) throw new DocumentIssue('The note moved. Choose it again.');

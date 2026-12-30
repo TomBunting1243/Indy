@@ -911,9 +911,9 @@ function checkupFailure(error: unknown): string | undefined {
     if ('hasPartialWrites' in error || 'uncertainPaths' in error) return;
     switch (error.message) {
         case 'Library: selected Books folder is unavailable':
-            return 'Can’t access the Books folder. Check your folder choice in Library settings.';
+            return 'Can’t access the Books folder. Check your folder choice in Indy settings.';
         case 'Library: selected Books folder moved or was replaced':
-            return 'The Books folder moved or was replaced. Check your folder choice in Library settings.';
+            return 'The Books folder moved or was replaced. Check your folder choice in Indy settings.';
         case 'Library: selected Books folder settings changed':
             return 'Your Books folder settings changed. Reopen Checkup.';
         case 'Library: the note moved or the action expired · reopen Checkup':
@@ -937,7 +937,7 @@ function checkupFailure(error: unknown): string | undefined {
         case 'Media frontmatter needs review':
             return 'Check the properties in these notes, then reopen Checkup.';
         case 'Library: collection unavailable · reopen Checkup':
-            return 'Can’t access this collection. Check its folder in Library settings.';
+            return 'Can’t access this collection. Check its folder in Indy settings.';
         case 'Library: links are still updating; check again':
             return 'Obsidian is still updating links. Reopen Checkup when it finishes.';
         case 'Library: link positions changed; check again':
@@ -1054,7 +1054,7 @@ export class CheckupLedger extends MobileModal {
         }
         for (const path of incomplete) {
             rows++;
-            group.addSetting(setting => {setting.settingEl.createSpan({cls: 'library-checkup-error', text: 'Couldn’t check ' + path + '. Check your folder choices in Library settings.'});});
+            group.addSetting(setting => {setting.settingEl.createSpan({cls: 'library-checkup-error', text: 'Couldn’t check ' + path + '. Check your folder choices in Indy settings.'});});
         }
         for (const {rule, items} of checked) {
             if (!items) {

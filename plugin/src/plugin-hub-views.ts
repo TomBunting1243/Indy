@@ -102,7 +102,7 @@ export function registerHubViews(plugin: LibraryPlugin, context: HubViewsContext
                 });
                 plugin.selectionBars.add(dispose);
             } catch (error) {
-                new obsidian.Notice('Library is still loading · try again in a moment');
+                new obsidian.Notice('Indy is still loading · try again in a moment');
                 throw error;
             }
         })
@@ -152,7 +152,7 @@ export function registerHubViews(plugin: LibraryPlugin, context: HubViewsContext
                     })
             );
     });
-    plugin.addRibbonIcon('library', 'Library: Open Now', () => {
+    plugin.addRibbonIcon('library', 'Indy: Open Now', () => {
         openNowSafely(plugin);
     });
 }

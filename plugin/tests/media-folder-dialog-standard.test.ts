@@ -77,7 +77,7 @@ describe('standard media folder choices', () => {
             expect(document.activeElement).toBe(control('Back'));
             expect(document.querySelector('h2')?.textContent).toBe('Create standard folder?');
             expect(document.body.textContent).toContain('Create Library and Library/Movies now?');
-            expect(document.body.textContent).toContain('Library creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.');
+            expect(document.body.textContent).toContain('Indy creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.');
             if (exit === 'Escape') key(exit);
             else click(exit);
             await ready();

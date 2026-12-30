@@ -59,7 +59,7 @@ const views = {
 };
 const sheets = new Set<GuideView>(['poster', 'stills', 'screenshots', 'activity', 'finish', 'quick-note']);
 const titles: Partial<Record<GuideView, string>> = {
-    handbook: 'Library handbook', poster: 'Change poster', stills: 'Browse stills', screenshots: 'Screenshots',
+    handbook: 'Indy handbook', poster: 'Change poster', stills: 'Browse stills', screenshots: 'Screenshots',
 };
 
 /** Every route, draft and Undo snapshot belongs to this setup dialog alone. */
