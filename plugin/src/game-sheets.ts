@@ -16,9 +16,12 @@ import {validDate, type FinishSheet, type SheetHelpers} from './movie-log-sheet'
 const HEADINGS: Record<LibraryGameMode, string> = {complete: 'Log finished', start: 'Start playing', session: 'Log session', finish: 'Finish playthrough', abandon: 'Abandon playthrough', dates: 'Edit playthrough dates', discard: 'Discard playthrough'};
 const PRIMARY: Record<LibraryGameMode, string> = {complete: 'Save', start: 'Start', session: 'Save', finish: 'Save', abandon: 'Abandon', dates: 'Save', discard: 'Discard'};
 
+let dateHintId = 0;
+
 export interface GameSheetContext {
+    saveFinish?: (draft: LibraryGameDraft) => Promise<'saved' | 'refused' | 'uncertain'>;
     started?: string; playthrough?: number; legacy?: boolean; frontmatter?: Record<string, unknown>;
-    /** Latest recorded session for a move, or the earliest finish offered by the session sheet. */
+    /** Latest applicable session, or the earliest finish offered by the session sheet. */
     finishFrom?: string;
     moveTo?: string;
     previousRun?: boolean;
@@ -57,8 +60,8 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
     draft.platform = primary;
     const grades: Array<[string, string]> = [['', 'No grade'], ...GRADES.map(g => [g, g.replace('-', '−')] as [string, string])];
     const dateName = {complete: 'Finished', start: 'Started', session: 'Played', finish: 'Finished', abandon: 'Stopped', dates: 'Started', discard: ''}[mode];
-    const sessionStart = (mode === 'session' || moveTo) && context.started && validDate(context.started) ? context.started : undefined;
-    const moveFrom = moveTo && context.finishFrom && validDate(context.finishFrom)
+    const sessionStart = (mode === 'finish' || mode === 'session' || moveTo) && context.started && validDate(context.started) ? context.started : undefined;
+    const lastSession = (moveTo || mode === 'finish') && context.finishFrom && validDate(context.finishFrom)
         && (!sessionStart || context.finishFrom > sessionStart) ? context.finishFrom : undefined;
     const finishFrom = mode === 'session' && sessionStart && context.finishFrom && validDate(context.finishFrom)
         && context.finishFrom >= sessionStart && context.finishFrom <= today ? context.finishFrom : undefined;
@@ -68,8 +71,14 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
     const dateError = () => {
         if (mode === 'discard') return '';
         if (!validDate(draft.date) || draft.date > today) return 'Choose a date no later than today.';
+        const lastPlayed = finishing ? finishFrom : lastSession;
+        if (mode === 'finish' || finishing) {
+            const earliest = lastPlayed ?? sessionStart;
+            if (!earliest || draft.date >= earliest) return '';
+            const reason = earliest === sessionStart ? 'This playthrough started' : 'You played';
+            return `${reason} on ${displayDate(earliest)}. Choose that day or later.`;
+        }
         if (sessionStart && draft.date < sessionStart) return `This playthrough started on ${sessionStart}. Choose that day or a later date.`;
-        const lastPlayed = finishing ? finishFrom : moveFrom;
         if (lastPlayed && draft.date < lastPlayed) return `You played on ${lastPlayed}. Choose that day or a later date.`;
         return '';
     };
@@ -100,19 +109,39 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                 };
                 const errorText = () => finishing && hasDraft() ? keepDraft : dateError()
                     || (!finishing && mode === 'session' ? context.sessionError?.(draft) ?? '' : '') || gameNotesError(draft.notes) || gameReviewError(draft.review);
-                const sync = (label = '') => {
-                    const error = errorText();
-                    this.screen?.setError(error);
+                let saving = false, uncertain = false;
+                let hint: HTMLElement | undefined;
+                const sync = (label = '', error = errorText()) => {
+                    if (saving) return;
+                    const date = this.contentEl.querySelector<HTMLInputElement>('input[type=date]');
+                    if (date && hint) {
+                        const message = mode === 'finish' || finishing ? dateError() : '';
+                        hint.textContent = message;
+                        hint.hidden = !message;
+                        hint.toggleClass('library-finish-error', !!message);
+                        if (message) {
+                            date.setAttribute('aria-invalid', 'true');
+                            date.setAttribute('aria-describedby', hint.id);
+                        } else {
+                            date.removeAttribute('aria-invalid');
+                            date.removeAttribute('aria-describedby');
+                        }
+                    }
+                    if (uncertain) {
+                        this.screen?.setPrimary(label, false);
+                        return;
+                    }
+                    this.screen?.setError(error === hint?.textContent ? '' : error);
                     this.screen?.setPrimary(label, !error && (finishing || validHours()));
                 };
                 if (finishFrom && sessionStart) rows.push({
                     key: 'action', name: 'Action', type: 'dropdown', value: 'session',
                     options: [['session', 'Log session'], ['finish', 'Finish this playthrough']],
                     onChange: (v: string) => {
-                        if (!this.screen) return;
+                        if (!this.screen || saving) return;
                         if (v === 'finish' && hasDraft()) {
                             this.screen.settings.action.components[0].setValue('session');
-                            this.screen.setError(keepDraft);
+                            if (!uncertain) this.screen.setError(keepDraft);
                             return;
                         }
                         finishing = v === 'finish';
@@ -136,7 +165,7 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                         sync(finishing ? 'Finish playthrough' : PRIMARY.session);
                     },
                 });
-                if (mode !== 'discard') rows.push({key: 'date', name: dateName, type: 'date', release: completion ? release : undefined, min: moveFrom ?? sessionStart, value: draft.date, onChange: (v: string) => {dateEdited = true; draft.date = v; sync();}});
+                if (mode !== 'discard') rows.push({key: 'date', name: dateName, type: 'date', release: completion ? release : undefined, min: lastSession ?? sessionStart, value: draft.date, onChange: (v: string) => {dateEdited = true; draft.date = v; sync();}});
                 if (platforms.length && (mode === 'start' || mode === 'complete')) rows.push({key: 'platform', name: 'Platform', type: 'dropdown', options: [...(draft.platform ? [] : [['', 'Not set'] as [string, string]]), ...platforms], value: draft.platform, onChange: (v: string) => {draft.platform = v;}});
                 if (mode === 'session') rows.push({key: 'hours', name: 'Hours', type: 'number', min: 0, step: 0.25, placeholder: mobile ? 'e.g. 1.5' : '1.5', value: '', onChange: (v: string) => {draft.hours = v; sync();}});
                 if (mode === 'finish' || mode === 'complete') rows.push({key: 'grade', name: 'Grade', type: 'dropdown', options: grades, value: draft.grade, onChange: (v: string) => {draft.grade = v;}});
@@ -153,24 +182,52 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                 const again = mode === 'start' && fm.Status === 'Completed';
                 if (mobile && mode === 'session' && !finishFrom) this.modalEl.addClass('library-game-log-session');
                 this.screen = S.finishModal(this, {...obsidian, quickDates}, {
+                    labelFields: mode === 'finish',
                     heading: moveTo ? `Move to ${moveTo}?` : again ? 'Play again' : HEADINGS[mode], title: typeof fm.Title === 'string' ? fm.Title : file.basename, year: M.year?.(fm['Release Year'] ?? fm['Release Date']) || '',
                     meta, image: M.coverOf?.(file) || '', icon: 'gamepad-2',
                     groups: rows.length ? [rows] : [],
 
                     review: mode === 'dates' || mode === 'discard' ? undefined : [...(mode === 'finish' || mode === 'complete' ? [{key: 'review', name: 'Review', placeholder: 'Review', rows: 4, value: '', onChange: (v: string) => {draft.review = v; sync();}}] : []), {key: 'notes', name: 'Notes', placeholder: mode === 'session' ? 'How it went' : 'Notes', rows: 3, value: '', onChange: (v: string) => {draft.notes = v; sync();}}],
                     primaryText: moveTo ? 'End and move' : again ? 'Start playthrough' : PRIMARY[mode],
-                    onPrimary: () => {
+                    onPrimary: async () => {
+                        if (!this.screen || saving || uncertain || this.draftGuard?.confirming || this.modalEl.inert) return;
                         if (!wishlistDestinationAllowed(app, 'game', moveTo ?? draft.nextStatus ?? '')) {
                             this.screen?.setError('Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.');
                             return;
                         }
                         const error = errorText() || (!finishing && !validHours() ? 'Enter the hours you played.' : '');
-                        if (error) {this.screen?.setError(error); return;}
-                        this.result = moveTo ? {mode: 'abandon', nextStatus: moveTo, date: draft.date, notes: draft.notes}
+                        if (error) {sync('', error); return;}
+                        const input: LibraryGameDraft = moveTo ? {mode: 'abandon', nextStatus: moveTo, date: draft.date, notes: draft.notes}
                             : finishing ? {mode: 'finish', date: draft.date} : {...draft};
+                        if (input.mode === 'finish' && context.saveFinish) {
+                            saving = true;
+                            this.modalEl.inert = true;
+                            this.screen.setPrimary('Saving…', false);
+                            this.screen.setError('');
+                            const outcome = await context.saveFinish(input);
+                            saving = false;
+                            this.modalEl.inert = false;
+                            if (outcome !== 'saved') {
+                                uncertain = outcome === 'uncertain';
+                                this.screen.setPrimary(finishing ? 'Finish playthrough' : PRIMARY[mode], !uncertain);
+                                this.screen.setError(uncertain
+                                    ? 'Couldn’t confirm the save. Check the game note before trying again.'
+                                    : 'Couldn’t finish this playthrough. Check the game note or try again.');
+                                return;
+                            }
+                        }
+                        this.result = input;
                         this.finishDraft();
                     },
                 });
+                if (mode === 'finish' || finishFrom) {
+                    const controls = this.contentEl.querySelector<HTMLElement>('.library-quick-dates');
+                    if (controls) {
+                        hint = controls.createDiv({attr: {role: 'status'}});
+                        hint.id = 'library-game-date-' + ++dateHintId;
+                        hint.hidden = true;
+                    }
+                }
                 if (moveTo) {
                     const actions = this.contentEl.querySelector<HTMLElement>('.library-finish-actions');
                     if (actions) {
@@ -209,7 +266,7 @@ export function openGameSheet(app: App, S: FinishSheet, M: SheetHelpers, file: T
                 sync();
                 this.protectDraft(mode === 'session' || mode === 'dates' ? mode : 'activity');
             }
-            onClose(): void {this.screen?.destroy(); this.contentEl.empty(); resolve(this.result);}
+            onClose(): void {this.screen?.destroy(); this.screen = undefined; this.contentEl.empty(); resolve(this.result);}
         }
         new Sheet(app).open();
     });

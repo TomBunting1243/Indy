@@ -45,7 +45,7 @@ export function guardedGameFiles(vault: Vault, check: (target: GameFileTarget) =
 
     /** Matching bytes after a rejected process call confer no ownership. */
     const publish = async (target: GameFileTarget, expected: string, next: string, verify: (current: string) => void,
-        action: 'save' | 'restore', changed: () => Error) => {
+        action: 'save' | 'restore', changed: () => Error, confirmRefusal = false) => {
         let entered = false, offered = false;
         try {
             const saved = await vault.process(target.file, current => {
@@ -64,6 +64,9 @@ export function guardedGameFiles(vault: Vault, check: (target: GameFileTarget) =
             return stamp;
         } catch (error) {
             if (entered && !offered) throw error;
+            // A retained draft can retry a failure before the callback only
+            // when the same file still has the opening bytes.
+            if (confirmRefusal && !entered && await read(target).catch(() => null) === expected) throw error;
             throw Object.assign(new Error(`Library: could not confirm the Game ${action} · check ${target.path}`, {cause: error}), {
                 hasPartialWrites: true,
             });

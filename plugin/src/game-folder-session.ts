@@ -1,3 +1,4 @@
+import {withGameFinish} from './game-finish-save';
 import {logPulseFor} from './log-saved-pulse';
 import type {TFile} from 'obsidian';
 import type {GameBridgeDeps} from './production-bridge-game';
@@ -46,52 +47,55 @@ export async function playGameInFolder(
         const context = inspectFolderGame(before, scope.path, mode, today);
         const title = context.frontmatter.Title;
         const name = typeof title === 'string' && title.trim() ? title.trim() : file.basename;
-        const input = await deps.playSheet(file, mode, context, opening);
-        if (!input) return;
-        opening();
-        if (input.mode === 'finish') {
-            // Closing a run requires the same complete history that enabled the choice.
-            // The guarded process still compares the bytes again at publication.
-            if (mode !== 'session' || !context.finishFrom || await files.read(target) !== before) throw changed();
+        return await withGameFinish(context, () => deps.playSheet(file, mode, context, opening), async (input, offered) => {
             opening();
-        }
-        const date = deps.today();
-        const {draft, after} = prepareFolderPlay(before, scope.path, mode, input, date);
-        const restore = async (verify: () => void) => {
-            files.check(target);
-            await files.publish(target, after, before, verify, 'restore', newer);
-        };
-        const undoStart = start ? await start.save(draft, date) : undefined;
-        if (start) startSaved = true;
-        else await files.publish(target, before, after, opening, 'save', changed);
-
-        // Publish verifies acknowledgement, exact readback and original identity.
-        // Only a verified save may be rolled back if the entry expired during I/O.
-        try {current();}
-        catch (stale) {
-            try {await restore(() => {});}
-            catch (cause) {
-                throw Object.assign(new Error('Library: could not restore the Game. Check ' + target.path, {cause}), {hasPartialWrites: true});
+            if (input.mode === 'finish') {
+                // Closing a run requires the same complete history that enabled the choice.
+                // The guarded process still compares the bytes again at publication.
+                if (mode !== 'session' || !context.finishFrom || await files.read(target) !== before) throw changed();
+                opening();
             }
-            throw stale;
-        }
-        let available = true;
-        const undo = async () => {
-            checkAlive();
-            if (!available) throw new Error('Library: this Game Undo is no longer available');
-            if (busy.has(file)) throw Object.assign(new Error('Library: finish the current Game action first'), {retryableUndo: true});
-            busy.add(file);
-            available = false;
-            try {
-                if (undoStart) {
-                    files.check(target);
-                    await undoStart();
-                } else await restore(checkAlive);
-            } finally {busy.delete(file);}
-        };
-        const label = start ? ' · Playing' : draft.mode === 'finish' ? ' · Playthrough finished' : ' · Session logged';
-        const receipt = undoToast(name + label, undo, 'Undo', {active: alive});
-        if (before !== after) logged(receipt);
-        return undo;
+            const date = deps.today();
+            const {draft, after} = prepareFolderPlay(before, scope.path, mode, input, date);
+            const restore = async (verify: () => void) => {
+                files.check(target);
+                await files.publish(target, after, before, verify, 'restore', newer);
+            };
+            const undoStart = start ? await start.save(draft, date) : undefined;
+            if (start) startSaved = true;
+            else await files.publish(target, before, after, opening, 'save', changed, draft.mode === 'finish');
+
+            // Publish verifies acknowledgement, exact readback and original identity.
+            // Only a verified save may be rolled back if the entry expired during I/O.
+            try {current();}
+            catch (stale) {
+                try {await restore(() => {});}
+                catch (cause) {
+                    throw Object.assign(new Error('Library: could not restore the Game. Check ' + target.path, {cause}), {hasPartialWrites: true});
+                }
+                throw stale;
+            }
+            // publish and failed restores mark uncertain writes themselves.
+            // A verified restore above leaves this draft safe to retry.
+            offered?.();
+            let available = true;
+            const undo = async () => {
+                checkAlive();
+                if (!available) throw new Error('Library: this Game Undo is no longer available');
+                if (busy.has(file)) throw Object.assign(new Error('Library: finish the current Game action first'), {retryableUndo: true});
+                busy.add(file);
+                available = false;
+                try {
+                    if (undoStart) {
+                        files.check(target);
+                        await undoStart();
+                    } else await restore(checkAlive);
+                } finally {busy.delete(file);}
+            };
+            const label = start ? ' · Playing' : draft.mode === 'finish' ? ' · Playthrough finished' : ' · Session logged';
+            const receipt = undoToast(name + label, undo, 'Undo', {active: alive});
+            if (before !== after) logged(receipt);
+            return undo;
+        });
     } finally {busy.delete(file);}
 }
