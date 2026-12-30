@@ -202,7 +202,7 @@ export async function stageCreationPoster(app: App, kind: Kind, notePath: string
         // Obsidian does not index plain-string properties or all Canvas references. Even a file
         // whose timestamp did not change may own the image. Do not read private peers to find out.
         if (!exclusive() || linked(app,path)) {
-            new Notice('Library kept a poster another note or Canvas may use: ' + path);
+            new Notice('Indy kept a poster another note or Canvas may use: ' + path);
             return;
         }
         await moveToTrash(app,file);

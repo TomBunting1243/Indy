@@ -188,7 +188,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                 if (!selected || !sameGoogleEdition(row, selected)) throw new Error("Library: review this Google Books volume again.");
                 if (current) assertCurrent(current);
                 const google = tp.user.addProviders?.()?.googleBooks;
-                if (!await google?.configured?.()) throw new Error("Link your Google Books key in Library settings.");
+                if (!await google?.configured?.()) throw new Error("Link your Google Books key in Indy settings.");
                 if (current) assertCurrent(current);
                 const detail = googleVolumeRow(await google.volume(selected.googleBooksId), selected.googleBooksId);
                 if (current) assertCurrent(current);
@@ -467,7 +467,7 @@ async function bookAddLens(tp, options = {}, openScope) {
             if (link.source === "googlebooks") {
                 if (typeof link.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(link.id)) return {};
                 const google = tp.user.addProviders?.()?.googleBooks;
-                if (!await google?.configured?.()) throw new Error("Link your Google Books key in Library settings to import this volume.");
+                if (!await google?.configured?.()) throw new Error("Link your Google Books key in Indy settings to import this volume.");
                 assertCurrent(current);
                 displayBrand("googleBooks");
                 const direct = googleVolumeRow(await google.volume(link.id), link.id);
@@ -618,7 +618,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                     const prepared = await prepareLink({source:"googlebooks", id}, active);
                     const result = await followLink(prepared, active);
                     if (active()) showLinkedBook(result);
-                } catch {if (active()) services.queue.toast("Couldn’t load this Google Books volume. Check your key in Library settings.", [], 4000);}
+                } catch {if (active()) services.queue.toast("Couldn’t load this Google Books volume. Check your key in Indy settings.", [], 4000);}
                 return;
             }
             const lines = Schemas.parseBulkLines(text);
@@ -750,7 +750,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                             manualFallback = key; retry();
                         }}] : [];
                         if (error) return { icon: "wifi-off", title: error?.provider === "googleBooks" && error.code === "credentials"
-                            ? "Check your Google Books key in Library settings." : searchProblem(error?.provider === "googleBooks" ? "Google Books" : "Open Library", error),
+                            ? "Check your Google Books key in Indy settings." : searchProblem(error?.provider === "googleBooks" ? "Google Books" : "Open Library", error),
                             actions: [{ text: "Try again", onClick: retry }, ...fallback, ...manual] };
                         if (!key) return { icon: "book-open", title: "Search books" };
                         return { icon: "book", title: state?.warnings?.length ? "No Open Library matches. Google Books was unavailable." : "No books match", actions: [...fallback,...manual] };
@@ -802,7 +802,7 @@ async function bookAddLens(tp, options = {}, openScope) {
         console.error("Library: Add book failed");
         new tp.obsidian.Notice(error?.message === "Library: choose a production Books playlist"
             ? "Choose a playlist in your Books folder to add a book."
-            : "Couldn’t open Add book. Check the Books folder in Library settings.");
+            : "Couldn’t open Add book. Check the Books folder in Indy settings.");
         return null;
     }
 }

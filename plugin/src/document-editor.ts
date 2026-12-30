@@ -233,7 +233,7 @@ export class DocumentEditor extends MobileTaskModal {
     private readDraft(): {spans?: Span[]; error?: string} {
         try {
             if (this.expected?.revision === 0 && !this.reset && this.draft === this.confirmed) {
-                return {error: 'Library couldn’t read this template. Choose Restore default to start over.'};
+                return {error: 'Indy couldn’t read this template. Choose Restore default to start over.'};
             }
             return {spans: parseTemplate(this.kind, this.draft)};
         } catch (error) {
@@ -311,7 +311,7 @@ export class DocumentEditor extends MobileTaskModal {
     private updateDraftControls(error?: string) {
         this.validation!.textContent = error ?? '';
         this.validation!.hidden = !error;
-        this.status!.textContent = this.reset ? 'Default selected' : this.dirty ? 'Unsaved changes' : this.expected ? 'Custom' : 'Library default';
+        this.status!.textContent = this.reset ? 'Default selected' : this.dirty ? 'Unsaved changes' : this.expected ? 'Custom' : 'Indy default';
         this.saveButton!.disabled = this.busy || !this.dirty || !!error;
         this.chooseButton!.disabled = this.busy || !!error;
         this.resetButton!.disabled = this.busy || (!this.expected && !this.dirty) || this.reset;
@@ -677,7 +677,7 @@ export class DocumentEditor extends MobileTaskModal {
             source.createEl('summary', {text: 'Example Markdown'});
             source.createEl('pre', {cls: 'library-document-copy', text: example.content});
         } catch (error) {
-            body.createEl('p', {text: errorText(error, 'Library couldn’t show this example. Check the template in Arrange.'), cls: 'library-document-error'});
+            body.createEl('p', {text: errorText(error, 'Indy couldn’t show this example. Check the template in Arrange.'), cls: 'library-document-error'});
         }
     }
 
@@ -700,7 +700,7 @@ export class DocumentEditor extends MobileTaskModal {
                 : this.kind === 'tv-episode' ? 'Arrangement saved' : 'Saved for new notes.';
             this.reset = false;
         } catch (error) {
-            this.issue = errorText(error, 'Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
+            this.issue = errorText(error, 'Indy couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.');
         } finally {
             this.busy = false;
             this.paint(this.message ? 'choose-note' : 'edit-mode');
@@ -737,13 +737,13 @@ export class DocumentEditor extends MobileTaskModal {
         try {
             files = eligibleNotes(this.plugin, this.kind);
         } catch (error) {
-            this.issue = errorText(error, 'Library couldn’t list notes. Go back and choose the note type again.');
+            this.issue = errorText(error, 'Indy couldn’t list notes. Go back and choose the note type again.');
         }
         const kind = DOCUMENT_KINDS[this.kind].replace(/^[A-Z](?![A-Z])/u, letter => letter.toLowerCase());
         this.heading(body, 'Choose ' + kind + ' notes', 'picker-title');
         if (pending) {
             const status = body.createDiv({cls: 'library-document-state', attr: {role: 'status'}});
-            status.createSpan({text: 'Library is still finding notes. Some may be missing.'});
+            status.createSpan({text: 'Indy is still finding notes. Some may be missing.'});
             this.button(status, 'quiet', 'Refresh', 'refresh-picker', () => {
                 this.issue = '';
                 this.paint('refresh-picker');
@@ -892,7 +892,7 @@ export class DocumentEditor extends MobileTaskModal {
             if (progress.stopped?.()) {this.plan = undefined; this.screen = 'picker'; return;}
             this.screen = 'review';
         } catch (error) {
-            this.issue = progress.stopped?.() ? '' : errorText(error, 'Library couldn’t preview these changes. Check your selection. No notes changed.');
+            this.issue = progress.stopped?.() ? '' : errorText(error, 'Indy couldn’t preview these changes. Check your selection. No notes changed.');
             this.screen = 'picker';
         } finally {
             this.busy = false;
@@ -913,9 +913,9 @@ export class DocumentEditor extends MobileTaskModal {
         const unchanged = plan.rows.filter(row => row.status === 'unchanged');
         const conflicts = plan.rows.filter(row => row.status !== 'ready' && row.status !== 'unchanged');
         this.heading(body, ready.length + ' ready · ' + unchanged.length + ' unchanged · ' + count(conflicts.length, 'conflict'), 'review-title');
-        body.createEl('p', {text: 'Library keeps your writing and properties. It won’t add text from the template.'});
+        body.createEl('p', {text: 'Indy keeps your writing and properties. It won’t add text from the template.'});
         if (this.plugin.settings.markdownOnlyNewNotes && !indexKind(this.kind)) {
-            body.createEl('p', {text: 'Markdown only applies to new notes. Library can add interactive blocks to existing notes when you apply this layout.'});
+            body.createEl('p', {text: 'Markdown only applies to new notes. Indy can add interactive blocks to existing notes when you apply this layout.'});
         }
         this.button(this.footer!, 'secondary', 'Back', 'review-back', () => {
             this.plan = undefined;
@@ -939,10 +939,10 @@ export class DocumentEditor extends MobileTaskModal {
         const ordered = plan.rows.length > pageSize ? [...conflicts, ...ready, ...unchanged] : [...ready, ...conflicts, ...unchanged];
         this.batchPages(body, 'review', ordered, (list, row, previous) => {
             const group = (r: BatchRow) => r.status === 'ready' ? 'Ready' : r.status === 'unchanged'
-                ? 'Unchanged · Library will skip these notes' : 'Conflicts · Library will skip these notes';
+                ? 'Unchanged · Indy will skip these notes' : 'Conflicts · Indy will skip these notes';
             if (!previous || group(previous) !== group(row)) list.createEl('h3', {text: group(row)});
             if (row.status !== 'ready') {
-                this.outcome(list, row, row.status === 'unchanged' ? 'Already matches' : row.reason || 'Library couldn’t check this note. Review its Markdown.');
+                this.outcome(list, row, row.status === 'unchanged' ? 'Already matches' : row.reason || 'Indy couldn’t check this note. Review its Markdown.');
                 return;
             }
             const item = list.createDiv({cls: 'library-document-path'});
@@ -997,7 +997,7 @@ export class DocumentEditor extends MobileTaskModal {
         } catch {
             const previous = undo ? this.result! : this.plan!;
             this.result = {rows: previous.rows.map(row => row.status === (undo ? 'written' : 'ready')
-                ? {...row, status: 'uncertain', reason: 'Library couldn’t confirm the change. Check this note before making more edits.'} : row)};
+                ? {...row, status: 'uncertain', reason: 'Indy couldn’t confirm the change. Check this note before making more edits.'} : row)};
         } finally {
             this.plan = undefined;
             this.screen = 'done';

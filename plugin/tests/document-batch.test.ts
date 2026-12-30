@@ -50,7 +50,7 @@ it('keeps unexpected host errors out of the preview without hiding known conflic
         return lookup(path);
     });
     const plan = await f.preview(f.a, f.b);
-    expect(plan.rows[0]).toMatchObject({status:'skipped', reason:'Library couldn’t check this note. Review its Markdown.'});
+    expect(plan.rows[0]).toMatchObject({status:'skipped', reason:'Indy couldn’t check this note. Review its Markdown.'});
     expect(JSON.stringify(plan.rows)).not.toContain('PRIVATE');
     expect(plan.rows[1].status).toBe('ready');
     expect(f.writes).toEqual([]);
@@ -161,7 +161,7 @@ it('stops on an uncertain receipt and only offers Undo for earlier successes', a
     });
     const result = await plan.apply();
     expect(result.rows.map(row => row.status)).toEqual(['written','uncertain','skipped']);
-    expect(result.rows[1].reason).toBe('Library couldn’t confirm the layout change. Check this note before making more edits.');
+    expect(result.rows[1].reason).toBe('Indy couldn’t confirm the layout change. Check this note before making more edits.');
     expect(result.rows[2].reason).toBe('Stopped because a change couldn’t be confirmed. Check ' + f.b.path + ' before continuing.');
     await result.undo!();
     expect(f.writes.map(w => w.path)).toEqual([f.a.path,f.b.path,f.a.path]);
@@ -189,7 +189,7 @@ it('stops reverse Undo after a lost reply without retrying or advancing earlier 
     });
     const undo = await result.undo!();
     expect(undo.rows.map(row => row.status)).toEqual(['skipped','uncertain','undone']);
-    expect(undo.rows[1].reason).toBe('Library couldn’t confirm Undo. Check this note before making more edits.');
+    expect(undo.rows[1].reason).toBe('Indy couldn’t confirm Undo. Check this note before making more edits.');
     expect(f.writes.map(w => w.path)).toEqual([f.a.path,f.b.path,f.c.path,f.c.path,f.b.path]);
     expect(undo.undo).toBeUndefined();
 });

@@ -118,7 +118,7 @@ export function renderYearHeader(root: HTMLElement, file: TFile, args: Record<st
     const genre = String(fm['Require Genre'] ?? '').trim();
     const notes = annualNotes(app, genre);
     if (!medium || (args.medium !== undefined && mediumOf(args.medium) !== medium) || notes.get(`${medium}:${year}`) !== file) {
-        root.setText('This older Library block is unavailable.');
+        root.setText('This older Indy block is unavailable.');
         return;
     }
     const def = mediaDef(medium);

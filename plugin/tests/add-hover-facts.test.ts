@@ -275,8 +275,8 @@ it('keeps the regional date first, omits placeholder scores and retains the earl
 
 it('separates catalog access and offline errors from arbitrary transport failures', () => {
     vi.stubGlobal('navigator', {onLine: true});
-    expect(searchProblem('TMDB', {code: 'credentials'})).toBe('Check your TMDB key in Library settings.');
-    expect(searchProblem('IGDB', {code: 'credentials'})).toBe('Check your Twitch client ID and secret in Library settings.');
+    expect(searchProblem('TMDB', {code: 'credentials'})).toBe('Check your TMDB key in Indy settings.');
+    expect(searchProblem('IGDB', {code: 'credentials'})).toBe('Check your Twitch client ID and secret in Indy settings.');
     expect(searchProblem('Open Library', Error('Unrecognized failure'))).toBe('Couldn’t search Open Library.');
     vi.stubGlobal('navigator', {onLine: false});
     expect(searchProblem('TMDB', Error('Unrecognized failure'))).toBe('TMDB is unavailable offline.');
@@ -288,7 +288,7 @@ it('retains recovery paths and Wishlist instructions while withholding raw provi
         .toBe('Some changes may remain. Check Films/West.md before continuing.');
     expect(addProblem('Library: tmdb http (HTTP 502)', fallback)).toBe(fallback);
     expect(addProblem(Error('Library: https://example.invalid/?token=test'), fallback)).toBe(fallback);
-    const disabled = 'Wishlist is off. Choose another status or turn on Wishlist in Settings → Library.';
+    const disabled = 'Wishlist is off. Choose another status or turn on Wishlist in Settings → Indy.';
     expect(addProblem(Error(disabled), fallback)).toBe(disabled);
 });
 

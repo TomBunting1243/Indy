@@ -38,7 +38,7 @@ export class YearBasesView extends BasesView {
         });
         const now = chunkNow<LibraryViews>('library-views');
         if (now) this.mount(now);
-        else void loadChunk<LibraryViews>('library-views').then(chunk => this.mount(chunk)).catch(() => {if (!this.disposed) this.root.setText('Library is still loading · reopen this note in a moment');});
+        else void loadChunk<LibraryViews>('library-views').then(chunk => this.mount(chunk)).catch(() => {if (!this.disposed) this.root.setText('Indy is still loading · reopen this note in a moment');});
     }
     private heightKey(): string {
         const controller = this as unknown as {currentFile?: {path?: string} | null; config?: {name?: string}};
@@ -58,7 +58,7 @@ export class YearBasesView extends BasesView {
     }
 }
 export function yearBasesRegistrations(services: YearServices): Array<[string, BasesViewRegistration]> {
-    const names: Record<YearKind, [string, string]> = {ranking: ['Library best of the year', 'trophy'], calendar: ['Library upcoming releases', 'calendar-range']};
+    const names: Record<YearKind, [string, string]> = {ranking: ['Indy best of the year', 'trophy'], calendar: ['Indy upcoming releases', 'calendar-range']};
     return (Object.keys(names) as YearKind[]).map(kind => ['library-year-' + kind, {
         name: names[kind][0], icon: names[kind][1],
         factory: (controller, container) => new YearBasesView(controller, container, kind, services),

@@ -243,8 +243,8 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         const introduction = options.intent === 'start'
             ? 'Choose or create a folder for each collection you want to use.'
             : options.intent === 'existing'
-                ? 'Choose a folder, then select Preview collection to see which titles Library recognizes. This leaves your notes unchanged.'
-                : `Choose where ${libraryName} looks for notes and adds new ones. Changing folders leaves existing notes in place.`;
+                ? 'Choose a folder, then select Preview collection to see which titles Indy recognizes. This leaves your notes unchanged.'
+                : `Choose where Indy looks for notes and adds new ones. Changing folders leaves existing notes in place.`;
         const intro = overview.createEl('p', {cls: 'setup-intro', text: introduction});
         const group = body.createDiv('setup-group');
         const controls = media.map((medium, i) => {
@@ -364,7 +364,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 }},
             }).querySelector('button');
         }
-        if (unsupported) stateLine(body, {kind: 'failed', text: 'This version of Library can’t edit these folder choices. Check for an update.', signal});
+        if (unsupported) stateLine(body, {kind: 'failed', text: 'This version of Indy can’t edit these folder choices. Check for an update.', signal});
         const foot = footer();
         const feedback = foot.createDiv('setup-feedback');
         function showFeedback(current: string[], message = '') {
@@ -500,7 +500,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 } else if (index < 0 && 'problem' in standard && !notice) {
                     const other = overlappingMediaFolder(draft, medium.id, standardPath);
                     const message = other ? overlapMessage(medium.id, other) : standard.problem === 'pending'
-                        ? 'Library is already creating this folder. Check the folder list when it finishes.' : 'Standard folder unavailable. Check ' + standardPath + '.';
+                        ? 'Indy is already creating this folder. Check the folder list when it finishes.' : 'Standard folder unavailable. Check ' + standardPath + '.';
                     recommendation.createDiv({cls: 'setup-warning', text: message});
                 }
             }
@@ -613,7 +613,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         const current = () => !signal.aborted && ownerActive() && media.every(({id}) =>
             draft[id] === expected[id] && chosenFolders.get(id) === selected.get(id));
         body.createEl('p', {cls: 'setup-intro', text: 'Create ' + new Intl.ListFormat('en').format(plan.missing) + ' now?'});
-        body.createEl('p', {cls: 'setup-intro', text: 'Library creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.'});
+        body.createEl('p', {cls: 'setup-intro', text: 'Indy creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.'});
         const bar = actions(footer());
         const cancel = button(bar, {label: 'Back', kind: 'secondary', signal, onClick: back});
         const submit = button(bar, {label: 'Create folder', kind: 'primary', signal, onClick: () => { void create(); }});
@@ -646,7 +646,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             }
             const messages = {
                 changed: 'Folders changed. Choose the folder again.',
-                pending: 'Library is already creating this folder. Check the folder list when it finishes.',
+                pending: 'Indy is already creating this folder. Check the folder list when it finishes.',
                 'parent-created': 'Created Library. Couldn’t verify ' + plan.path + '. Check the folder list.',
                 unconfirmed: 'Couldn’t confirm which folders were created. Check the folder list.',
             };
@@ -669,7 +669,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
 
     function createForm(i: number, roster: readonly FolderChoice[], back: () => void) {
         const {body, dismiss, signal} = frame('Create folder', back);
-        body.createEl('p', {cls: 'setup-intro', text: 'Library creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.'});
+        body.createEl('p', {cls: 'setup-intro', text: 'Indy creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.'});
         const form = body.createEl('form', {cls: 'setup-create', attr: {id: id + '-create-form'}});
         const parentId = id + '-parent';
         const nameId = id + '-name';
@@ -742,7 +742,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
                 'parent-unavailable': 'The parent folder is unavailable. Choose another one.',
                 'folder-exists': 'This folder already exists. Select it from the folder list or use another name.',
                 'file-exists': 'A file already uses this name. Choose another name.',
-                pending: 'Library is already creating this folder. Check the folder list when it finishes.',
+                pending: 'Indy is already creating this folder. Check the folder list when it finishes.',
                 unconfirmed: 'Couldn’t confirm the folder was created. Check the folder list.',
             };
             const parentIssue = result.problem === 'parent-unavailable' || result.problem === 'overlap';

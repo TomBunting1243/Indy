@@ -135,7 +135,7 @@ export async function chooseMediaStatus(actions:HeaderActions,file:TFile,kind:st
 export function headerFailed(root:HTMLElement,_error:unknown):void {
     console.error('Library: page header render failed');
     root.empty();
-    root.createDiv({cls:'library-header-error',text:'Library couldn’t draw this header · reopen the note to try again'});
+    root.createDiv({cls:'library-header-error',text:'Indy couldn’t draw this header · reopen the note to try again'});
 }
 
 export type HeaderMount = {

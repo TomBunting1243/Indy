@@ -192,7 +192,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const header = box.createDiv({cls: 'fp-card fp-hub lhm-hub'});
     const top = header.createDiv({cls: 'fp-hub-top'});
     const titles = top.createDiv({cls: 'fp-copy'});
-    const title = titles.createDiv({cls: 'fp-hub-title', text: 'Library'});
+    const title = titles.createDiv({cls: 'fp-hub-title', text: 'Indy'});
     if (file.path === HOME_PATH) title.addClass('library-index-title');
 
     const facts = titles.createDiv({cls: 'fp-identity'});
@@ -274,7 +274,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     if (deps.openSearch || deps.openSaved) {
         const nav = header.createDiv({cls: 'lhm-navigation'});
         for (const [name, icon, label, open] of [
-            ['search', 'search', 'Search Library', deps.openSearch],
+            ['search', 'search', 'Search Indy', deps.openSearch],
             ['saved', 'bookmark', 'Saved items', deps.openSaved],
         ] as const) {
             if (!open) continue;

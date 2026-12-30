@@ -71,7 +71,7 @@ export async function browseMovieStills(app: App, edits: ProductionEdits, file: 
     const id = titleProviderId(note.fm, 'movie');
     if (id === undefined) throw new Error('This film has no TMDB ID. Update its info first.');
     let images: Awaited<ReturnType<MovieMetadataProvider['images']>>;
-    try {images = await provider.images(id);} catch {throw new Error('Couldn’t get stills from TMDB. Check Library settings and try again.');}
+    try {images = await provider.images(id);} catch {throw new Error('Couldn’t get stills from TMDB. Check Indy settings and try again.');}
     await note.verify();
     const paths = [...new Set((images.backdrops ?? []).map(row => row.file_path).filter(path => imagePath.test(path) && !note.body.includes(imageUrl(path, 1280))))];
     if (!paths.length) {new Notice('There are no new stills from TMDB.'); return;}

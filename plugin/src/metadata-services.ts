@@ -61,7 +61,7 @@ export function metadataServices(parent: HTMLElement, app: App, current: () => b
             : encrypted === false
                 ? "Encryption is unavailable. Obsidian keeps keys in memory only."
                 : "Obsidian manages your keys.";
-        setting.setName("Where keys are kept").setDesc(storage + " Library saves only the secret ID on this device. Links take effect immediately. Unlink stops Library from using the key here and leaves it in Obsidian.");
+        setting.setName("Where keys are kept").setDesc(storage + " Indy saves only the secret ID on this device. Links take effect immediately. Unlink stops Indy from using the key here and leaves it in Obsidian.");
     });
     if (!setup) explainStorage();
     for (const secret of METADATA_CREDENTIALS) {
@@ -71,7 +71,7 @@ export function metadataServices(parent: HTMLElement, app: App, current: () => b
             setting.descEl?.setAttribute("aria-live", "polite");
             const service = serviceDescriptions[secret.id] ?? secret.service;
             const describe = (message: string) => setting.setDesc(service + " · " + message);
-            const failed = () => describe("Couldn’t check the key. Reopen Settings → Library to check the link.");
+            const failed = () => describe("Couldn’t check the key. Reopen Settings → Indy to check the link.");
             try {
                 let link = explicitLink(app, secret.id);
                 setting.addComponent(el => {
@@ -131,7 +131,7 @@ export function metadataServices(parent: HTMLElement, app: App, current: () => b
 function addKeylessServices(group: SettingGroup, settings?: SettingsRows) {
     const providers = [
         {name: "Open Library", description: "Receives book searches and requests for details and covers. No key needed."},
-        {name: "Wikipedia", description: "Library looks up articles by title on English Wikipedia and by ID on Wikidata. No key needed."},
+        {name: "Wikipedia", description: "Indy looks up articles by title on English Wikipedia and by ID on Wikidata. No key needed."},
     ];
     for (const {name, description} of providers) {
         group.addSetting(setting => { setting.setName(name).setDesc(description); });

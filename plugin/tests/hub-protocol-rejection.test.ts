@@ -29,7 +29,7 @@ it.each(['input', 'dispose', 'owned'] as const)('handles rejected native hub ope
     const add = vi.spyOn(document, 'addEventListener'), remove = vi.spyOn(document, 'removeEventListener');
     // Same dispatch and rejection handler as the registered jack-library protocol route.
     const dispatch = (owner: EditorSurfaces) => owner.dispatch({do: 'hub', hub: 'movie', section: 'completed'})
-        .catch(() => {new Notice("Library couldn't open that link · interface unavailable");});
+        .catch(() => {new Notice("Indy couldn't open that link · interface unavailable");});
     const first = dispatch(host);
     await vi.waitFor(() => expect(native).toHaveBeenCalledTimes(1));
     if (outcome === 'input') document.dispatchEvent(new MouseEvent('click'));
@@ -38,7 +38,7 @@ it.each(['input', 'dispose', 'owned'] as const)('handles rejected native hub ope
     const second = dispatch(nextHost);
     reject(new Error('native open failed'));
     await first;
-    expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Library couldn't open that link · interface unavailable"] : []);
+    expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Indy couldn't open that link · interface unavailable"] : []);
     await second;
     expect(native).toHaveBeenCalledTimes(2);
     expect(view.setEphemeralState).toHaveBeenCalledTimes(1);
@@ -91,7 +91,7 @@ it.each([true, false].flatMap(existing => (['input', 'dispose', 'owned'] as cons
         const nextHost = new EditorSurfaces(m.app, {} as never, {} as never, async () => true, () => DEFAULT_SETTINGS);
         const failures: unknown[] = [];
         const dispatch = (owner: EditorSurfaces) => owner.dispatch({do: 'hub', hub: 'movie', section: 'completed'})
-            .catch(error => {failures.push(error); new Notice("Library couldn't open that link · interface unavailable");});
+            .catch(error => {failures.push(error); new Notice("Indy couldn't open that link · interface unavailable");});
         const first = dispatch(host);
         await vi.waitFor(() => expect(native).toHaveBeenCalledTimes(1));
         const newerDestination = vi.fn();
@@ -111,7 +111,7 @@ it.each([true, false].flatMap(existing => (['input', 'dispose', 'owned'] as cons
         try {
             // Hold the successor at native opening so these observations belong only to the rejected operation.
             expect(failures).toEqual(outcome === 'owned' ? [error] : []);
-            expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Library couldn't open that link · interface unavailable"] : []);
+            expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Indy couldn't open that link · interface unavailable"] : []);
             expect(view.setEphemeralState).not.toHaveBeenCalled();
             expect(alignment).not.toHaveBeenCalled(); expect(focus).not.toHaveBeenCalled();
             expect(headingOpen).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ it.each([true, false].flatMap(existing => (['input', 'dispose', 'owned'] as cons
             expect(m.writes).toHaveLength(0);
             expectRemoved(bindings);
             expect(failures).toEqual(outcome === 'owned' ? [error] : []);
-            expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Library couldn't open that link · interface unavailable"] : []);
+            expect(Notice.shown.map(item => item.message)).toEqual(outcome === 'owned' ? ["Indy couldn't open that link · interface unavailable"] : []);
         } finally {releaseNext(); await second; host.unload(); nextHost.unload();}
     });
 it.each([true, false])('ordinary non-section destination rejection still propagates after owner loss, existing=%s', async existing => {

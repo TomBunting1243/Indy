@@ -91,7 +91,7 @@ it('shows an unconfirmed save without repeating the raw error or dropping the dr
     first.click();
     actions.saveTemplate.mockRejectedValueOnce(new Error('PRIVATE adapter error'));
     control(root, 'save').click();
-    await vi.waitFor(() => expect(root.textContent).toContain('Library couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.'));
+    await vi.waitFor(() => expect(root.textContent).toContain('Indy couldn’t confirm the save. Keep a copy of your changes and reopen Note templates to check.'));
     expect(root.textContent).not.toContain('PRIVATE');
     expect(root.textContent).toContain('Unsaved changes');
     expect(control(root, 'save').disabled).toBe(false);
@@ -353,7 +353,7 @@ it('preserves filtered choices through Back and requires fresh conflict acknowle
     await vi.waitFor(() => expect(control(root, 'apply-note')).toBeTruthy());
     expect(actions.previewBatch).toHaveBeenCalledWith(expect.anything(), 'movie', files, expect.any(String), expect.any(Function), expect.any(Object));
     expect(root.textContent).toContain('2 ready · 1 unchanged · 1 conflict');
-    expect(root.textContent).toContain('Library keeps your writing and properties. It won’t add text from the template.');
+    expect(root.textContent).toContain('Indy keeps your writing and properties. It won’t add text from the template.');
     expect(root.textContent).toContain('Missing heading');
     expect(root.querySelectorAll('details[open]')).toHaveLength(0);
     expect(root.textContent).toContain('Keep “Family stories” unchanged');
@@ -438,7 +438,7 @@ it('keeps selection after a failed preview, locks navigation during write and ne
     control(root, 'choose-note').click();
     choices(root)[0].click();
     control(root, 'check-note').click();
-    await vi.waitFor(() => expect(root.textContent).toContain('Library couldn’t preview these changes. Check your selection. No notes changed.'));
+    await vi.waitFor(() => expect(root.textContent).toContain('Indy couldn’t preview these changes. Check your selection. No notes changed.'));
     expect(root.textContent).not.toContain('Preview unavailable.');
     expect(choices(root)[0].checked).toBe(true);
     control(root, 'check-note').click();
@@ -575,7 +575,7 @@ it('bounds a 10,000-note picker, keeps original paths, cancels preview and stops
     control(root, 'check-note').click();
     await vi.waitFor(() => expect(control(root, 'apply-note')).toBeTruthy());
     expect(actions.previewBatch.mock.calls[1][5].originalPaths.get(files[0])).toBe('Books/00000.md');
-    expect(root.textContent).toContain('Markdown only applies to new notes. Library can add interactive blocks to existing notes when you apply this layout.');
+    expect(root.textContent).toContain('Markdown only applies to new notes. Indy can add interactive blocks to existing notes when you apply this layout.');
     expect(root.querySelectorAll('.library-document-batch .library-document-path')).toHaveLength(50);
     expect(root.querySelector('.library-document-batch h3')?.textContent).toContain('Conflicts');
     input(root, 'skip-conflicts').click();
@@ -600,7 +600,7 @@ it('refreshes incomplete media lists explicitly, preserving filters, page and in
         .mockReturnValueOnce([...files, {path: 'Shows/Title new.md'}]).mockReturnValueOnce(files);
     choose(select(root, 'kind'), 'tv-show');
     control(root, 'choose-note').click();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain('Library is still finding notes. Some may be missing.');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Indy is still finding notes. Some may be missing.');
     expect(Array.from(root.querySelectorAll('p')).find(p => p.textContent?.includes('No notes of this type'))?.hidden).toBe(true);
     index.isReady = true;
     index.isMediaPending.mockReturnValue(true);
@@ -744,7 +744,7 @@ it.each([false,true])('does not simulate an explicit layout for the standard wri
     expect(root.textContent).not.toContain('Appears here when you add stills');
     expect(root.textContent).toContain('Preview the order in Arrange, including any sections you moved by hand. Notes change only when you apply it.');
     tab(root,'preview').click();
-    expect(root.textContent).toContain('Library default');
+    expect(root.textContent).toContain('Indy default');
     expect(root.textContent).toContain(standard);
     expect(root.textContent).not.toContain('reserved position');
     expect(root.querySelector('pre')).toBeNull();
@@ -773,7 +773,7 @@ it('stages a reset of a saved stock-order template and confirms restoration only
     control(root,'save').click();
     await vi.waitFor(()=>expect(root.textContent).toContain('Default restored. Existing notes are unchanged.'));
     expect(actions.saveTemplate).toHaveBeenCalledWith(expect.anything(),'movie',null,old);
-    expect(root.textContent).toContain('Library default');
+    expect(root.textContent).toContain('Indy default');
     expect(root.querySelector('pre')).toBeNull();
     expect(actions.previewBatch).not.toHaveBeenCalled();
 });

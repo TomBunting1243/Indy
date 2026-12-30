@@ -263,7 +263,7 @@ it('ignores detached actions and stops responding after the setup owner aborts',
 it('opens the handbook directly and can return to it from a practice exercise', () => {
     mount({}, true);
     view('handbook');
-    expect(title.textContent).toBe('Library handbook');
+    expect(title.textContent).toBe('Indy handbook');
     expect(document.activeElement).toBe(tool('Back'));
     tool('Back').click();
     view('add');

@@ -54,7 +54,7 @@ export function mountSeenWatchSource(group: HTMLElement, options: {
             return;
         }
         picker.setValue(selected?.link ?? '');
-        if (!openChild) {setError('Theater creation is unavailable. Try again after Library loads.'); return;}
+        if (!openChild) {setError('Theater creation is unavailable. Try again after Indy loads.'); return;}
         const request = new AbortController();
         child = request;
         const accept = () => canChange() && !request.signal.aborted && child === request && mode === 'Theater';

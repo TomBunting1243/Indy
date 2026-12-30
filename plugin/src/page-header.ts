@@ -211,7 +211,7 @@ function nameHeaderAction(button: HTMLElement, name: string): void {
 
 
 function renderChain(root:HTMLElement,app:App,chain:Crumb[],from:string):void {
- const nav=root.createEl('nav',{cls:'library-header-crumbs',attr:{'aria-label':'Library navigation'}});
+ const nav=root.createEl('nav',{cls:'library-header-crumbs',attr:{'aria-label':'Indy navigation'}});
  // Obsidian turns aria-label into pointer tooltips, even on a navigation landmark.
  nav.style.setProperty('--no-tooltip','true');
  chain.forEach((crumb,i)=>{if(i)nav.createSpan({cls:'lh-sep',text:'›'});const item=nav.createSpan({cls:'lh-crumb'+(crumb.shrinks?' is-name':'')}),link=crumb.link;

@@ -578,7 +578,7 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
         return sheet;
     } catch (error) {
         console.error("Library: Add TV failed");
-        new tp.obsidian.Notice("Couldn’t open Add TV. Check the TV folder in Library settings.");
+        new tp.obsidian.Notice("Couldn’t open Add TV. Check the TV folder in Indy settings.");
         return null;
     }
 }

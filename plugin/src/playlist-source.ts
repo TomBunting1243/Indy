@@ -39,7 +39,7 @@ interface PlaylistSource {
     backlinkPaths?: Iterable<string>;
 }
 
-const unclear = 'Library can’t verify this playlist’s source. Check its Media Type and Base filters.';
+const unclear = 'Indy can’t verify this playlist’s source. Check its Media Type and Base filters.';
 const changed = 'The collection changed. Reopen the playlist and try again.';
 export {changed as playlistSourceChanged, unclear as playlistSourceUnclear, mismatch as playlistSourceMismatch};
 const field = 'Playlist Source Folder';

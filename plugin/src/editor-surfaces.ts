@@ -230,7 +230,7 @@ export class EditorSurfaces extends Component {
    if(sub)for(const value of statuses)sub.addItem(row=>row.setTitle(displayStatus(value,items.every(m=>m.medium==='movie')?'movie':'')).onClick(()=>this.run(()=>this.setStatus(files,value,books,targets,items.map(item=>item.medium)),books?.active)));
   });
  }
- urlMenu(menu:Menu,url:string):void {try{parseLibraryProtocol({do:'add',url});}catch{return;}prepareLibraryMenu(menu);menu.addSeparator();menu.addItem(item=>item.setSection('library-actions').setTitle('Add to Library…').setIcon('plus-circle').onClick(()=>this.run(()=>this.dispatch({do:'add',url}))));}
+ urlMenu(menu:Menu,url:string):void {try{parseLibraryProtocol({do:'add',url});}catch{return;}prepareLibraryMenu(menu);menu.addSeparator();menu.addItem(item=>item.setSection('library-actions').setTitle('Add to Indy…').setIcon('plus-circle').onClick(()=>this.run(()=>this.dispatch({do:'add',url}))));}
  async setStatus(files:TFile[],value:string,books:BookBatchScope|undefined=files.length>1?this.batchScope(files):undefined,paths=files.map(file=>file.path),expectedMedia?: readonly string[]):Promise<unknown>{
   if(this.disposed||files.some((file,i)=>file.path!==paths[i]||this.app.vault.getFileByPath(paths[i])!==file))throw Error('The note moved');
   if(books&&(!books.active()||files.some(file=>!this.groupTarget(file,books))))throw Error('Library: the selection changed · reopen the menu');
@@ -305,7 +305,7 @@ export class EditorSurfaces extends Component {
   const deps={...shared,returnFocus,...options},now=chunkNow<QuickSheetChunk>('quick-sheet');
   const open=(chunk:QuickSheetChunk)=>{if(!shared.live?.())return;let sheet:ReturnType<QuickSheetChunk['openQuickSheet']>=null;sheet=chunk.openQuickSheet({...deps,closed:()=>{if(sheet)this.cards.delete(sheet);options?.closed?.();}});if(sheet){if(this.disposed)sheet.close();else this.cards.add(sheet);}};
   if(now){open(now);return;}
-  void loadChunk<QuickSheetChunk>('quick-sheet').then(open).catch(()=>{if(shared.live?.())new Notice('Library is still loading · try again in a moment');});}
+  void loadChunk<QuickSheetChunk>('quick-sheet').then(open).catch(()=>{if(shared.live?.())new Notice('Indy is still loading · try again in a moment');});}
  /** Shared primary for the Quick sheet and the note-free picker. */
  async logTitle(file:TFile):Promise<unknown>{const {active}=this.captureAction(file);if(!active())return;const media=editorMedia(this.app,file),live=this.live(file);if(!media||!live)throw new Error('Title unavailable');if(media.medium==='movie'&&media.status==='Completed'&&this.app.workspace.getActiveFile()!==file){const leaf=this.app.workspace.getLeaf('tab');await leaf.openFile(file);if(!active())return;this.app.workspace.setActiveLeaf(leaf,{focus:true});}if(active())return this.liveLog(live,file,media);}
  /** Month entry has a dedicated completion port; never progress, Start or global Log. */
@@ -350,7 +350,7 @@ export class EditorSurfaces extends Component {
    recommendation.medium===medium&&recommendation.provider===(medium==='game'?'igdb':'tmdb')&&
    Number.isSafeInteger(recommendation.id)&&recommendation.id>0&&recommendation.current()));
   if(recommendation&&!active())return;
-  if(!await this.ready()||this.disposed){if(typeof seed==='string')new Notice('Library is still loading · open the link again in a moment');return;}
+  if(!await this.ready()||this.disposed){if(typeof seed==='string')new Notice('Indy is still loading · open the link again in a moment');return;}
   if(!active())return;
   try{
    const tp=commandContext(await this.compat.create('mediaAddLens',null),()=>!this.disposed),entry=tp.user.mediaAddLens;
@@ -365,25 +365,25 @@ export class EditorSurfaces extends Component {
   const params={...input};delete params.action;
   intent=parseLibraryProtocol(params,params.vault===undefined?undefined:vaultName?.());
  } catch {
-  new Notice('Library couldn’t open that link · it isn’t a Library link');return;
+  new Notice('Indy couldn’t open that link · it isn’t an Indy link');return;
  }
  const hub=intent.action==='hub'?hubSectionForKey(intent.hub,intent.section):undefined;
  const active=()=>!this.disposed;
  // Action links must not re-resolve a replacement at the same path while awaiting readiness.
  const target='path' in intent?this.app.vault.getFileByPath(intent.path):undefined;
- if(target===null){new Notice('Library couldn’t open that link · the note is gone');return;}
+ if(target===null){new Notice('Indy couldn’t open that link · the note is gone');return;}
  if(target&&!this.bookFolders)return;
  const current=target&&this.captureAction(target).active;
  if(current&&!current())return;
- if(!await this.ready()||this.disposed){new Notice('Library is still loading · open the link again in a moment');return;}
+ if(!await this.ready()||this.disposed){new Notice('Indy is still loading · open the link again in a moment');return;}
  if(current&&!current())return;
  if(intent.action==='hub'){await openHubSection(this.app,hub!,active);return;}
  if(intent.action==='now'){await this.openNow?.();return;}
  if(intent.action==='log-any'){this.openLog?.();return;}
  if(intent.action==='search'){this.openSearch?.(intent.query);return;}
  if(intent.action==='add'){const tp=commandContext(await this.compat.create('mediaAddLens',null),()=>!this.disposed),entry=tp.user.mediaAddLens;if(typeof entry!=='function')throw new Error('add sheet unavailable');await entry(tp,{medium:intent.medium??intent.link.medium??'movie',targetStatus:intent.status??undefined,pasted:intent.url,initialSearch:intent.url});return;}
- const file=target??this.app.vault.getFileByPath(intent.path);if(!file||!editorMedia(this.app,file)){new Notice('Library couldn’t open that link · the note is gone');return;}if(intent.action==='quick'){this.quickSheet(file);return;}if(intent.action==='open'){await this.app.workspace.getLeaf('tab').openFile(file);return;}if(intent.action==='rate'||intent.action==='status'){await this.chipMenu(file,intent.action==='rate'?'is-grade':'is-status');return;}
- try{if(intent.action==='actions')await this.actions(file);else await this.logTitle(file);}catch(error){new Notice('Library couldn’t open that link · '+(error instanceof Error?error.message:'try again'));}
+ const file=target??this.app.vault.getFileByPath(intent.path);if(!file||!editorMedia(this.app,file)){new Notice('Indy couldn’t open that link · the note is gone');return;}if(intent.action==='quick'){this.quickSheet(file);return;}if(intent.action==='open'){await this.app.workspace.getLeaf('tab').openFile(file);return;}if(intent.action==='rate'||intent.action==='status'){await this.chipMenu(file,intent.action==='rate'?'is-grade':'is-status');return;}
+ try{if(intent.action==='actions')await this.actions(file);else await this.logTitle(file);}catch(error){new Notice('Indy couldn’t open that link · '+(error instanceof Error?error.message:'try again'));}
  }
 
  openNow?:()=>Promise<void>;
@@ -413,7 +413,7 @@ export class EditorSurfaces extends Component {
    if(el){el.click();return;}
    await new Promise(r=>window.setTimeout(r,100));
   }
-  if(current())new Notice('Library couldn’t open that link · this note has no '+(chip==='is-grade'?'grade':'status')+' to set');
+  if(current())new Notice('Indy couldn’t open that link · this note has no '+(chip==='is-grade'?'grade':'status')+' to set');
  }
  closeCard():void {for(const popover of [...this.popovers]){const host=popover as HoverPopover&{hide?:()=>void};if(host.hide)host.hide();else{popover.hoverEl.remove();popover.unload();}}this.popovers.clear();this.hoverParent.hoverPopover=null;}
  showCard(editor:Editor,file:TFile):boolean {const link=linkAtCursor(editor),target=link?this.app.metadataCache.getFirstLinkpathDest(link,file.path):null,media=target&&editorMedia(this.app,target);

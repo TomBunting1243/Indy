@@ -14,7 +14,7 @@ const media = (medium: Medium, id: string, name: string): LibraryDestination => 
 };
 
 export const MEDIA_LIBRARIES: readonly LibraryDestination[] = [
-    {id: 'open-library', name: 'Open Library home', label: 'Library', path: HOME_PATH, icon: 'library'},
+    {id: 'open-library', name: 'Open Indy home', label: 'Indy', path: HOME_PATH, icon: 'library'},
     media('movie', 'open-movies', 'Open Movies'),
     media('tv', 'open-tv', 'Open TV'),
     media('book', 'open-books', 'Open Books'),
@@ -72,7 +72,7 @@ async function openDestination(app: App, path: string, section: HubSection | und
         // work before verification, but only for opening existing pages.
         const mayCreate = () => active() && (hubOptions.canCreate?.() ?? true);
         if (!mayCreate()) {
-            if (active()) new Notice('Library isn’t ready to create a page. Check that its files have synced and try again.');
+            if (active()) new Notice('Indy isn’t ready to create a page. Check that its files have synced and try again.');
             return;
         }
         const {offerHubNote} = await import('./library-hub-note');
@@ -94,7 +94,7 @@ async function openDestination(app: App, path: string, section: HubSection | und
         } catch { /* A failed read cannot establish a safe destination. */ }
         if (!active()) return;
         if (!readable) {
-            new Notice(`Couldn’t verify the Library page at ${path}. Check the existing note.`);
+            new Notice(`Couldn’t verify the Indy page at ${path}. Check the existing note.`);
             return;
         }
     }

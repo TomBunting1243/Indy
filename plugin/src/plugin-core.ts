@@ -78,7 +78,7 @@ export function startCore(plugin: LibraryPlugin) {
                             if (mounted) root.empty();
                             const message = root.createDiv({
                                 cls: 'library-dashboard-error',
-                                text: 'Library couldn’t draw this view · ' + (error instanceof Error ? error.message : 'unavailable')
+                                text: 'Indy couldn’t draw this view · ' + (error instanceof Error ? error.message : 'unavailable')
                             });
                             const release = bindOwnedRoot(plugin.app, message);
                             if (release) scope.register(release);
@@ -122,7 +122,7 @@ export function startCore(plugin: LibraryPlugin) {
                     chart.empty();
                     bind(chart.createDiv({
                         cls: 'library-chart-foot',
-                        text: 'Library couldn’t draw this chart · ' + (error instanceof Error ? error.message : 'unavailable')
+                        text: 'Indy couldn’t draw this chart · ' + (error instanceof Error ? error.message : 'unavailable')
                     }));
                 });
                 return true;

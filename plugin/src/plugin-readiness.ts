@@ -58,7 +58,7 @@ export function startReadiness(plugin: LibraryPlugin, context: ReadinessContext)
                 if (!current()) return false;
                 if (!verified) {
                     new obsidian.Notice(
-                        'Library couldn’t verify its files. Let Obsidian Sync finish, then fully close and reopen Obsidian.',
+                        'Indy couldn’t verify its files. Let Obsidian Sync finish, then fully close and reopen Obsidian.',
                         12000
                     );
                     return false;
@@ -248,7 +248,7 @@ export function startReadiness(plugin: LibraryPlugin, context: ReadinessContext)
             })()
                 .then(resolve)
                 .catch(() => {
-                    if (current()) new obsidian.Notice('Library: foundation modules could not load');
+                    if (current()) new obsidian.Notice('Indy: foundation modules could not load');
                     resolve(false);
                 });
         };

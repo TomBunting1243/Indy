@@ -105,13 +105,13 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
     draft = managementDraft();
     const welcome = firstEnable ? management.createDiv('library-setup-foot') : undefined;
     if (welcome) {
-        const command = 'Library: Set up collections';
+        const command = 'Indy: Set up collections';
         welcome.createSpan({text: 'To return, run ' + command + ' from the command palette.'});
         button(welcome, {label: 'Not now', kind: 'quiet', signal, onClick: dispose});
     }
 
     function addReplay(intro: HTMLElement) {
-        const replay = button(intro.parentElement!, {label: 'How Library works', kind: 'link', signal,
+        const replay = button(intro.parentElement!, {label: 'How Indy works', kind: 'link', signal,
             onClick: () => showGuide(replay)});
         replay.addClass('library-guide-replay');
         intro.after(replay);
@@ -241,7 +241,7 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
             catch {
                 if (!current()) return;
                 lock(false);
-                manage('Folders saved. Couldn’t confirm your choices for new titles. Check Settings → Library before adding a title.');
+                manage('Folders saved. Couldn’t confirm your choices for new titles. Check Settings → Indy before adding a title.');
                 return;
             }
         }
@@ -379,10 +379,10 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
             dialog.addClass('is-guided-setup');
             title.setText(collectionsTitle);
             welcome?.remove();
-            const replay = button(head, {label: 'How Library works', icon: 'book-open', kind: 'quiet', signal,
+            const replay = button(head, {label: 'How Indy works', icon: 'book-open', kind: 'quiet', signal,
                 onClick: () => showGuide(replay)});
             replay.addClass('library-collections-replay');
-            replay.setAttr('aria-label', 'How Library works');
+            replay.setAttr('aria-label', 'How Indy works');
             close.before(replay);
             collectionsReplay = replay;
             collections = surface.createDiv('library-setup-panel');

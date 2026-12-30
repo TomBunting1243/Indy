@@ -99,7 +99,7 @@ it('offers linked or downloaded posters for new titles in Metadata services with
     expect(row.settingEl.closest('[data-group]')?.getAttribute('data-group')).toBe('Metadata services');
     expect(row.desc).toContain('links to the online poster or cover');
     expect(row.desc).toContain('Artwork folder beside the note');
-    expect(row.desc).toContain('run Library: Page actions… and choose Download current poster');
+    expect(row.desc).toContain('run Indy: Page actions… and choose Download current poster');
     expect(row.desc).toContain('If the download fails, the note keeps the online link');
     expect(row.desc).toContain('Existing notes stay as they are');
     expect(h.plugin.settings.downloadNewPosters).toBe(false);
@@ -551,7 +551,7 @@ it('groups controls by task and keeps the whole panel bound to appearance and mo
     const names = (group: string) => [...containerEl.querySelectorAll<HTMLElement>('[data-group="' + group + '"] [data-row]')].map(row => row.dataset.row);
     expect(names('Collections')).toEqual(['Media folders', 'Wishlist for books and games', 'Collection section commands', 'Checkup']);
     expect(names('Notes and logging')).toEqual(['Note templates', 'Markdown only for new media notes', 'Write letter grade in Markdown', 'Default finish date']);
-    expect(names('Media pages')).toEqual(['Plain view for media notes', 'Automatic headers and widgets', 'Always show titles in headers', 'Interactive Library blocks']);
+    expect(names('Media pages')).toEqual(['Plain view for media notes', 'Automatic headers and widgets', 'Always show titles in headers', 'Interactive Indy blocks']);
     expect(names('Appearance')).toEqual(['Folio appearance', 'No animations']);
     expect(plugin.folioAppearance.bind).toHaveBeenCalledWith(containerEl);
     expect(containerEl.hasAttribute('data-library-settings')).toBe(true);
@@ -705,12 +705,12 @@ function mockSummaryVisibility(summary: HTMLElement, visible = true) {
     Object.defineProperty(summary, 'checkVisibility', {configurable: true, value: () => visible});
 }
 
-it.each([false, true])('moves forward Tab from Interactive Library blocks to Header links when open is %s', open => {
+it.each([false, true])('moves forward Tab from Interactive Indy blocks to Header links when open is %s', open => {
     const h = render();
     h.details('links').open = open;
     h.choose('Show links for', 'book');
     h.panel.refresh();
-    const blocks = h.field('Interactive Library blocks'), links = h.summary('links');
+    const blocks = h.field('Interactive Indy blocks'), links = h.summary('links');
     mockSummaryVisibility(links);
     const bubbled = vi.fn();
     h.containerEl.addEventListener('keydown', bubbled);
@@ -727,7 +727,7 @@ it.each([false, true])('moves forward Tab from Interactive Library blocks to Hea
 });
 
 it('leaves forward Tab alone unless the current visible Header links summary takes focus', () => {
-    const h = render(), blocks = h.field('Interactive Library blocks'), links = h.summary('links');
+    const h = render(), blocks = h.field('Interactive Indy blocks'), links = h.summary('links');
     const other = h.field('Always show titles in headers');
     const jump = h.summary('jump');
     mockSummaryVisibility(links);

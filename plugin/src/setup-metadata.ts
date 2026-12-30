@@ -24,9 +24,9 @@ function guide(parent: HTMLElement) {
         parent.createEl("p", {text: instructions});
     };
     section("Movies and TV", "TMDB API settings", "https://www.themoviedb.org/settings/api",
-        "Sign in and request a key if you need one. Copy the v3 API Key. Library sends it to TMDB with movie and TV requests. The API Read Access Token won’t work here.");
+        "Sign in and request a key if you need one. Copy the v3 API Key. Indy sends it to TMDB with movie and TV requests. The API Read Access Token won’t work here.");
     section("Games", "Twitch Developer Console", "https://dev.twitch.tv/console/apps",
-        "Verify your email and turn on two-factor authentication. Register a Confidential app with http://localhost as the OAuth redirect URL. In Manage, copy the Client ID and Client Secret for the same app. Library sends both to Twitch for an access token. IGDB receives the token and Client ID with game requests.");
+        "Verify your email and turn on two-factor authentication. Register a Confidential app with http://localhost as the OAuth redirect URL. In Manage, copy the Client ID and Client Secret for the same app. Indy sends both to Twitch for an access token. IGDB receives the token and Client ID with game requests.");
     instruction(parent, "", "New Secret", " invalidates the previous secret. Update the secret on every device that uses it.");
     section("Books (optional)", "Google Books API setup", "https://developers.google.com/books/docs/v1/using",
         "Enable the Books API for your Google Cloud project and create an API key restricted to the Books API. Link it here to search Google Books first. Without a linked key, Library searches Open Library.");
@@ -50,7 +50,7 @@ function managementIntro(main: HTMLElement, assigned?: readonly Medium[]) {
     const sample = guideExamples()[assigned?.[0] ?? "movie"];
     instruction(manual, "For example, enter ", sample.title, " and choose " + sample.status + ".");
     if (!assigned || assigned.includes("book")) instruction(manual, "Books use ", openLibrary, " without a key.");
-    instruction(manual, "You can link keys later in ", "Settings → Library", ".");
+    instruction(manual, "You can link keys later in ", "Settings → Indy", ".");
     return intro;
 }
 
@@ -93,7 +93,7 @@ function guidedIntro(main: HTMLElement, media: readonly Medium[], signal: AbortS
     intro.createEl("h3", {text: "You can add titles by hand. No key needed."});
     instruction(intro, "In Add, choose ", "Add without lookup", " (Manual on smaller screens).");
     if (media.includes("book")) intro.createEl("p", {text: openLibrary + " works without a key."});
-    instruction(intro, "You can link keys later in ", "Settings → Library", ".");
+    instruction(intro, "You can link keys later in ", "Settings → Indy", ".");
 
     const medium = preferred && media.includes(preferred) ? preferred : media[0] ?? "movie";
     exampleNote(main, medium, signal);
@@ -166,7 +166,7 @@ export function openSetupMetadata(parent: HTMLElement, plugin: {app: App} & Part
         retireKeys();
         if (!details.childElementCount) {
             guide(details);
-            if (!assigned || assigned.includes("tv")) instruction(details, "For daily episode checks, turn on ", "Check for new TV episodes", " in Settings → Library → Metadata services.");
+            if (!assigned || assigned.includes("tv")) instruction(details, "For daily episode checks, turn on ", "Check for new TV episodes", " in Settings → Indy → Metadata services.");
         }
         main.hidden = next.hidden = true;
         details.hidden = false;

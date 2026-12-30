@@ -42,7 +42,7 @@ export function createBookAddCreationHost(app: App, readSelection: () => MediaFo
         let writer: Promise<MediaCreationWriter> | undefined;
         const propertiesError = (error: unknown): never => {
             if (!(error instanceof BookFolderPropertiesError)) throw error;
-            throw new Error(`Library couldn’t verify the Books folder. Review Properties in ${error.notePath} before trying again. No changes were made for this title.`, {cause: error});
+            throw new Error(`Indy couldn’t verify the Books folder. Review Properties in ${error.notePath} before trying again. No changes were made for this title.`, {cause: error});
         };
 
         const ordinary = {

@@ -51,7 +51,7 @@ function creditScope(app: App, owner: NonNullable<ReturnType<typeof personOwner>
             return root === target || target.startsWith(root + '/') || root.startsWith(target + '/');
         };
         if (selection && selection.version !== 1 || vault.configDir && overlaps(vault.configDir)
-            || Object.values(selection?.paths ?? {}).some(overlaps)) throw Error('People folder conflicts with Library settings');
+            || Object.values(selection?.paths ?? {}).some(overlaps)) throw Error('People folder conflicts with Indy settings');
         const all = vault.getAllFolders();
         if (all.some(folder => PERSON_ROOTS.some(root => personKey(folder.path) === personKey(root) && folder.path !== root))) {
             throw Error('Check for conflicting People folders');
@@ -63,7 +63,7 @@ function creditScope(app: App, owner: NonNullable<ReturnType<typeof personOwner>
                 || (selection === undefined && scope.problem === 'unavailable'))) continue;
             if (!('folder' in scope) || /[#^[\]`]/u.test(scope.path) || isResearchRunPath(scope.path)
                 || isTrackingPath(personKey(scope.path)) || all.some(other => other !== scope.folder && personKey(other.path) === personKey(scope.path))) {
-                throw Error('Check Library folders');
+                throw Error('Check Indy folders');
             }
             roots[medium] = scope.path;
             folders.push(scope.folder);
@@ -143,7 +143,7 @@ export async function createPerson(deps: PersonDeps, target: PersonTarget): Prom
     const key = personKey(target.name);
     if (personAt(target.path) !== target.name || pending.has(key)) return null;
     const owner = personOwner(app), providers = owner?.api?.providers.tmdb;
-    if (!owner || owner.disposed || !providers) {deps.notice('Couldn’t open TMDB · Library is unavailable'); return null;}
+    if (!owner || owner.disposed || !providers) {deps.notice('Couldn’t open TMDB · Indy is unavailable'); return null;}
     const active = () => !owner.disposed && personOwner(app) === owner;
     const allowed = () => active() && deps.active?.() !== false;
     const path = PEOPLE + '/' + target.name + '.md';
@@ -187,7 +187,7 @@ export async function createPerson(deps: PersonDeps, target: PersonTarget): Prom
         await checkDisk();
         if (!await confirmAction(app, {
             title:'Look up this person on TMDB?',
-            body:`Library will send ${target.id ? 'person ID ' + String(target.id) : target.name} to TMDB. You can review the match before saving to ${path}.`,
+            body:`Indy will send ${target.id ? 'person ID ' + String(target.id) : target.name} to TMDB. You can review the match before saving to ${path}.`,
             cta:'Look up on TMDB',
         })) return null;
         await checkDisk();

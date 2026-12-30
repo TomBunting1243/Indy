@@ -242,11 +242,11 @@ export class SettingsPanel {
         const notes = new SettingGroup(containerEl).setHeading("Notes and logging").listEl;
         this.noteTemplates(notes);
         this.pagePreference(notes, "markdownOnlyNewNotes", "Markdown only for new media notes",
-            "Save properties and plain Markdown without Library or Bases blocks. Existing notes and indexes stay the same.");
+            "Save properties and plain Markdown without Indy or Bases blocks. Existing notes and indexes stay the same.");
         this.pagePreference(notes, "writeMarkdownGrade", "Write letter grade in Markdown",
             "Include your personal grade in the body of Markdown-only media notes. Changing this option does not rewrite existing notes or remove the Rating property.");
         const finishDate = new Setting(notes).setName("Default finish date")
-            .setDesc("Suggest a date when you first finish a title. You can change it before saving. Library uses today if the release date is missing, incomplete or in the future.");
+            .setDesc("Suggest a date when you first finish a title. You can change it before saving. Indy uses today if the release date is missing, incomplete or in the future.");
         finishDate.addDropdown(dropdown => {
             dropdown.addOption("today", "Today").addOption("release", "Release date");
             dropdown.selectEl?.setAttribute("aria-label", "Default finish date");
@@ -383,8 +383,8 @@ export class SettingsPanel {
                 if (latest()) {
                     if (!commandsOnly && this.plugin.settings !== settings) this.plugin.refreshMediaPages?.();
                     new Notice(this.plugin.settings === settings
-                        ? "Library couldn’t confirm the change. Reload Library and check the setting."
-                        : "Library reloaded settings after a save error. Check the setting.");
+                        ? "Indy couldn’t confirm the change. Reload Indy and check the setting."
+                        : "Indy reloaded settings after a save error. Check the setting.");
                 }
                 return;
             } finally {
@@ -404,7 +404,7 @@ export class SettingsPanel {
     }
 
     private mediaFolders(parent: HTMLElement) {
-        const {controlEl} = new Setting(parent).setName("Media folders").setDesc("Choose where Library finds and adds titles.");
+        const {controlEl} = new Setting(parent).setName("Media folders").setDesc("Choose where Indy finds and adds titles.");
         this.folderButton = controlEl.createEl('button', {text: "Choose folders…", type: 'button',
             attr: {'data-library-action': 'choose-media-folders'}});
         this.folderButton.onclick = () => { this.openMediaFolders(); };
@@ -497,7 +497,7 @@ export class SettingsPanel {
                     this.documentEditor = new DocumentEditor(this.plugin, invoker);
                     this.documentEditor.open();
                 }).catch(() => {
-                    if (!controller.signal.aborted && !this.plugin.disposed) new Notice("Library couldn’t open Note templates. Try again.");
+                    if (!controller.signal.aborted && !this.plugin.disposed) new Notice("Indy couldn’t open Note templates. Try again.");
                 }).finally(() => {arrange.disabled = false;});
             },
         });
@@ -524,8 +524,8 @@ export class SettingsPanel {
                 }
                 if (!this.plugin.disposed && latest()) {
                     new Notice(this.plugin.settings === settings
-                        ? "Library couldn’t confirm the change. Reload Library and check the setting."
-                        : "Library reloaded settings after a save error. Check the setting.");
+                        ? "Indy couldn’t confirm the change. Reload Indy and check the setting."
+                        : "Indy reloaded settings after a save error. Check the setting.");
                 }
                 return false;
             }
@@ -710,11 +710,11 @@ export class SettingsPanel {
     private behaviour(parent: HTMLElement) {
         const settings = this.plugin.settings, generation = this.displayGeneration;
         const group = new SettingGroup(parent).setHeading("Media pages");
-        const plainDesc = "Hide headers and widgets and show Library blocks as text in Reading view and Live Preview. Your files stay the same.";
+        const plainDesc = "Hide headers and widgets and show Indy blocks as text in Reading view and Live Preview. Your files stay the same.";
         const plain = this.pagePreference(group.listEl, "plainMarkdown", "Plain view for media notes", plainDesc);
         group.addSetting(setting => {
             const name = "Automatic headers and widgets";
-            setting.setName(name).setDesc("Add a header and controls to supported notes. Embedded Library blocks have their own setting.")
+            setting.setName(name).setDesc("Add a header and controls to supported notes. Embedded Indy blocks have their own setting.")
                 .addToggle(toggle => {
                     toggle.toggleEl?.setAttribute("aria-label", name);
                     const row = {el: setting.settingEl, toggle};
@@ -729,8 +729,8 @@ export class SettingsPanel {
         const titleDesc = "Show the title beside the cover even when Obsidian shows the filename.";
         const titles = this.pagePreference(group.listEl, "showMediaTitles", "Always show titles in headers", titleDesc);
         group.addSetting(setting => {
-            const name = "Interactive Library blocks";
-            setting.setName(name).setDesc("Show embedded Library views, including Home and collection pages. Turn this off to see their code.")
+            const name = "Interactive Indy blocks";
+            setting.setName(name).setDesc("Show embedded Indy views, including Home and collection pages. Turn this off to see their code.")
                 .addToggle(toggle => {
                     toggle.toggleEl?.setAttribute("aria-label", name);
                     this.pageControl(setting, "renderBlocks", toggle,
@@ -818,8 +818,8 @@ export class SettingsPanel {
             }
             if (!this.plugin.disposed && change === this.headerChange) {
                 const message = settings === this.plugin.settings
-                    ? "Library couldn’t confirm the page header change. Reload Library and check the setting."
-                    : "Library reloaded settings after a save error. Check the page header switch.";
+                    ? "Indy couldn’t confirm the page header change. Reload Indy and check the setting."
+                    : "Indy reloaded settings after a save error. Check the page header switch.";
                 // Reload rebuilds the panel. Report beside the live switch, never the detached toggle.
                 const row = this.mountedHeader()?.el;
                 if (!row) {

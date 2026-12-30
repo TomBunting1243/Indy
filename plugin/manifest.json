@@ -1,6 +1,6 @@
 {
   "id": "jack-library",
-  "name": "Library",
+  "name": "Indy",
   "version": "1.0.0",
   "minAppVersion": "1.11.4",
   "description": "Save movies, TV shows, books and games as Markdown notes. Organize them in your own folders and keep a record of what you watch, read and play.",

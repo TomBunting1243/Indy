@@ -39,7 +39,7 @@ it('refuses unscoped Game Add before offering any local or remote writer', async
     const picker = vi.spyOn(f.tp.user, 'JackPicker');
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await load('gameAddLens')(f.tp, {initialMode: 'local'})).toBeNull();
-    expect(f.tp.obsidian.Notice.shown.at(-1)?.message).toBe('Couldn’t open Add game. Check the Games folder in Library settings.');
+    expect(f.tp.obsidian.Notice.shown.at(-1)?.message).toBe('Couldn’t open Add game. Check the Games folder in Indy settings.');
     expect(errors.mock.calls).toEqual([['Library: Add game failed']]);
     expect(picker).not.toHaveBeenCalled();
     expect(f.plugin.productionAdd).not.toHaveBeenCalled();

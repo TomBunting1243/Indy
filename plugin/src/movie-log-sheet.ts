@@ -283,7 +283,7 @@ export function openMovieLogSheet(app: App, S: FinishSheet, M: SheetHelpers, fil
                     }
                     component?.setValue(draft.theater[0]??'');
                     if (draft.viewingMode !== 'Theater') return;
-                    if(!addTheater){this.screen?.setError('Theater creation is unavailable. Try again after Library loads.');return;}
+                    if(!addTheater){this.screen?.setError('Theater creation is unavailable. Try again after Indy loads.');return;}
                     this.creating=true;sync();
                     const active = () => !this.closed && this.creating && draft.viewingMode === 'Theater';
                     void addTheater(this.childLifetime.signal, active).then(receipt=>{

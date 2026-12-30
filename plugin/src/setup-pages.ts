@@ -16,14 +16,14 @@ async function inspectPage(app: App, path: string, active: () => boolean, batch?
     const cancelled: SetupPage = {path, status: 'cancelled'};
     if (!active()) return cancelled;
     const hub = MEDIA_LIBRARIES.find(item => item.path === path);
-    if (!hub) return {path, status: 'blocked', message: 'Choose a Library page.'};
+    if (!hub) return {path, status: 'blocked', message: 'Choose an Indy page.'};
     try {
         const statuses = hub.medium ? hubDefinition(hub.medium).statuses : [];
         const result = await runHubNote(app, {...hub, statuses}, active, batch?.receiptActive ?? active, batch ? 'confirmed' : 'preview');
         if (!result) return cancelled;
         if (result.status === 'changed') return {path, ...result};
         if (result.status === 'created') {
-            if (!result.undo) return {path, status: 'created', message: 'Undo is unavailable. Library couldn’t verify the contents of this page. Check the note in your vault.'};
+            if (!result.undo) return {path, status: 'created', message: 'Undo is unavailable. Indy couldn’t verify the contents of this page. Check the note in your vault.'};
             batch?.receipts.push({path, undo: result.undo});
             return {path, status: 'created'};
         }

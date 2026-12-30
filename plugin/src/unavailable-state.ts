@@ -6,7 +6,7 @@ export function renderLibraryUnavailable(host: HTMLElement, focused = false): HT
     const region = host.createDiv({cls: 'library-unavailable', attr: {'aria-busy': 'false'}});
     const icon = region.createSpan({cls: 'library-unavailable-icon'});
     setIcon(icon, 'library'); icon.setAttribute('aria-hidden', 'true');
-    region.createEl('h3', {text: 'Library is unavailable'});
+    region.createEl('h3', {text: 'Indy is unavailable'});
     region.createEl('p', {text: 'Let Obsidian Sync finish, then fully close and reopen Obsidian.'});
     region.tabIndex = -1;
     if (focused) region.focus({preventScroll: true});

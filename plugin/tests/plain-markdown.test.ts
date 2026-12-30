@@ -224,9 +224,9 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
         expect(row).toBeDefined();
         expect(row!.desc).toBe(plugin.settings.plainMarkdown
             ? 'Plain view hides headers, widgets and links on media notes. Your choices below are saved.'
-            : 'Hide headers and widgets and show Library blocks as text in Reading view and Live Preview. Your files stay the same.');
+            : 'Hide headers and widgets and show Indy blocks as text in Reading view and Live Preview. Your files stay the same.');
         const output = rows.find(r => r.name === outputLabel)!;
-        expect(output.desc).toBe('Save properties and plain Markdown without Library or Bases blocks. Existing notes and indexes stay the same.');
+        expect(output.desc).toBe('Save properties and plain Markdown without Indy or Bases blocks. Existing notes and indexes stay the same.');
         expect(output.settingEl.previousElementSibling?.querySelector('[data-fd-control="arrange-note-templates"]')).toBeTruthy();
         expect(row!.desc).not.toMatch(/spoiler/iu);
         expect(row!.settingEl.parentElement!.firstElementChild).toBe(row!.settingEl);

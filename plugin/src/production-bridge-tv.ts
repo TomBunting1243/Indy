@@ -103,7 +103,7 @@ const seasonCount = (count: number): string => count ? ` · ${count} season${cou
 function gradeSaveFailure(error: unknown): never {
     // The writer keeps the path-specific recovery action. Don't report a clean cancellation after partial recovery.
     if (error instanceof AggregateError) throw new AggregateError(error.errors,
-        'Library couldn’t confirm every TV change. Check the affected notes before trying again.', {cause: error.cause});
+        'Indy couldn’t confirm every TV change. Check the affected notes before trying again.', {cause: error.cause});
     throw error;
 }
 

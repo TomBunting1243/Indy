@@ -703,7 +703,7 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
         return sheet;
     } catch (error) {
         console.error("Library: Add game failed");
-        new tp.obsidian.Notice("Couldn’t open Add game. Check the Games folder in Library settings.");
+        new tp.obsidian.Notice("Couldn’t open Add game. Check the Games folder in Indy settings.");
         return null;
     }
 }

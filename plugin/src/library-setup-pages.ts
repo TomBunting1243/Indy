@@ -38,7 +38,7 @@ export function mountSetupPages(panel: HTMLElement, app: App, signal: AbortSigna
     }
     let firstVisit = guided;
     let finished = false;
-    const libraryName = 'Library', historyCommand = 'Recent changes';
+    const libraryName = 'Indy', historyCommand = 'Recent changes';
     const active = () => !signal.aborted && current();
     const body = panel.createDiv('library-setup-choices');
     const stage = guided && assigned.length ? body.createDiv('ls-stage ls-pages') : undefined;
@@ -262,7 +262,7 @@ export function mountSetupPages(panel: HTMLElement, app: App, signal: AbortSigna
             const details = content.createEl('details', {cls: 'library-artwork-help'});
             details.createEl('summary', {text: 'Where images go'});
             const storage = 'Artwork folder beside the note', google = 'Google Books';
-            const download = 'Library: Page actions… → Download current poster';
+            const download = 'Indy: Page actions… → Download current poster';
             details.createEl('p', {text: 'Downloads go in the ' + storage + '. ' + google + ' covers stay online.'});
             details.createEl('p', {text: download});
         }
@@ -340,7 +340,7 @@ export function mountSetupPages(panel: HTMLElement, app: App, signal: AbortSigna
                             text: assigned.length === 1 ? addHelp : 'Choose Queue for what’s next or Backlog for later.',
                         });
                     }
-                    const learn = 'Library: Open handbook';
+                    const learn = 'Indy: Open handbook';
                     content.createEl('p', {cls: 'library-setup-reminder', text: 'Revisit the examples with ' + learn + '.'});
                 } else status.setText(receipt);
                 if (stage) action.addClass('ls-add-action');

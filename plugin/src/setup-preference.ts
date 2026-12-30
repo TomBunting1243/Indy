@@ -23,7 +23,7 @@ export function setupPreference(host: Partial<SetupPreferenceHost>) {
     const plugin = host, current = plugin.playlistActivity();
     if (!current()) return;
     let model = plugin.settings, values = snapshot(model), saving = false;
-    const changed = () => new Error('Library could not confirm setup choices. Check Settings.');
+    const changed = () => new Error('Indy could not confirm setup choices. Check Settings.');
     return {
         get values(): Readonly<SetupChoices> { return {...values}; },
         async save(draft: Partial<SetupChoices>): Promise<void> {

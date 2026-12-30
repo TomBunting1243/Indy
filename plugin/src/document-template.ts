@@ -54,7 +54,7 @@ export interface TemplatePart {
 const directive = /^\{\{ block:([a-z][a-z0-9-]*)(?: (hidden|active|off))? \}\}$/u;
 const writingRecord = /^(writing-[0-9a-f-]{36}) (.+)$/u;
 const unsafe = /<%|<\s*\/?[a-z][^>]*>|obsidian(?:%3a|:)|(?:javascript|\bdata|vbscript)\s*:\/{0,2}|\[!note-toolbar|`[ \t]*(?:\$?=|(?:input|view|button)\[)|(?:^|[>\s])(?:`{3,}|~{3,})[ \t]*(?!text\b|plaintext\b|md\b|markdown\b)[a-z0-9_-]|<!--\s*\/?(?:folio-|jack-)/imu;
-const malformed = () => new DocumentIssue('Library couldn’t read this layout. Choose Restore default to start over.');
+const malformed = () => new DocumentIssue('Indy couldn’t read this layout. Choose Restore default to start over.');
 
 export function wrapWriting(text: string, key = 'writing-' + crypto.randomUUID()): string {
     return key + ' ' + JSON.stringify(text);
@@ -72,7 +72,7 @@ function validateWriting(kind: DocumentKind, text: string, hasWishlist: boolean)
     // there was a matching built-in section. Keep it unless both would appear.
     if (kind === 'book-index' && !hasWishlist) titles.delete('wishlist');
     if (reviewHeadings(text,false).some(h => h.level === 0 || titles.has(h.title.toLowerCase())) || summaryCalloutOf(text)) {
-        throw new DocumentIssue('Choose a different heading. Library already uses this one.');
+        throw new DocumentIssue('Choose a different heading. Indy already uses this one.');
     }
 }
 

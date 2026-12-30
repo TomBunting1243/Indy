@@ -62,7 +62,7 @@ function fixture() {
 
 it('mounts the named native control and syncs foreign choices without replacing it or saving again', () => {
     const f = fixture();
-    expect(f.parent.textContent).toContain('This choice applies to Folio and Library in this vault on this device.');
+    expect(f.parent.textContent).toContain('This choice applies to Folio and Indy in this vault on this device.');
     expect(f.select.getAttribute('aria-label')).toBe('Folio appearance');
     expect([...f.select.options].map(option => option.text)).toEqual(['Obsidian', 'Apple']);
     expect(f.select.value).toBe('apple');

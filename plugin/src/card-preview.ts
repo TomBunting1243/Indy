@@ -4,7 +4,7 @@
 import type {App} from 'obsidian';
 
 export const CARD_HOVER_SOURCE = 'jack-library-cards';
-export const CARD_HOVER_INFO = {display: 'Library cards', defaultMod: true};
+export const CARD_HOVER_INFO = {display: 'Indy cards', defaultMod: true};
 
 /** Hovering `el` asks Page preview for `path`'s preview; Page preview applies the source's modifier setting. */
 export function cardPreview(app: App, el: HTMLElement, path: string, sourcePath = ''): void {

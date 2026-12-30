@@ -42,7 +42,7 @@ export async function offerHubNote(app: App, hub: HubNote, active: () => boolean
                     throw new Error('The edits couldn’t be verified. Check the open note.', {cause: error});
                 }
             }, 'Undo', {active: receiptActive});
-            else new Notice(`Created ${hub.path}. Undo is unavailable because Library couldn’t verify the contents. Check the note in your vault.`);
+            else new Notice(`Created ${hub.path}. Undo is unavailable because Indy couldn’t verify the contents. Check the note in your vault.`);
         }
         return result?.file ?? null;
     } catch (error) {
@@ -123,7 +123,7 @@ export async function runHubNote(app: App, hub: HubNote, active: () => boolean, 
     const content = prepare();
     const expected = new TextEncoder().encode(content);
     if (mode === 'preview') return {status: 'ready'};
-    if (mode === 'prompt' && !await confirmAction(app, {title: `Create ${label} note?`, body: `Library will create any missing folders, then create and open ${path}.`, cta: 'Create note'})) return null;
+    if (mode === 'prompt' && !await confirmAction(app, {title: `Create ${label} note?`, body: `Indy will create any missing folders, then create and open ${path}.`, cta: 'Create note'})) return null;
     if (!active()) return null;
 
     const release = await reserveCreationPaths(app, [path]).catch(() => {
