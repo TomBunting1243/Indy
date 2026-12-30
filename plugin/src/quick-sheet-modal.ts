@@ -30,7 +30,6 @@ import {leadPlotSummary,reviewSource,setReview,ReviewTableError} from './review-
 import {platformName} from './production-bridge-game';
 import {matchesRetainedWriteKind} from './tracking-write-retired';
 import type {MediaEditGuard} from './media-edit-scope';
-import {LEGACY_MEDIA_FOLDERS,pathKey} from './media-folders';
 import {isScopedBookPath, type BookFolderScope} from './book-folder-scope';
 import {openBookFolderNote} from './book-folder-replacement';
 
@@ -663,8 +662,8 @@ export class QuickSheetBody {
  }
  private canReviewNoteDraft():boolean{
   const {kind,actions,bookScope}=this.deps;
-  return kind==='movie'&&actions.folderPersonal?.kind==='movie'
-   ||Boolean(kind==='book'&&actions.scopedBook&&bookScope&&pathKey(bookScope.path)!==pathKey(LEGACY_MEDIA_FOLDERS.book));
+  if(actions.folderPersonal)return actions.folderPersonal.kind===kind;
+  return Boolean(kind==='book'&&actions.scopedBook&&bookScope);
  }
  private currentNoteDraft():RetainedQuickNoteDraft|undefined{
   const {app,file}=this.deps,draft=noteDrafts.get(app)?.get(file)?.get(this.notePath);

@@ -9,6 +9,7 @@ import type {HeaderActions} from '../src/page-header';
 import {BookProductionBridge} from '../src/production-bridge-book';
 import {clearRecentChanges, recentChanges, undoRecent} from '../src/undo-toast';
 import {writeQuickNote} from '../src/quick-note-text';
+import {quickNoteActions} from '../src/quick-note-actions';
 import {QuickNoteModal} from '../src/quick-note-modal';
 import {ProductionEditCancelledError, ProductionEdits} from '../src/production-edits';
 import {createMockApp, installObsidianDom, TFolder} from './obsidian-mock';
@@ -338,13 +339,18 @@ it('explains an editor conflict while preserving the draft for copying', async (
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(draft));
 });
 
-function selectedTitle(kind: 'book' | 'movie') {
+function selectedTitle(route: 'book' | 'movie' | 'game' | 'tv-show' | 'default-book' | 'generic-movie') {
+    const kind = route === 'default-book' ? 'book' : route === 'generic-movie' ? 'movie' : route;
     const h = createMockApp(), {app} = h;
-    const root = kind === 'book' ? 'Reading' : 'Cinema';
+    const medium = kind === 'tv-show' ? 'tv' : kind;
+    const root = {book: 'Reading', movie: 'Cinema', game: 'Games', 'tv-show': 'Shows',
+        'default-book': 'Library/Books', 'generic-movie': 'Library/Movies'}[route];
     const folder = new TFolder(root);
     h.files.set(root, folder);
-    const original = '\uFEFF---\r\nType: ' + kind + '\r\nTitle: Glass Lake\r\nStatus: Queue\r\n---\r\n## Notes\r\n\r\nBlue heron.  \r\n';
-    const file = h.addFile(root + '/Glass Lake.md', original) as unknown as TFile;
+    const original = '\uFEFF---\r\nType: ' + medium + '\r\nTitle: Glass Lake\r\nStatus: Queue\r\n---\r\n## Notes\r\n\r\nBlue heron.  \r\n';
+    const title = h.addFile(root + '/Glass Lake.md', original);
+    folder.children.push(title);
+    const file = title as unknown as TFile;
     const disk = () => h.texts.get(file.path)!;
     const readBinary = vi.fn(async () => new TextEncoder().encode(disk()).buffer);
     Object.assign(h.raw.vault, {
@@ -353,10 +359,12 @@ function selectedTitle(kind: 'book' | 'movie') {
         readBinary,
     });
     h.raw.metadataCache.getFileCache = () => ({frontmatter: splitMediaFrontmatter(disk()).fm});
-    const readSelection = () => ({revision: 1, selection: {version: 1 as const, paths: {[kind]: root}}});
+    const readSelection = () => ({revision: 1, selection: route === 'default-book' ? undefined
+        : {version: 1 as const, paths: {[medium]: root}}});
     let active = true;
     const alive = () => active;
-    const actions = kind === 'movie'
+    const actions = route === 'generic-movie' ? quickNoteActions(app, {} as HeaderActions, () => kind, file)
+        : kind !== 'book'
         ? personalNoteActions(file, captureFolderPersonal(app, file, readSelection, alive)!)
         : new BookProductionBridge({
             app, edits: new ProductionEdits(app), kindOf: () => kind, bookFolder: {readSelection, alive},
@@ -376,8 +384,8 @@ function selectedTitle(kind: 'book' | 'movie') {
     const process = h.raw.vault.process;
     Object.assign(h.raw.metadataCache, {on: h.raw.vault.on, offref: h.raw.vault.offref});
     const quickNote = vi.spyOn(actions, 'quickNote');
-    const inline = async () => {
-        const sheet = openQuickSheet({app, file, kind, actions: {...actions, supports: name => name === 'note:note'}, live: alive, runtimeActive: alive,
+    const inline = async (inferKind = false) => {
+        const sheet = openQuickSheet({app, file, kind: inferKind ? undefined : kind, actions: {...actions, supports: name => name === 'note:note'}, live: alive, runtimeActive: alive,
             bookScope: kind === 'book' ? captureBookFolderScope(app.vault, readSelection) : undefined,
             primary: null, images: {display: () => null}})!;
         const root = sheet.contentEl, input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Quick note"]')!;
@@ -488,7 +496,19 @@ it('warns once when a newer Movie draft and a dirty pane prevent reviewed save r
     view.close();
 });
 
-describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', kind => {
+it.each([false, true])('keeps generic Movie actions outside scoped draft review (inferred kind %s)', async inferKind => {
+    const f = selectedTitle('generic-movie'), view = await f.inline(inferKind);
+    f.conflict('before');
+    view.type(draft);
+    view.input.blur();
+    await vi.waitFor(() => expect(view.root.textContent).toContain('Couldn’t save'));
+    expect(view.button('Review draft')).toBeUndefined();
+    expect(f.writes).toEqual([]);
+    view.close();
+    view.close();
+});
+
+describe.each(['book', 'movie', 'default-book', 'game', 'tv-show'] as const)('Quick note for %s', kind => {
     it('reviews a retained inline draft after a prose edit and restores the reviewed file on Undo', async () => {
         const f = selectedTitle(kind), first = await f.refusedDraft();
         expect(first.input.value).toBe(draft);
@@ -519,7 +539,9 @@ describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', 
         expect(f.disk()).toBe(reviewed);
         expect(f.writes).toHaveLength(2);
     });
+});
 
+describe.each(['book', 'movie'] as const)('Quick note in a selected %s folder', kind => {
     it('requires explicit replacement of a changed Quick note, even for an empty draft', async () => {
         const f = selectedTitle(kind), original = writeQuickNote(f.original, 'First thought');
         f.peerSave(original);
