@@ -1459,11 +1459,16 @@ describe('Finish playthrough drafts', () => {
         expect(f.writes).toEqual([]);
     });
 
-    it.each(['history', 'mirror'])('refuses conflicting %s before opening either finish sheet', async conflict => {
-        const f = open(true, text => {
+    it.each([
+        ['picker', 'history'], ['picker', 'mirror'],
+        ['direct', 'history'], ['direct', 'mirror'], ['direct', 'missing run'],
+    ])('refuses %s finish before opening the sheet (%s)', async (route, conflict) => {
+        const picker = route === 'picker';
+        const f = open(picker, text => {
+            if (conflict === 'missing run') return withoutBom(fresh());
             const changed = text.replace('Status: In Progress', 'Status: Backlog');
             return conflict === 'history' ? changed.replace('status: In Progress', 'status: Backlog') : changed;
-        }, 'Backlog');
+        }, picker ? 'Backlog' : 'In Progress');
         f.playSheet.mockResolvedValueOnce(null);
         await expect(f.pending).rejects.toThrow(/playthrough/iu);
         expect(f.playSheet).not.toHaveBeenCalled();

@@ -394,8 +394,9 @@ export class GameProductionBridge implements ProductionBridge {
         const runs = legacy ? [] : parseGameRuns(body,
             {...fm, 'Date Started': fm['Date Started'] ?? fm['In Progress Started'] ?? fm.Started ?? fm.StartedWatching}, this.deps.today());
         const active = legacy ? legacy.active : runs.find(run => run.status === 'In Progress');
-        if (requested === 'set-finished') {
-            if ((fm.status !== undefined && fm.status !== status) || (mode === 'finish') !== !!active) {
+        if (requested === 'set-finished' || requested === 'finish') {
+            if ((fm.status !== undefined && fm.status !== status) ||
+                (status === 'In Progress') !== !!active || (mode === 'finish') !== !!active) {
                 throw new Error('Check the game’s status and active playthrough before finishing.');
             }
             if (status === 'Completed') return undefined;
