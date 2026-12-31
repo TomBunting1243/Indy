@@ -115,3 +115,36 @@ test('swapped or incomplete split proof cannot describe the ordered packed graph
     assert.throws(()=>verify(root),/split proof|packed graph/,label);
   }
 });
+
+test('optional pooled keys preserve short-circuiting, method receivers and delete', async () => {
+  const {compactBundle} = await import('../plugin/compact-bundle.mjs');
+  const {runInNewContext} = require('node:vm');
+  const method = 'aLongOptionalMethodName';
+  const property = 'anotherLongOptionalProperty';
+  // Repetition makes both keys profitable to pool in the actual production transform.
+  const exprs = Array.from({length: 6}, () => `obj?.${method}?.(bump()), obj?.${property}`);
+  const source = `"use strict"; module.exports = (obj, bump) => [${exprs.join(',')}, delete obj?.${property}];`;
+  const packed = compactBundle(source, {poolProperties: true});
+  assert.match(packed.code, /\?\.\[/u);
+  assert.ok(!packed.code.includes('?.' + method) && !packed.code.includes('?.' + property));
+  const exercise = (code, kind) => {
+    const context = {module: {exports: null}};
+    runInNewContext(code, context);
+    const trace = [];
+    const obj = kind === 'null' ? null : kind === 'undefined' ? undefined : {[property]: 'present'};
+    if (kind === 'getter' || kind === 'throw') {
+      Object.defineProperty(obj, method, {get() {
+        trace.push('get');
+        if (kind === 'throw') throw new Error('accessor failed');
+        return function (value) {trace.push(this === obj ? 'receiver' : 'detached'); return value;};
+      }});
+    }
+    let result;
+    try {result = Array.from(context.module.exports(obj, () => {trace.push('arg'); return 7;}));}
+    catch (error) {result = error.message;}
+    return {trace, result, propertyAfter: obj?.[property]};
+  };
+  for (const kind of ['null', 'undefined', 'missing-method', 'getter', 'throw']) {
+    assert.deepEqual(exercise(packed.code, kind), exercise(source, kind), kind);
+  }
+});

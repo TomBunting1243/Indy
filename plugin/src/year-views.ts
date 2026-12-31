@@ -1,4 +1,4 @@
-import {isTrackingNote} from './tracking-write-retired';
+import {isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
 import {orderMedium} from './base-order';
 import {animateDecoration} from './motion-runtime';
 import {showFailure} from './failure-notice';
@@ -72,9 +72,8 @@ function coverInto(parent: HTMLElement, services: YearServices, file: TFile, fm:
     setIcon(parent, medium === 'book' ? 'book-open' : medium === 'game' ? 'gamepad-2' : medium === 'tv' ? 'tv' : 'film');
     const {app, images, thumbnails} = services;
     if (isTrackingNote(app, file)) return;
-    let raw: unknown = null;
-    for (const value of [fm.display_cover, fm.Cover, fm.poster_url]) if (images.display(value, 'card', file.path)) {raw = value; break;}
-    const url = raw ? images.display(raw, 'card', file.path) : '';
+    let raw: unknown, url = '';
+    for (raw of [fm.display_cover, fm.Cover, fm.poster_url]) if (raw && (url = images.display(raw, 'card', file.path))) break;
     if (!url) return;
     const show = (src: string) => {
         const img = parent.createEl('img', {attr: {alt: '', decoding: 'async', loading: 'lazy'}});
@@ -103,21 +102,25 @@ interface Ranked {path: string; file: TFile; fm: FM; title: string; rank: number
 class RankingView implements YearView {
     private readonly stopWatching?: () => void;
     private writable = false;
-    private canRank(): boolean {
+    private canRank(items = this.items, displayPending = false): boolean {
         const config = this.view.config;
         if (Number((config as {limit?: unknown})?.limit ?? config?.get('limit') ?? 0) > 0) return false;
         const member = this.services.orderMember?.bind(this.services);
         if (!member) return true;
-        return new Set(this.items.map(item => item.path)).size === this.items.length && this.items.every(item => {
+        return new Set(items.map(item => item.path)).size === items.length && items.every(item => {
             const fm = this.services.app.metadataCache.getFileCache(item.file)?.frontmatter ?? {};
             const medium = orderMedium(item.path, fm, 'Year Rank');
-            return medium && item.file.path === item.path && member(medium, item.file) && storedRank(fm[RANK_FIELD]) === item.rank;
+            return medium && item.file.path === item.path && member(medium, item.file)
+                && (storedRank(fm[RANK_FIELD]) === item.rank || displayPending && this.pending.get(item.path)?.file === item.file);
         });
     }
     private items: Ranked[] = [];
     private ranked: Ranked[] = [];
     /** The ranks just written, shown until Obsidian's cache reads them back (writes can take a second when the Mac is busy). */
-    private pending = new Map<string, number | null>();
+    private pending = new Map<string, {file: TFile; before: number | null; after: number | null}>();
+    /** Keyed by the actual file, not Base row order. rankOrder supplies the displayed order. */
+    private visual: Map<TFile, string> | null = null;
+    private deferred = false;
     private pendingTimer = 0;
     private busy = false;
     private disposed = false;
@@ -130,54 +133,110 @@ class RankingView implements YearView {
     constructor(private readonly view: BasesView, private readonly root: HTMLElement, private readonly services: YearServices) {
         root.addClass('library-year', 'library-year-ranking');
         this.stopWatching = services.watchOrder?.(paths => {
-            if ((!this.writable || paths.length === 0 || this.items.some(item => paths.includes(item.path))) && this.writable !== this.canRank()) this.update();
+            const changed = new Set(paths);
+            if ((!changed.size || this.items.some(item => changed.has(item.path)))
+                && (this.pending.size || this.writable !== this.canRank(this.items, true))) this.update();
         });
     }
     update(): void {
-        if (this.disposed || this.motion || this.busy) return;
+        if (this.disposed) return;
+        if (this.drag || this.motion || this.busy) {this.deferred = true; return;}
+        this.refresh();
+    }
+    private refresh(): void {
+        this.deferred = false;
         const app = this.services.app, entries: BasesEntry[] = this.view.data?.data ?? [];
-        this.items = entries.map(entry => {
-            const file = entry.file, fm = (app.metadataCache.getFileCache(file)?.frontmatter ?? {});
-            const stored = storedRank(fm[RANK_FIELD]), waiting = this.pending.has(file.path) ? this.pending.get(file.path)! : undefined;
-            return {path: file.path, file, fm, title: titleOf(file, fm), rank: waiting !== undefined ? waiting : stored, grade: text(fm.Rating), finished: dayOf(fm[FINISHED_FIELD]) ?? monthDate(fm[FINISHED_FIELD]) ?? '', medium: mediumOf(file.path, fm)};
+        const next = new Map<TFile, string>(), stillPending = new Set<string>();
+        const items = entries.map(entry => {
+            const file = entry.file, fm = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+            const stored = storedRank(fm[RANK_FIELD]), waiting = this.pending.get(file.path);
+            // Never project an old write onto a replaced file or hide a third-party rank.
+            const pending = waiting?.file === file && waiting.before === stored && waiting.after !== stored;
+            if (pending) stillPending.add(file.path);
+            const item = {path: file.path, file, fm, title: titleOf(file, fm), rank: pending ? waiting.after : stored,
+                grade: text(fm.Rating), finished: dayOf(fm[FINISHED_FIELD]) ?? monthDate(fm[FINISHED_FIELD]) ?? '',
+                medium: mediumOf(file.path, fm)};
+            // Capture values (not the mutable frontmatter object). Include everything the rows paint or use to select a writer.
+            // Remote sources need only their stored value; URL normalization, thumbnails and DOM belong to the paint path.
+            const covers = [fm.display_cover, fm.Cover, fm.poster_url].map(raw => {
+                const target = String((Array.isArray(raw) ? raw[0] : raw) ?? '').trim();
+                if (!target || /^https?:/iu.test(target)) return target;
+                const local = this.services.images.local(raw, file.path);
+                return [target, local?.path, local?.stat.mtime, local?.stat.size];
+            });
+            next.set(file, JSON.stringify([item.path, item.title, item.grade, item.finished, item.medium, covers,
+                fm.Favorite === true, fm.Downloaded === true, isScopedBookNote(fm), isTrackingFrontmatter(fm)]));
+            return item;
         });
-        // A pending rank the cache now agrees with is no longer pending.
-        for (const [path, rank] of this.pending) {const file = app.vault.getFileByPath(path); if (!file || storedRank(app.metadataCache.getFileCache(file)?.frontmatter?.[RANK_FIELD]) === rank) this.pending.delete(path);}
-        this.render();
+        for (const path of this.pending.keys()) if (!stillPending.has(path)) this.pending.delete(path);
+        const busy = String(this.busy || this.pending.size > 0);
+        if (this.root.getAttribute('aria-busy') !== busy) this.root.setAttribute('aria-busy', busy);
+        const writable = this.canRank(items, true);
+        const sameContent = this.visual && this.writable === writable && this.items.length === items.length && next.size === items.length
+            && [...next].every(([file, key]) => this.visual!.get(file) === key);
+        if (sameContent) {
+            const ranks = new Map(this.items.map(item => [item.file, item.rank]));
+            if (items.every(item => ranks.get(item.file) === item.rank)) return;
+        }
+        this.visual = next;
+        this.items = items;
+        this.writable = writable;
+        this.render(Boolean(sameContent && new Set(items.map(item => item.path)).size === items.length));
     }
     unload(): void {this.disposed = true; this.stopWatching?.(); this.cancelDrag(); this.motion?.dispose(); this.motion = null; this.root.ownerDocument.defaultView?.clearTimeout(this.pendingTimer);}
-    private render(): void {
+    private render(reuse: boolean): void {
         const {ranked, unranked} = rankOrder(this.items);
         this.ranked = ranked;
-        this.writable = this.canRank();
-        // A redraw keeps keyboard focus on the same title's handle (an arrow-key move redraws twice: shown, then confirmed).
         const active = this.root.ownerDocument.activeElement, focused = !!active?.instanceOf(HTMLElement) && this.root.contains(active) && active.matches('.library-queue-handle') ? active.closest<HTMLElement>('.library-year-row')?.dataset.path ?? '' : this.focusPath;
-        this.root.empty();
+        if (!reuse) this.root.empty();
         if (!this.items.length) {this.root.createDiv({cls: 'library-year-empty', text: 'Nothing finished from this year yet · log a finish and it joins the ranking'}); return;}
+        this.root.querySelector('.library-year-banner')?.remove();
         if (this.writable && ranked.length > 1 && ranksNeedTidy(ranked)) {
             const banner = this.root.createDiv({cls: 'library-year-banner'});
+            this.root.prepend(banner);
             banner.createSpan({text: tieLine(ranked)});
             const tidy = banner.createEl('button', {text: 'Tidy ranks', attr: {type: 'button'}});
-            tidy.addEventListener('click', () => {void this.write(ranked, [], 'Ranks tidied');});
+            tidy.addEventListener('click', () => {void this.write(this.ranked, [], 'Ranks tidied');});
         }
+        const oldList = this.root.querySelector<HTMLElement>('.library-year-list');
         if (ranked.length) {
-            const list = this.root.createDiv({cls: 'library-year-list', attr: {role: 'list'}});
-            ranked.forEach((item, i) => list.append(this.row(item, i)));
-        }
+            const list = oldList ?? this.root.createDiv({cls: 'library-year-list', attr: {role: 'list'}});
+            const tray = this.root.querySelector('.library-year-tray');
+            if (tray && !oldList) this.root.insertBefore(list, tray);
+            this.orderNodes(list, ranked, (item, i, prior) => {
+                const row = prior ?? this.row(item, i);
+                row.toggleClass('is-top', i < 3);
+                const pos = row.querySelector('.library-queue-position');
+                if (pos && pos.textContent !== String(i + 1)) pos.textContent = String(i + 1);
+                return row;
+            });
+        } else oldList?.remove();
+        const oldTray = this.root.querySelector<HTMLElement>('.library-year-tray');
         if (unranked.length) {
-            const tray = this.root.createDiv({cls: 'library-year-tray'});
-            const head = tray.createDiv({cls: 'library-bases-group-heading'});
+            const tray = oldTray ?? this.root.createDiv({cls: 'library-year-tray'});
+            const head = tray.querySelector<HTMLElement>('.library-bases-group-heading') ?? tray.createDiv({cls: 'library-bases-group-heading'});
+            head.empty();
             head.append(ranked.length ? 'Not ranked yet ' : 'Rank your year ');
             head.createSpan({text: String(unranked.length)});
-            const chips = tray.createDiv({cls: 'library-year-chips'});
-            for (const item of unranked) this.chip(chips, item);
-        }
+            const chips = tray.querySelector<HTMLElement>('.library-year-chips') ?? tray.createDiv({cls: 'library-year-chips'});
+            this.orderNodes(chips, unranked, (item, _i, prior) => prior ?? this.chip(chips, item));
+        } else oldTray?.remove();
         if (focused) this.rowFor(focused)?.querySelector<HTMLElement>('.library-queue-handle')?.focus({preventScroll: true});
         if (this.arrived) {
             const row = this.rowFor(this.arrived);
             this.arrived = '';
             if (row) void animateDecoration(row, [{backgroundColor: 'color-mix(in srgb, var(--color-blue) 16%, var(--background-primary))'}, {backgroundColor: 'var(--background-primary)'}], {duration: 900, easing: 'ease-out'});
         }
+    }
+    /** Rank-only moves use the existing artwork/control nodes; no intermediate empty list or image reload. */
+    private orderNodes(parent: HTMLElement, items: Ranked[], node: (item: Ranked, index: number, prior?: HTMLElement) => HTMLElement): void {
+        const previous = new Map([...parent.children].map(el => [(el as HTMLElement).dataset.path, el as HTMLElement]));
+        items.forEach((item, i) => {
+            const next = node(item, i, previous.get(item.path));
+            previous.delete(item.path);
+            if (parent.children[i] !== next) parent.insertBefore(next, parent.children[i] ?? null);
+        });
+        for (const extra of previous.values()) extra.remove();
     }
     private rowFor(path: string): HTMLElement | undefined {return [...this.root.querySelectorAll<HTMLElement>('.library-year-row')].find(row => row.dataset.path === path);}
     private row(item: Ranked, i: number): HTMLElement {
@@ -215,26 +274,30 @@ class RankingView implements YearView {
             this.focusPath = item.path;
             void this.move(from, to);
         });
-        row.addEventListener('contextmenu', event => {event.preventDefault(); this.menu(event, item);});
+        row.addEventListener('contextmenu', event => {event.preventDefault(); const current = this.ranked.find(x => x.file === item.file && x.path === item.path); if (current) this.menu(event, current);});
         return row;
     }
-    private chip(parent: HTMLElement, item: Ranked): void {
+    private chip(parent: HTMLElement, item: Ranked): HTMLElement {
         const chip = parent.createDiv({cls: 'library-year-chip'});
+        chip.dataset.path = item.path;
         const open = chip.createEl('a', {cls: 'library-year-chip-title', attr: {href: '#'}});
         coverInto(open.createDiv({cls: 'library-queue-cover'}), this.services, item.file, item.fm, item.medium, 26);
         open.createSpan({text: item.title});
         open.addEventListener('click', event => openNote(this.services.app, item.file, event));
         const grade = displayGrade(item.grade);
         if (grade && gradeScore(item.grade) !== null) chip.createSpan({cls: 'library-year-grade' + gradeTone(item.grade), text: grade});
-        if (!this.writable) return;
+        if (!this.writable) return chip;
         const rank = chip.createEl('button', {cls: 'library-year-rank', text: 'Rank', attr: {type: 'button'}});
         rank.createSpan({cls: 'library-visually-hidden', text: ' ' + item.title});
         rank.addEventListener('click', () => {
-            const slot = gradeSlot(this.ranked, item.grade), order = [...this.ranked];
-            order.splice(slot, 0, item);
-            this.arrived = item.path;
-            void this.write(order, [], `${item.title} ranked #${slot + 1}`);
+            const current = this.items.find(x => x.file === item.file && x.path === item.path && x.rank === null);
+            if (!current) {this.stale(); return;}
+            const slot = gradeSlot(this.ranked, current.grade), order = [...this.ranked];
+            order.splice(slot, 0, current);
+            this.arrived = current.path;
+            void this.write(order, [], `${current.title} ranked #${slot + 1}`);
         });
+        return chip;
     }
     private captureBooks(): BookBatchScope | undefined {
         return this.services.captureBooks?.(() => !this.disposed);
@@ -242,9 +305,10 @@ class RankingView implements YearView {
     private menu(event: MouseEvent, item: Ranked): void {
         const menu = new Menu(), list = this.ranked, i = list.indexOf(item), last = list.length - 1;
         const books = this.captureBooks();
+        const fresh = () => this.ranked === list || this.stale();
         const moves: Array<[string, number]> = [['Move to top', 0], ['Move up', i - 1], ['Move down', i + 1], ['Move to bottom', last]];
-        for (const [label, to] of moves) if (to >= 0 && to <= last && to !== i) menu.addItem(entry => entry.setTitle(label).onClick(() => {if (this.ranked === list) void this.move(i, to, books);}));
-        menu.addItem(entry => entry.setTitle('Remove rank').setIcon('minus-circle').onClick(() => {if (this.ranked === list) void this.write(list.filter(x => x !== item), [item], `${item.title} unranked`, books);}));
+        for (const [label, to] of moves) if (to >= 0 && to <= last && to !== i) menu.addItem(entry => entry.setTitle(label).onClick(() => {if (fresh()) void this.move(i, to, books);}));
+        menu.addItem(entry => entry.setTitle('Remove rank').setIcon('minus-circle').onClick(() => {if (fresh()) void this.write(list.filter(x => x !== item), [item], `${item.title} unranked`, books);}));
         // The vault's own items (other plugins') follow the ranking's, so a failing one can't take them away.
         menu.addSeparator();
         try {this.services.app.workspace.trigger('file-menu', menu, item.file, 'library');} catch {/* another plugin's item */}
@@ -254,17 +318,42 @@ class RankingView implements YearView {
         const item = this.ranked[from];
         await this.write(moved(this.ranked, from, to), [], `${item.title} is #${to + 1}`, books);
     }
+    private stale(): false {
+        showFailure(null, 'The ranking changed. Review the current order and try again.');
+        this.update();
+        return false;
+    }
+    private saving(): boolean {
+        if (!this.busy && this.pending.size) this.update();
+        if (!this.busy && !this.pending.size) return false;
+        showFailure(null, 'Waiting for Obsidian to confirm the last rank change. Try again in a moment.');
+        return true;
+    }
     /** Writes the ranks that make `order` read 1…N (and clears `removed`): shown at once, confirmed from the notes. */
     private async write(order: Ranked[], removed: Ranked[], label: string, books = this.captureBooks()): Promise<void> {
-        const current = new Set(this.items);
-        if (!this.writable || !this.canRank() || [...order, ...removed].some(item => !current.has(item))) return;
+        if (this.disposed || this.drag || this.motion || this.saving()) return;
+        // Drop can finish after a Base notification. Recheck current membership, file identity and sort inputs
+        // without tearing down the rows (and their captured item objects) before the write.
+        const current = new Set(this.items), liveFiles = new Set((this.view.data?.data ?? []).map(entry => entry.file));
+        if (liveFiles.size !== this.items.length || (this.view.data?.data.length ?? 0) !== this.items.length
+            || this.items.some(item => {
+                const fm = this.services.app.metadataCache.getFileCache(item.file)?.frontmatter ?? {};
+                return !liveFiles.has(item.file) || text(fm.Rating) !== item.grade
+                    || (dayOf(fm[FINISHED_FIELD]) ?? monthDate(fm[FINISHED_FIELD]) ?? '') !== item.finished;
+            }) || !this.writable || !this.canRank() || [...order, ...removed].some(item => !current.has(item))) {
+            this.stale();
+            return;
+        }
         const patches = rankPatches(order, removed);
-        if (!patches.length || this.busy || this.disposed) return;
+        if (!patches.length) return;
         const byPath = new Map([...order, ...removed].map(item => [item.path, item]));
-        for (const patch of patches) this.pending.set(patch.path, patch.rank);
-        this.render();
         this.busy = true;
         try {
+            for (const patch of patches) {
+                const item = byPath.get(patch.path)!;
+                this.pending.set(patch.path, {file: item.file, before: item.rank, after: patch.rank});
+            }
+            this.refresh();
             const changes = patches.map(p => {
                 const item = byPath.get(p.path)!;
                 return {file: item.file, patch: {[RANK_FIELD]: p.rank ?? undefined},
@@ -284,8 +373,8 @@ class RankingView implements YearView {
                 const win = this.root.ownerDocument.defaultView!;
                 win.clearTimeout(this.pendingTimer);
                 // The cache normally confirms within a second; after five the notes' own values win again.
-                this.pendingTimer = win.setTimeout(() => {this.pending.clear(); this.update();}, 5000);
                 this.update();
+                if (this.pending.size) this.pendingTimer = win.setTimeout(() => {this.pending.clear(); this.update();}, 5000);
             }
         }
     }
@@ -294,10 +383,11 @@ class RankingView implements YearView {
         return this.root.closest<HTMLElement>('.markdown-preview-view, .cm-scroller, .bases-view') ?? this.root;
     }
     private startDrag(event: PointerEvent, path: string, row: HTMLElement): void {
-        if (event.pointerType === 'mouse' && event.button !== 0 || this.busy || this.motion || this.ranked.length < 2) return;
+        if (event.pointerType === 'mouse' && event.button !== 0 || this.motion || this.ranked.length < 2 || this.saving()) return;
         event.stopPropagation();
         if (event.pointerType === 'mouse') event.preventDefault();
         this.cancelDrag();
+        if (this.rowFor(path) !== row) {this.stale(); return;}
         const win = this.root.ownerDocument.defaultView!, mouse = event.pointerType === 'mouse';
         this.drag = {pointer: event.pointerId, path, row, startY: event.clientY, startX: event.clientX, mouse, books: this.captureBooks(), timer: mouse ? 0 : win.setTimeout(() => this.pickup(event.clientY), 250)};
         this.listeners = [
@@ -340,7 +430,13 @@ class RankingView implements YearView {
         this.releasePointer();
         if (from < 0 || to < 0 || from === to) {void motion.cancel().finally(() => this.finishMotion(motion)); return;}
         const order = moved(this.ranked, from, to), item = this.ranked[from];
-        void motion.drop(async () => undefined).then(() => {this.finishMotion(motion); return this.write(order, [], `${item.title} is #${to + 1}`, drag.books);});
+        void motion.drop(async () => undefined).then(async () => {
+            if (this.disposed || this.motion !== motion) return;
+            motion.dispose();
+            this.motion = null;
+            try {await this.write(order, [], `${item.title} is #${to + 1}`, drag.books);}
+            finally {if (this.deferred) this.update();}
+        });
     }
     private finishMotion(motion: QueueDragMotion): void {
         motion.dispose();
@@ -360,6 +456,7 @@ class RankingView implements YearView {
         this.releasePointer();
         const motion = this.motion;
         if (motion) void motion.cancel().finally(() => this.finishMotion(motion));
+        else if (this.deferred) this.update();
     }
 }
 /** "Three titles share #2 and two share #9." for ties; a gap or a decimal reads plainly. */

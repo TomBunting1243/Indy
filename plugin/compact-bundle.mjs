@@ -17,14 +17,14 @@ export function compactBundle(source, {poolProperties = false} = {}) {
     if(file.parseDiagnostics.length)throw new Error('Cannot compact an invalid JavaScript bundle');
     const values=new Map();
     function visit(node) {
-        // Change only the dot and an ordinary identifier. Keep the receiver in
-        // place, including for setters, chained calls and references to super.
-        if(ts.isPropertyAccessExpression(node)&&ts.isIdentifier(node.name)&&!node.questionDotToken) {
-            const key=node.name.text,start=node.expression.end;
+        // Keep the receiver and the optional chain in place: obj?.key becomes
+        // obj?.[pooledKey], never obj[pooledKey] or a detached method.
+        if(ts.isPropertyAccessExpression(node)&&ts.isIdentifier(node.name)) {
+            const key=node.name.text,start=node.expression.end,optional=!!node.questionDotToken;
             const direct=ts.isCallExpression(node.parent)&&node.parent.expression===node&&!node.parent.questionDotToken;
-            if((poolProperties||(direct&&directCalls.has(key)))&&source.slice(start,node.end)==='.'+key) {
+            if((poolProperties||(direct&&directCalls.has(key)))&&source.slice(start,node.end)===(optional?'?.':'.')+key) {
                 const uses=values.get(key)??[];
-                uses.push({start,end:node.end,property:true});values.set(key,uses);
+                uses.push({start,end:node.end,property:true,optional});values.set(key,uses);
             }
         }
         if((ts.isStringLiteral(node)||ts.isNoSubstitutionTemplateLiteral(node))&&node.text.length>=1) {
@@ -42,13 +42,13 @@ export function compactBundle(source, {poolProperties = false} = {}) {
     const entries=[...values].filter(([text,uses])=>{
         if(uses.length<2)return false;
         const replacedBytes=uses.reduce((bytes,{start,end})=>bytes+Buffer.byteLength(source.slice(start,end)),0);
-        const pooledBytes=Buffer.byteLength(JSON.stringify(text))+nameBytes*(uses.length+1)+2+2*uses.filter(use=>use.property).length;
+        const pooledBytes=Buffer.byteLength(JSON.stringify(text))+nameBytes*(uses.length+1)+2+uses.reduce((bytes,use)=>bytes+(use.property?(use.optional?4:2):0),0);
         return replacedBytes>pooledBytes;
     });
     if(!entries.length)return {code:source,beforeBytes:Buffer.byteLength(source),afterBytes:Buffer.byteLength(source),strings:0,uses:0};
     let prefix='__folioPool';while(source.includes(prefix))prefix+='_';
     const edits=[];
-    for(const [index,[,uses]]of entries.entries())for(const pos of uses)edits.push({...pos,text:pos.property?`[${prefix}${index}]`:` ${prefix}${index} `});
+    for(const [index,[,uses]]of entries.entries())for(const pos of uses)edits.push({...pos,text:pos.property?`${pos.optional?'?.':''}[${prefix}${index}]`:` ${prefix}${index} `});
     const parts=[];
     let at=0;
     for(const edit of edits.sort((a,b)=>a.start-b.start)) {
