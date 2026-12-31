@@ -1,6 +1,6 @@
 # Indy 1.0 manual
 
-> **Public Beta 2 (1.0.1):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
+> **Public Beta 2 (1.0.2):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
 
 Indy saves movies, TV shows, books and games as Markdown notes in Obsidian. You choose the folders, search a catalog and confirm which title to save. You can then update its metadata, log activity and organize the notes into collections and playlists.
 
@@ -15,16 +15,16 @@ Indy requires **Obsidian 1.11.4** or later. Check your version under **Settings 
 1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from **Settings → Community plugins → Browse**.
 2. In **Settings → BRAT**, select **+** beside **Beta plugin list** (**Add beta plugin**).
 3. Enter `TomBunting1243/Indy` in **Repository**, then press Tab or tap outside the field. No GitHub token is needed.
-4. Choose **Latest version** to follow updates or **1.0.1 (Prerelease)** to stay on this beta. Select **Add plugin**.
+4. Choose **Latest version** to follow updates or **1.0.2 (Prerelease)** to stay on this beta. Select **Add plugin**.
 5. If **Enable after installing the plugin** is off, enable **Indy** in **Settings → Community plugins**.
 
 **Manual installation**
 
-1. Open [Public Beta 2 (1.0.1)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.1). Under **Assets**, download `main.js`, `manifest.json` and `styles.css`.
+1. Open [Public Beta 2 (1.0.2)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.2). Under **Assets**, download `main.js`, `manifest.json` and `styles.css`.
 2. Create `.obsidian/plugins/jack-library/` inside your vault. Put the three files directly in that folder and restart Obsidian.
 3. In **Settings → Community plugins**, select **Turn on community plugins** if prompted, then enable **Indy**.
 
-If Indy is already installed, check **Settings → Indy → About → Version**. Public Beta 2 is `1.0.1 · build de570c54`. If you want Public Beta 2 and see an older build, [reinstall Public Beta 2](setup/install.md#reinstall-public-beta-2). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
+If Indy is already installed, check **Settings → Indy → About → Version**. Public Beta 2 is `1.0.2 · build 4f5d533b`. If you want Public Beta 2 and see an older build, [reinstall Public Beta 2](setup/install.md#reinstall-public-beta-2). For later releases, follow the [update instructions](setup/install.md#update-an-existing-installation).
 
 ## 2. Choose a media folder
 

@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.0.2 · Public Beta 2 patch
+
+### Improvements
+
+- Year rankings keep the same rows and artwork during refreshes and rank changes. Dragging no longer redraws the entire ranking.
+
+### Bug fixes
+
+- Fixed a bug that prevented moving ranked movies, TV shows, books and games. The existing rank checks and Undo remain in place. Undo no longer flashes a false Tidy ranks banner while Obsidian reads the restored ranks. ([#54](https://github.com/TomBunting1243/Indy/pull/54), [#56](https://github.com/TomBunting1243/Indy/pull/56))
+
 ## 1.0.1 · Public Beta 2
 
 **Happy Holidays everyone!** I’ve been very grateful for the initial response to Library. This is the first update since Public Beta 1, and the plugin has a new name: **Indy**. The plugin ID stays `jack-library`, so existing installations can update without resetting settings, moving notes or losing hotkeys. The [documentation is now on the GitHub wiki](https://github.com/TomBunting1243/Indy/wiki). ([#51](https://github.com/TomBunting1243/Indy/pull/51), [#52](https://github.com/TomBunting1243/Indy/pull/52))
