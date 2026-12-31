@@ -1,8 +1,8 @@
 # Install or update Indy
 
-> **Public Beta 2 (1.0.1):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
+> **Public Beta 2 (1.0.2):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
 
-Indy 1.0.1 requires Obsidian 1.11.4 or later. Install it in each vault where you want to use it. The plugin is named Indy (Library in Public Beta 1). Its folder name is `jack-library`.
+Indy 1.0.2 requires Obsidian 1.11.4 or later. Install it in each vault where you want to use it. The plugin is named Indy (Library in Public Beta 1). Its folder name is `jack-library`.
 
 Indy uses `DecompressionStream` to load parts of the plugin. On iPhone and iPad, keep the system software up to date for [WebKit support](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/). On Android, keep Android System WebView up to date.
 
@@ -13,15 +13,15 @@ If Indy is already installed, [back up and update the existing installation](#up
 1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from **Settings → Community plugins → Browse**.
 2. In **Settings → BRAT**, select **+** beside **Beta plugin list** (**Add beta plugin**).
 3. Enter `TomBunting1243/Indy` in **Repository**, then press Tab or tap outside the field. No GitHub token is needed.
-4. Choose **Latest version** to follow updates or **1.0.1 (Prerelease)** to stay on this beta. Select **Add plugin**.
+4. Choose **Latest version** to follow updates or **1.0.2 (Prerelease)** to stay on this beta. Select **Add plugin**.
 5. If **Enable after installing the plugin** is off, enable **Indy** in **Settings → Community plugins**.
 
-BRAT lists the repository under **Beta plugin list**. **Tracked version: latest** follows releases, including pre-releases. **Tracked version: 1.0.1 (frozen)** stays on this version until you choose a different one with **Change version and update settings**.
+BRAT lists the repository under **Beta plugin list**. **Tracked version: latest** follows releases, including pre-releases. **Tracked version: 1.0.2 (frozen)** stays on this version until you choose a different one with **Change version and update settings**.
 
 ## Install from a GitHub release
 
 1. In Obsidian, open **Settings → About** and check the app version. Under **Settings → Community plugins**, select **Turn on community plugins** if Obsidian is in Restricted mode. [Community plugins](https://help.obsidian.md/Extending+Obsidian/Community+plugins) run code with access to your vault.
-2. Open [Public Beta 2 (1.0.1)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.1). Under **Assets**, download `main.js`, `manifest.json` and `styles.css` from the same release. GitHub’s **Source code** archives contain the development files.
+2. Open [Public Beta 2 (1.0.2)](https://github.com/TomBunting1243/Indy/releases/tag/1.0.2). Under **Assets**, download `main.js`, `manifest.json` and `styles.css` from the same release. GitHub’s **Source code** archives contain the development files.
 3. In the vault folder, open `.obsidian/plugins`. On macOS, press Command-Shift-period to show hidden files in Finder. On Windows, turn on **View → Show → Hidden items** in File Explorer. If you changed the vault’s [configuration folder](https://help.obsidian.md/data-storage), use that folder in place of `.obsidian`.
 4. Create `plugins` if it’s missing. Inside it, create `jack-library`. Place the three downloads directly inside it.
 
@@ -55,12 +55,12 @@ Check **Settings → Community plugins → Indy** on each device. In **Settings 
 
 ## Reinstall Public Beta 2
 
-Open **Settings → Indy → About → Version**. Public Beta 2 reads `1.0.1 · build de570c54`. If you see that build, you already have Public Beta 2. Follow these steps only if you want Public Beta 2 and see a different build.
+Open **Settings → Indy → About → Version**. Public Beta 2 reads `1.0.2 · build 4f5d533b`. If you see that build, you already have Public Beta 2. Follow these steps only if you want Public Beta 2 and see a different build.
 
 Finish your edits, let sync complete and back up the vault, including its configuration folder. Keep `data.json` and your hotkeys in place.
 
-- **BRAT** — In **Settings → BRAT → Beta plugin list**, choose **Change version and update settings** beside `TomBunting1243/Indy`. If you track **Latest version**, select **1.0.1 (Prerelease)**, then return to **Latest version** before pressing **Change version** once. To stay pinned to 1.0.1, do the reverse.
-- **Manual installation** — Disable **Indy**. Download all three files from [Public Beta 2](https://github.com/TomBunting1243/Indy/releases/tag/1.0.1) and replace only `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/jack-library/`. Restart Obsidian and enable **Indy**.
+- **BRAT** — In **Settings → BRAT → Beta plugin list**, choose **Change version and update settings** beside `TomBunting1243/Indy`. If you track **Latest version**, select **1.0.2 (Prerelease)**, then return to **Latest version** before pressing **Change version** once. To stay pinned to 1.0.2, do the reverse.
+- **Manual installation** — Disable **Indy**. Download all three files from [Public Beta 2](https://github.com/TomBunting1243/Indy/releases/tag/1.0.2) and replace only `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/jack-library/`. Restart Obsidian and enable **Indy**.
 
 Check the build again after sync finishes on each device. If BRAT still shows the earlier build, use the manual steps above.
 
