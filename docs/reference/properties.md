@@ -15,7 +15,8 @@ Use one key per line, with the spelling and capitalization shown here. A list ca
 | `Type` | Text, `movie`, `tv`, `book` or `game` | Identifies a title in its configured folder. A TV series also uses `Series: true`. |
 | `Title` | Text | Display name. The filename identifies the file and can include a year or author to distinguish editions. |
 | `Status` | Text from the table below | Collection and available actions. |
-| `Queue Position` | Positive number | Order in Queue, starting at 1. Use the queue controls to reorder titles together. |
+| `Queue Position` | Finite number or empty | Order in Queue, smallest value first. Values can be fractional, zero or negative; the displayed place is separate. |
+| `Year Rank` | Positive number or empty | A title’s rank, shared by every Base. Use the ranking controls to reorder titles together. |
 | `Rating` | Text or empty | Personal grade. Allowed values are `A+`, `A`, `A-`, `B+`, `B`, `B-`, `C+`, `C`, `C-`, `D+`, `D`, `D-`, `F`. Blank means ungraded. |
 | `Favorite` | Checkbox | `true` displays the favourite heart. |
 | `Quick Note` | Text | Older short note used by cards and lists. **Indy: Quick note…** opens the populated copy, including when the body is empty. If the property and the body contain different text, resolve the two drafts in Markdown. A successful edit saves to the body and removes the property. |
@@ -67,7 +68,7 @@ Catalog identifiers connect a note to an external record for matching and update
 
 ## Letter grades in Markdown
 
-When you add a graded title in Markdown-only mode, Indy saves your letter grade in the `Rating` property and under **Grade** in the note body. For example, a movie with `Rating: A-` shows **A-** in Reading view. In Source mode, the section looks like this:
+The `Rating` property is the saved title grade. When you add a graded title in Markdown-only mode with **Write letter grade in Markdown** enabled (the default), Indy also writes the grade under **Grade** in the note body. For example, a movie with `Rating: A-` shows **A-** in Reading view. In Source mode, the section looks like this:
 
 ```markdown
 ## Grade
@@ -75,9 +76,9 @@ When you add a graded title in Markdown-only mode, Indy saves your letter grade 
 **A-** <!-- library-grade:v1 -->
 ```
 
-The comment identifies the grade Indy can update when you change or clear it. A heading you wrote yourself is not a Indy grade. Catalog scores and individual grades in your watch, reading or play history stay separate.
+The comment identifies the body grade Indy can update when you save or clear the title grade through Indy. A heading you wrote yourself stays yours. Catalog scores and individual grades in your watch, reading or play history stay separate.
 
-For property-only grades, turn off **Write letter grade in Markdown** under [Settings → Indy → Notes and logging](settings.md#notes-and-logging). Changing the switch does not rewrite existing notes. If you later save a grade with it off, Indy updates the property and removes its own body grade. Turn it back on and save a grade to write the body text again. If you added your own writing under **Grade**, clearing the grade preserves the heading and your writing. Indy will not take ownership of that heading again.
+For property-only grades, turn off **Write letter grade in Markdown** under [Settings → Indy → Notes and logging](settings.md#notes-and-logging). Changing the switch does not rewrite existing notes. If you later save a grade with it off, Indy updates the property and removes its own body grade. To create a new body grade, turn **Write letter grade in Markdown** back on and save the grade with **Markdown only for new media notes** enabled. Indy does not add one to a file with Indy or Bases blocks or an existing authored Grade section. If you added your own writing under **Grade**, clearing the grade preserves the heading and your writing. Indy will not take ownership of that heading again.
 
 ## Movies
 
@@ -110,7 +111,7 @@ Year: 1999
 
 ## TV
 
-Series, seasons and episodes have distinct identities. Add the series through Indy to create linked season and episode records from the catalog. This short example identifies a series only.
+Series, seasons and episodes have distinct identities. Add the series through Indy to create a show note and linked season notes with episode guides. Indy supports existing separate episode notes, but importing a series or logging an episode does not create a separate episode file. This short example identifies a series only.
 
 ```markdown
 ---
@@ -226,7 +227,7 @@ Keep section headings unique. Two **Highlights** sections, a repeated Quick note
 
 ### Indy blocks
 
-A `library` code block contains `view`, a view name and, when needed, JSON options. Use straight double quotes in JSON. For example, this block displays the title’s Details at that point in an eligible note.
+Indy can draw a header or a widget automatically, without a code block. For example, Indy may show a chart beneath a movie’s **Box office** heading when figures are available. An explicit `library` code block contains `view`, a view name and, when needed, JSON options. Use straight double quotes in JSON. For example, this block displays the title’s Details at that point in an eligible note.
 
 ````markdown
 ```library

@@ -12,9 +12,9 @@ Indy is built around three components:
 
 | Component | What you can do |
 | --- | --- |
-| **1. [Create and update notes](https://github.com/TomBunting1243/Indy/wiki/Add-media)** | Search a catalog, choose a result and save its metadata and artwork from the search interface. Turn on **Markdown only for new media notes** if all you want is properties and ordinary Markdown. You can still update a title or log activity from the command palette. |
+| **1. [Create and update notes](https://github.com/TomBunting1243/Indy/wiki/Add-media)** | Search a catalog, choose a result and save its metadata and artwork from the search interface. Turn on **Markdown only for new media notes** to save new titles without Indy or Bases blocks. To hide interactive controls on media notes, turn on **Plain view for media notes** as well. You can still update a title or log activity from the command palette. |
 | **2. [Browse and organize your library with custom Bases](https://github.com/TomBunting1243/Indy/wiki/Indy-views-in-Bases)** | Use six custom views for Obsidian Bases to browse covers, reorder a queue, rank your favourite films of the year or edit several notes without leaving the Base. |
-| **3. [Use custom widgets for interactive media notes](https://github.com/TomBunting1243/Indy/wiki/Page-actions)** | Put controls and live views directly in your media and index notes. Log a rewatch, check off an episode, save a passage from a book or pick up a game where you left off, all within the note backed by properties. |
+| **3. [Use custom widgets for interactive media notes](https://github.com/TomBunting1243/Indy/wiki/Page-actions)** | Put controls and live views directly in your media and index notes. Log a rewatch, check off an episode, save a passage from a book or pick up a game where you left off. Indy reads properties and Markdown, and can display information from related notes and catalog services. |
 
 The interactive sections are written in TypeScript. You can [arrange them visually](https://github.com/TomBunting1243/Indy/wiki/Note-templates) to customize your media note templates.
 
