@@ -238,3 +238,26 @@ it('keeps existing artwork after adding and removing a rank, and retained row co
     expect(h.ordered()).toEqual([a.path, b.path, c.path]);
     expect(h.rows()[0]).toBe(initial[0]!.row);
 });
+
+it('coalesces partially restored ranks without flashing a tie banner and still reveals genuine external ties', async () => {
+    const h = fixture('movie'), a = h.files[0]!, b = h.files[1]!;
+    const originalRow = h.rows()[0]!;
+    // Undo can publish one restored rank before its peer, even after the journal has written both.
+    h.texts.set(a.path, h.before.get(a.path)!.replace('Year Rank: 1', 'Year Rank: 2'));
+    h.view.update();
+    expect(h.root.querySelector('.library-year-banner')).toBeNull();
+    expect(h.rows()[0]).toBe(originalRow);
+    h.rows()[0]!.querySelector<HTMLElement>('.library-queue-handle')!
+        .dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}));
+    expect(h.editMany).not.toHaveBeenCalled();
+    h.texts.set(b.path, h.before.get(b.path)!.replace('Year Rank: 2', 'Year Rank: 1'));
+    h.view.update();
+    expect(h.ordered()).toEqual([b.path, a.path]);
+    expect(h.root.querySelector('.library-year-banner')).toBeNull();
+    h.texts.set(b.path, h.before.get(b.path)!);
+    h.view.update();
+    expect(h.root.querySelector('.library-year-banner')).toBeNull();
+    await vi.waitFor(() => expect(h.root.querySelector('.library-year-banner')).not.toBeNull(), {timeout: 1500});
+    expect(h.rows()[0]!.dataset.path).toBe(a.path);
+    expect(h.writes).toHaveLength(0);
+});

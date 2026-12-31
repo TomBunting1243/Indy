@@ -122,6 +122,7 @@ class RankingView implements YearView {
     private visual: Map<TFile, string> | null = null;
     private deferred = false;
     private pendingTimer = 0;
+    private settleTimer = 0;
     private busy = false;
     private disposed = false;
     private motion: QueueDragMotion | null = null;
@@ -143,7 +144,7 @@ class RankingView implements YearView {
         if (this.drag || this.motion || this.busy) {this.deferred = true; return;}
         this.refresh();
     }
-    private refresh(): void {
+    private refresh(acceptIrregular = false): void {
         this.deferred = false;
         const app = this.services.app, entries: BasesEntry[] = this.view.data?.data ?? [];
         const next = new Map<TFile, string>(), stillPending = new Set<string>();
@@ -176,14 +177,30 @@ class RankingView implements YearView {
             && [...next].every(([file, key]) => this.visual!.get(file) === key);
         if (sameContent) {
             const ranks = new Map(this.items.map(item => [item.file, item.rank]));
-            if (items.every(item => ranks.get(item.file) === item.rank)) return;
+            if (items.every(item => ranks.get(item.file) === item.rank)) {this.clearSettle(); return;}
+            // An Undo updates several files. Bases can briefly see only half the restored ranks.
+            // Keep the last consistent view while the cache settles; real ties still appear after the grace period.
+            if (!acceptIrregular && !this.busy && !this.pending.size && !ranksNeedTidy(this.ranked) && ranksNeedTidy(rankOrder(items).ranked)) {
+                if (!this.settleTimer) this.settleTimer = this.root.ownerDocument.defaultView!.setTimeout(() => {
+                    this.settleTimer = 0;
+                    if (this.disposed) return;
+                    if (this.drag || this.motion || this.busy) {this.deferred = true; return;}
+                    this.refresh(true);
+                }, 450);
+                return;
+            }
         }
+        this.clearSettle();
         this.visual = next;
         this.items = items;
         this.writable = writable;
         this.render(Boolean(sameContent && new Set(items.map(item => item.path)).size === items.length));
     }
-    unload(): void {this.disposed = true; this.stopWatching?.(); this.cancelDrag(); this.motion?.dispose(); this.motion = null; this.root.ownerDocument.defaultView?.clearTimeout(this.pendingTimer);}
+    private clearSettle(): void {
+        this.root.ownerDocument.defaultView?.clearTimeout(this.settleTimer);
+        this.settleTimer = 0;
+    }
+    unload(): void {this.disposed = true; this.stopWatching?.(); this.cancelDrag(); this.motion?.dispose(); this.motion = null; this.root.ownerDocument.defaultView?.clearTimeout(this.pendingTimer); this.clearSettle();}
     private render(reuse: boolean): void {
         const {ranked, unranked} = rankOrder(this.items);
         this.ranked = ranked;
@@ -325,7 +342,7 @@ class RankingView implements YearView {
     }
     private saving(): boolean {
         if (!this.busy && this.pending.size) this.update();
-        if (!this.busy && !this.pending.size) return false;
+        if (!this.busy && !this.pending.size && !this.settleTimer) return false;
         showFailure(null, 'Waiting for Obsidian to confirm the last rank change. Try again in a moment.');
         return true;
     }
