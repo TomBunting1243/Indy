@@ -239,6 +239,50 @@ export async function openWatchTheater(plugin: LibraryPlugin, file: obsidian.TFi
     return active() ? receipt : null;
 }
 
+/** Shared post-create handoff for the hub menu and the explicit Markdown link. */
+export function createdPlaylistOpener(plugin: LibraryPlugin, api: NonNullable<typeof plugin.api>, active: () => boolean) {
+    return (file: obsidian.TFile, path: string, sameFolder: () => boolean, expected: string) => {
+        const {app} = plugin;
+        const current = () => active() && sameFolder() && file.path === path && app.vault.getFileByPath(path) === file
+            && app.workspace.getActiveFile() === file;
+        const open = async () => {
+            const [{addPlaylistTitle, canAddPlaylistTitles, configuredGamePlaylistFolder}, {playlistState}] =
+                await Promise.all([import('./playlist-page'), import('./playlist-model')]);
+            const playlist = plugin.headerDeps().playlist;
+            if (!current() || !playlist) return;
+            const cache = app.metadataCache;
+            // The creation receipt owns the file. Wait briefly for its first metadata pass so the
+            // regular Add route can validate the new playlist in the same way as an older note.
+            const ready = await new Promise<boolean>(resolve => {
+                if (cache.getFileCache(file)?.frontmatter) {resolve(true); return;}
+                const win = activeWindow;
+                const finish = (success: boolean) => {
+                    win.clearTimeout(timer);
+                    cache.offref(ref);
+                    resolve(success);
+                };
+                const ref = cache.on('changed', changed => {if (changed === file) finish(true);});
+                const timer = win.setTimeout(() => finish(false), 2500);
+            });
+            if (!current()) return;
+            const page = {
+                ...playlist, app,
+                cover: (item: obsidian.TFile) => api.images.display(api.props.frontmatter(item).Cover, 'cover', item.path) ?? '',
+                runtime: (value: unknown) => typeof value === 'number' ? String(value) : '',
+            };
+            if (!ready || !canAddPlaylistTitles(file, page) || await app.vault.adapter.read(path) !== expected || !current()) {
+                new obsidian.Notice('Playlist created · check the note and selected folder before adding titles');
+                return;
+            }
+            const folder = configuredGamePlaylistFolder(file, page);
+            if (folder === null) return;
+            const state = playlistState(app, file, folder);
+            addPlaylistTitle(state, page, current, true);
+        };
+        void open().catch(() => {if (current()) new obsidian.Notice('Playlist created · check the note and selected folder before adding titles');});
+    };
+}
+
 export function dashboardDeps(plugin: LibraryPlugin, api: NonNullable<typeof plugin.api>) {
     const active = plugin.playlistActivity();
     return {
@@ -254,46 +298,7 @@ export function dashboardDeps(plugin: LibraryPlugin, api: NonNullable<typeof plu
         openListAdd: (options: {medium: import('./list-add').ListMedium}) => {
             void plugin.openListAdd(options);
         },
-        openCreatedPlaylist: (file: obsidian.TFile, path: string, sameFolder: () => boolean, expected: string) => {
-            const {app} = plugin;
-            const current = () => active() && sameFolder() && file.path === path && app.vault.getFileByPath(path) === file
-                && app.workspace.getActiveFile() === file;
-            const open = async () => {
-                const [{addPlaylistTitle, canAddPlaylistTitles, configuredGamePlaylistFolder}, {playlistState}] =
-                    await Promise.all([import('./playlist-page'), import('./playlist-model')]);
-                const playlist = plugin.headerDeps().playlist;
-                if (!current() || !playlist) return;
-                const cache = app.metadataCache;
-                // The creation receipt owns the file. Wait briefly for its first metadata pass so the
-                // regular Add route can validate the new playlist in the same way as an older note.
-                const ready = await new Promise<boolean>(resolve => {
-                    if (cache.getFileCache(file)?.frontmatter) {resolve(true); return;}
-                    const win = activeWindow;
-                    const finish = (success: boolean) => {
-                        win.clearTimeout(timer);
-                        cache.offref(ref);
-                        resolve(success);
-                    };
-                    const ref = cache.on('changed', changed => {if (changed === file) finish(true);});
-                    const timer = win.setTimeout(() => finish(false), 2500);
-                });
-                if (!current()) return;
-                const page = {
-                    ...playlist, app,
-                    cover: (item: obsidian.TFile) => api.images.display(api.props.frontmatter(item).Cover, 'cover', item.path) ?? '',
-                    runtime: (value: unknown) => typeof value === 'number' ? String(value) : '',
-                };
-                if (!ready || !canAddPlaylistTitles(file, page) || await app.vault.adapter.read(path) !== expected || !current()) {
-                    new obsidian.Notice('Playlist created · check the note and selected folder before adding titles');
-                    return;
-                }
-                const folder = configuredGamePlaylistFolder(file, page);
-                if (folder === null) return;
-                const state = playlistState(app, file, folder);
-                addPlaylistTitle(state, page, current, true);
-            };
-            void open().catch(() => {if (current()) new obsidian.Notice('Playlist created · check the note and selected folder before adding titles');});
-        },
+        openCreatedPlaylist: createdPlaylistOpener(plugin, api, active),
         openLens: (query: string, from: obsidian.TFile, sort?: string) => plugin.openLens(query, from, sort),
         app: plugin.app,
         api,

@@ -6,7 +6,7 @@ import {completionMonth,completionMonthDraft,type CompletionMonth} from './compl
 import {tvToday} from './tv-writer';
 import {tvSeasonIsComplete} from './tv-model';
 import {openHubSection} from './hub-section-commands';
-import {hubSectionForKey} from './hub-sections';
+import {hubSectionForKey,type HubKey} from './hub-sections';
 import {isDownloaded,paintRowGlyphs} from './poster-signals';
 import {MobileModal, sheetFocusResolver} from './mobile-sheet';
 import {displayGrade,displayStatus,plainQuickNote,gradeOffered} from './display-format';
@@ -367,6 +367,7 @@ export class EditorSurfaces extends Component {
  } catch {
   new Notice('Indy couldn’t open that link · it isn’t an Indy link');return;
  }
+ if(intent.action==='new-playlist'){if(!this.disposed)await this.openNewPlaylist?.(intent.hub,()=>!this.disposed);return;}
  const hub=intent.action==='hub'?hubSectionForKey(intent.hub,intent.section):undefined;
  const active=()=>!this.disposed;
  // Action links must not re-resolve a replacement at the same path while awaiting readiness.
@@ -386,6 +387,7 @@ export class EditorSurfaces extends Component {
  try{if(intent.action==='actions')await this.actions(file);else await this.logTitle(file);}catch(error){new Notice('Indy couldn’t open that link · '+(error instanceof Error?error.message:'try again'));}
  }
 
+ openNewPlaylist?:(hub:HubKey,active:()=>boolean)=>Promise<void>;
  openNow?:()=>Promise<void>;
 
  openLog?:()=>void;
