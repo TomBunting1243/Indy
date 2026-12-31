@@ -85,12 +85,18 @@ function fixture(kind: Medium, staleCache = false) {
 it.each(['movie', 'tv', 'book', 'game'] as const)('pointer drop persists year order for %s, preserving personal Markdown and exact Undo', async kind => {
     const h = fixture(kind);
     expect(h.ordered()).toEqual(h.files.slice(0, 2).map(file => file.path));
+    const initial = h.rows().map(row => ({row, cover: row.querySelector('img')}));
+    const tray = h.root.querySelector('.library-year-chip');
     h.grab();
     expect(h.root.querySelector('.library-queue-ghost')).not.toBeNull();
     h.view.update(); // an ordinary Bases update during pickup must not invalidate the gesture
     h.drop();
     await vi.waitFor(() => expect(h.receipts).toHaveLength(1));
     expect(h.editMany).toHaveBeenCalledOnce();
+    expect(h.rows()).toEqual([initial[1]!.row, initial[0]!.row]);
+    expect(h.rows()[0]!.querySelector('img')).toBe(initial[1]!.cover);
+    expect(h.rows()[1]!.querySelector('img')).toBe(initial[0]!.cover);
+    expect(h.root.querySelector('.library-year-chip')).toBe(tray);
     const [a, b, c] = h.files;
     expect(h.texts.get(a.path)).toBe(h.before.get(a.path)!.replace('Year Rank: 1', 'Year Rank: 2'));
     expect(h.texts.get(b.path)).toBe(h.before.get(b.path)!.replace('Year Rank: 2', 'Year Rank: 1'));
@@ -210,4 +216,25 @@ it('lets the journal refuse raw rank changes not yet visible to Obsidian metadat
     expect(h.texts.get(a.path)).toBe(h.before.get(a.path));
     h.catchUp();
     expect(h.ordered()).toEqual([a.path, peer.path]);
+});
+
+it('keeps existing artwork after adding and removing a rank, and retained row controls use the current order', async () => {
+    const h = fixture('movie'), a = h.files[0]!, b = h.files[1]!, c = h.files[2]!;
+    const initial = h.rows().map(row => ({row, cover: row.querySelector('img')}));
+    h.root.querySelector<HTMLButtonElement>('.library-year-rank')!.click();
+    await vi.waitFor(() => expect(h.receipts).toHaveLength(1));
+    expect(h.ordered()).toEqual([a.path, b.path, c.path]);
+    expect(h.rows()[0]).toBe(initial[0]!.row);
+    expect(h.rows()[1]).toBe(initial[1]!.row);
+    expect(h.rows()[0]!.querySelector('img')).toBe(initial[0]!.cover);
+    const actions = captureMenu();
+    h.rows()[1]!.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+    actions.get('Remove rank')!();
+    await vi.waitFor(() => expect(h.receipts).toHaveLength(2));
+    expect(h.ordered()).toEqual([a.path, c.path]);
+    expect(h.rows()[0]).toBe(initial[0]!.row);
+    h.root.querySelector<HTMLButtonElement>('.library-year-rank')!.click();
+    await vi.waitFor(() => expect(h.receipts).toHaveLength(3));
+    expect(h.ordered()).toEqual([a.path, b.path, c.path]);
+    expect(h.rows()[0]).toBe(initial[0]!.row);
 });
