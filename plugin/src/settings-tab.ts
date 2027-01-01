@@ -6,26 +6,32 @@ import type LibraryPlugin from "./main";
 import {openMediaFolderEntry} from "./media-folder-entry";
 import {DEFAULT_LAYOUTS, KIND_LABELS, buildLine, type Block, type LibrarySettings, type PageKind} from "./settings";
 import {button} from "./kit/button";
-import {posterSetting, posterDescription} from "./poster-storage-help";
-import {metadataServices} from "./metadata-services";
+import {SETTINGS_ROWS as rows, RESET_SECTION_ORDER_LABEL, type SettingsRowId} from "./settings-catalog";
+import type {SettingsRenderGeneration} from "./native-settings-row-owner";
+import {captureMetadataServices, mountKeylessService, mountMetadataCredential, mountMetadataStorage, type MetadataMountSnapshot} from "./metadata-services";
+import type {MetadataCredentialId} from "./settings-metadata-model";
 import {SettingsEdit} from "./settings-edit";
 import {refreshWishlist} from "./wishlist";
 import {TITLE_KINDS, titleShortcuts} from "./title-section-jump";
-import {mountMotionSetting} from "./motion-setting";
-import {mountFolioAppearanceSetting} from "./folio-appearance-setting";
+import {mountMotionRow} from "./motion-setting";
+import {mountFolioAppearanceRow} from "./folio-appearance-setting";
 import {HEADER_LINKS, linkEnabled, setLinkEnabled, type LinkMedium} from "./header-links";
 
-const linksHint = "Choose which links and actions appear on each collection’s titles.";
-const wishlistLabel = "Wishlist for books and games";
-const sectionCommandsLabel = "Collection section commands";
+const linksHint = rows.headerLinks.desc;
+const wishlistLabel = rows.wishlist.name;
+const sectionCommandsLabel = rows.sectionCommands.name;
 
-// A vertical scroll can cancel the pointer but still commit a native range
-// change just after touchend. Keep the preview local to this slider gesture.
-function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPreview: (hours: number) => void, signal: AbortSignal) {
+// Keep the native slider alive from primary press through preview and commit.
+// A scroll can also cancel the pointer but still deliver a change after touchend.
+function guardCacheSlider(input: HTMLInputElement, control: HTMLElement, setPreview: (hours: number) => void, signal: AbortSignal,
+    ready: () => void) {
+    const win = input.ownerDocument.defaultView;
     const options = {signal, passive: true};
-    let gesture: {pointer: number; touch?: number; start: number; confirmed?: number; abandoned?: number} | undefined;
+    let pointer: number | undefined;
+    let gesture: {touch?: number; start: number; confirmed?: number; abandoned?: number} | undefined;
     // An input event previews a value. Only change submits it, sometimes
-    // after pointerup has already cleared the touch bookkeeping.
+    // after a microtask checkpoint in pointerup capture. Retiring a row
+    // there can invalidate its onChange even before the DOM is detached.
     let previewing = false;
     let timer: number | undefined;
     let restoring = false;
@@ -38,11 +44,12 @@ function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPrev
     };
     const clear = () => {
         gesture = undefined;
-        window.clearTimeout(timer);
+        win?.clearTimeout(timer);
+        ready();
     };
     const expire = () => {
-        window.clearTimeout(timer);
-        timer = window.setTimeout(clear, 120);
+        win?.clearTimeout(timer);
+        timer = win?.setTimeout(clear, 120);
     };
     const release = () => {
         // A drag back to its starting point can end without a change event.
@@ -61,19 +68,24 @@ function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPrev
         if (gesture === current && current.touch === undefined) expire();
     };
     signal.addEventListener("abort", clear, {once: true});
-    input.addEventListener("input", () => { if (!restoring) previewing = true; }, options);
-    input.addEventListener("keydown", clear, options);
+    // Capture before a host that delivers instant changes from its input handler.
+    const capture = {...options, capture: true};
+    input.addEventListener("input", () => { if (!restoring) previewing = true; }, capture);
+    input.addEventListener("keydown", () => { if (pointer === undefined) clear(); }, options);
     input.addEventListener("pointerdown", event => {
         if (!event.isPrimary) return;
         clear();
-        if (event.pointerType === "touch") gesture = {pointer: event.pointerId, start: input.valueAsNumber};
+        pointer = event.pointerId;
+        gesture = {start: input.valueAsNumber};
     }, options);
-    input.addEventListener("pointerup", event => {
-        if (gesture?.pointer === event.pointerId) release();
-    }, options);
-    input.addEventListener("pointercancel", event => {
-        if (gesture?.pointer === event.pointerId) cancel();
-    }, options);
+    const finishPointer = (event: PointerEvent) => {
+        if (event.pointerId !== pointer) return;
+        pointer = undefined;
+        if (event.type === "pointercancel") { cancel(); ready(); }
+        else release();
+    };
+    input.ownerDocument.addEventListener("pointerup", finishPointer, capture);
+    input.ownerDocument.addEventListener("pointercancel", finishPointer, capture);
     input.addEventListener("touchstart", event => {
         if (gesture) gesture.touch ??= event.changedTouches[0]?.identifier;
     }, options);
@@ -99,7 +111,22 @@ function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPrev
     };
     return {
         discard,
-        previewing: () => previewing,
+        active: () => pointer !== undefined || previewing || gesture?.abandoned !== undefined,
+        blur(confirmed: number) {
+            pointer = undefined;
+            if (gesture) {
+                if (gesture.abandoned === undefined && !previewing && input.valueAsNumber === gesture.start) {
+                    clear();
+                    return;
+                }
+                cancel();
+                if (gesture?.abandoned !== undefined) expire();
+            } else if (previewing) {
+                previewing = false;
+                restore(confirmed);
+                clear();
+            }
+        },
         deferRestore(model: LibrarySettings) {
             // A prior save may settle during this drag or while its cancelled
             // change is still pending. Rebase cancellation without moving the thumb.
@@ -109,6 +136,31 @@ function guardCacheScroll(input: HTMLInputElement, control: HTMLElement, setPrev
     };
 }
 
+export const SIMPLE_SETTINGS_ROWS = [
+    'folders', 'wishlist', 'sectionCommands', 'checkup', 'templates', 'markdownNew', 'markdownGrade',
+    'finishDate', 'plainView', 'automaticHeaders', 'showTitles', 'renderBlocks', 'version', 'credits',
+] as const satisfies readonly SettingsRowId[];
+export type SimpleSettingsRowId = typeof SIMPLE_SETTINGS_ROWS[number];
+export function isSimpleSettingsRow(id: SettingsRowId): id is SimpleSettingsRowId {
+    return SIMPLE_SETTINGS_ROWS.some(row => row === id);
+}
+export const RESOURCE_SETTINGS_ROWS = [
+    'keyStorage', 'credential:jack-library-tmdb', 'tvAiring', 'credential:jack-library-igdb-client-id',
+    'credential:jack-library-igdb-client-secret', 'credential:jack-library-google-books', 'openLibrary',
+    'wikipedia', 'posters', 'metadataCache', 'appearance', 'motion',
+] as const satisfies readonly SettingsRowId[];
+export type ResourceSettingsRowId = typeof RESOURCE_SETTINGS_ROWS[number];
+export function isResourceSettingsRow(id: SettingsRowId): id is ResourceSettingsRowId {
+    return RESOURCE_SETTINGS_ROWS.some(row => row === id);
+}
+export type CompoundSettingsRowId = 'headerLinks' | 'jump';
+export function isCompoundSettingsRow(id: SettingsRowId): id is CompoundSettingsRowId {
+    return id === 'headerLinks' || id === 'jump';
+}
+type RowOwner = () => boolean;
+type Cleanup = () => void;
+type MountedSetting = {setting: Setting; owned?: RowOwner};
+
 export class SettingsPanel {
     private kind: PageKind = "movie";
     private linkMedium: LinkMedium = "movie";
@@ -116,8 +168,15 @@ export class SettingsPanel {
     private folderButton?: HTMLButtonElement;
     private headerChange = 0;
     private readonly disclosures = new Map<"links" | "jump", HTMLDetailsElement>();
-    private updateMediaHints?: () => void;
-    private headerRow?: {el: HTMLElement; toggle: ToggleComponent};
+    private readonly disclosureOpen = new Map<"links" | "jump", boolean>();
+    private nativeLayoutPending = 0;
+    private nativeLayoutNeedsRefresh = false;
+    private nativeLayoutView?: {current: RowOwner; dragging: () => boolean; reconcile: () => void};
+    private plainRow?: MountedSetting;
+    private titleRow?: MountedSetting;
+    private headerRow?: {el: HTMLElement; toggle: ToggleComponent; owned?: RowOwner};
+    private nativeGeneration?: SettingsRenderGeneration;
+    private nativeMetadataSnapshot?: MetadataMountSnapshot;
     private restoringHeader?: ToggleComponent;
     private pageChanges = new Map<string, {restoreReopened?: () => void}>();
     private displayGeneration = 0;
@@ -127,50 +186,62 @@ export class SettingsPanel {
     private cacheTouch?: AbortController;
     private keepCacheControl?: () => boolean;
 
-    constructor(private readonly app: App, private plugin: LibraryPlugin & {autoHeader?: Pick<AutoHeader, 'schedule'>}, private readonly tab: {containerEl: HTMLElement}) {}
+    constructor(private readonly app: App, private plugin: LibraryPlugin & {autoHeader?: Pick<AutoHeader, 'schedule'>}, private readonly tab: {containerEl: HTMLElement; nativeUpdateReady?: () => void}) {}
     private get containerEl(): HTMLElement {return this.tab.containerEl;}
-
-    refresh() {
-        this.display();
-    }
 
     private disclosure(parent: HTMLElement, id: "links" | "jump", title: string, hint: string) {
         const details = parent.createEl("details", {cls: "library-settings-disclosure", attr: {"data-library-disclosure": id}});
-        details.open = this.disclosures.get(id)?.open ?? false;
+        details.open = this.disclosures.get(id)?.open ?? this.disclosureOpen.get(id) ?? false;
         this.disclosures.set(id, details);
         const summary = details.createEl("summary", {attr: {"data-library-summary": id}});
         summary.createSpan({cls: "library-disclosure-title", text: title});
         summary.createSpan({cls: "library-disclosure-hint", text: hint});
-        return new SettingGroup(details);
+        return {details, group: new SettingGroup(details)};
     }
 
     // Obsidian can park reverse focus on the first setting's non-tabbable wrapper.
     // Leave movement out of either summary to the browser.
-    private bindDisclosureFocus(details: HTMLDetailsElement) {
+    private bindDisclosureFocus(details: HTMLDetailsElement, owned?: RowOwner): Cleanup {
         const summary = details.querySelector<HTMLElement>(":scope > summary");
         const first = details.querySelector<HTMLSelectElement>("select:not(.is-measuring, [hidden], [aria-hidden=true])");
-        if (!summary || !first) return;
-        first.addEventListener("keydown", event => {
+        if (!summary || !first) return () => {};
+        const keydown = (event: KeyboardEvent) => {
             if (event.key !== "Tab" || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented
-                || !details.open || first.ownerDocument.activeElement !== first) return;
+                || owned?.() === false || !details.open || first.ownerDocument.activeElement !== first) return;
             summary.focus();
             if (first.ownerDocument.activeElement !== summary) return;
             event.preventDefault();
             event.stopPropagation();
-        }, {capture: true});
+        };
+        first.addEventListener("keydown", keydown, {capture: true});
+        return () => first.removeEventListener("keydown", keydown, {capture: true});
     }
 
     hide() {
+        this.retireMountedRows();
+        this.closeMediaFolders();
+    }
+
+    private retireMountedRows() {
         this.keepCacheControl = undefined;
         this.cacheTouch?.abort();
+        this.cacheTouch = undefined;
         this.templateControls?.abort();
         this.clearHeaderWarning();
         this.headerRow = undefined;
-        this.updateMediaHints = undefined;
+        this.plainRow = undefined;
+        this.titleRow = undefined;
+        this.nativeGeneration = undefined;
+        this.nativeMetadataSnapshot = undefined;
+        this.nativeLayoutView = undefined;
         this.displayGeneration++;
-        this.closeMediaFolders();
         this.releaseAppearance?.();
         this.releaseAppearance = undefined;
+        this.nativeUpdateReady();
+    }
+
+    private nativeUpdateReady(): void {
+        this.tab.nativeUpdateReady?.();
     }
 
     private closeMediaFolders() {
@@ -198,88 +269,204 @@ export class SettingsPanel {
         };
     }
 
-    display() {
-        // Obsidian redisplays the open tab after a config notification. Do not
-        // detach the live range between input and change or during its save.
-        if (this.keepCacheControl?.()) return;
-        this.keepCacheControl = undefined;
-        this.cacheTouch?.abort();
+    /** Best effort restoration after a hot native update. Never move focus
+     * from the host's Settings search, another window, or a live replacement. */
+    captureNativeUpdateFocus(preserveScroll = false): Cleanup | undefined {
         const parent = this.containerEl, doc = parent.ownerDocument, active = doc.activeElement;
+        if (!parent.isConnected) return;
         const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? parent;
         const top = scroller.scrollTop;
-        const restoreFocus = this.preserveLayoutFocus();
-        const attr = active && doc.hasFocus() && parent.contains(active) && ["data-library-summary", "data-library-action", "data-fd-control", "aria-label"]
+        const restoreScroll = () => {
+            if (preserveScroll && !this.plugin.disposed && parent === this.containerEl && parent.isConnected) scroller.scrollTop = top;
+        };
+        if (!active || !parent.contains(active) || !doc.hasFocus()) return restoreScroll;
+        const restoreLayout = this.preserveLayoutFocus();
+        if (restoreLayout) return () => { restoreScroll(); restoreLayout(); };
+        const attr = ["data-library-summary", "data-library-action", "data-fd-control", "aria-label"]
             .find(key => active.hasAttribute(key));
-        const key = attr && active?.getAttribute(attr);
-        this.displayGeneration++;
-        const { containerEl } = this;
-        this.releaseAppearance?.();
-        this.releaseAppearance = undefined;
-        containerEl.empty();
-        containerEl.addClass("folio-settings");
-        const collections = new SettingGroup(containerEl).setHeading("Collections").listEl;
-        this.mediaFolders(collections);
-        const wishlist = new Setting(collections).setName(wishlistLabel)
-            .setDesc("Use Wishlist for titles you want to get and Backlog for titles you already have. Turning this off keeps existing wishlist entries.");
-        wishlist.addToggle(toggle => {
-            toggle.toggleEl?.setAttribute("aria-label", wishlistLabel);
-            this.pageControl(wishlist, "wishlistEnabled", toggle, model => model.wishlistEnabled,
-                (model, value) => { model.wishlistEnabled = value; });
+        const key = attr && active.getAttribute(attr);
+        if (!attr || !key) return restoreScroll;
+        return () => {
+            restoreScroll();
+            if (this.plugin.disposed || parent !== this.containerEl || !parent.isConnected || parent.ownerDocument !== doc
+                || active.isConnected || doc.activeElement !== doc.body) return;
+            const target = [...parent.querySelectorAll<HTMLElement>(`[${attr}]`)].find(el => el.getAttribute(attr) === key
+                && !el.matches(".is-measuring") && !el.closest('[hidden],[inert],[aria-hidden="true"]')
+                && (!el.closest("details:not([open])") || el.matches("summary")));
+            if (!target) return;
+            scroller.scrollTop = top;
+            target.focus({preventScroll: true});
+        };
+    }
+
+    /** Exactly one real renderer per indexed definition. The module itself
+     * stays lazy: only an actual native render asks for this dispatcher. */
+    mountNativeRow(id: SettingsRowId, setting: Setting, generation: SettingsRenderGeneration,
+        current: RowOwner): Cleanup {
+        if (isSimpleSettingsRow(id)) return this.mountNativeSimpleRow(id, setting, generation, current);
+        if (isResourceSettingsRow(id)) return this.mountNativeResourceRow(id, setting, generation, current);
+        if (isCompoundSettingsRow(id)) return this.mountNativeCompoundRow(id, setting, generation, current);
+        throw new Error('Unexpected native Settings row');
+    }
+
+    /** Native Settings owns each Setting and the outer container;
+     * neither simple renderer creates a nested Setting or clears the host. */
+    mountNativeSimpleRow(id: SimpleSettingsRowId, setting: Setting, generation: SettingsRenderGeneration,
+        current: RowOwner): Cleanup {
+        return this.mountNativeOwnedRow(setting, generation, current, owned => this.mountSimpleRow(id, setting, owned));
+    }
+
+    /** Real resource rows share credential mounts with guided setup. */
+    mountNativeResourceRow(id: ResourceSettingsRowId, setting: Setting, generation: SettingsRenderGeneration,
+        current: RowOwner): Cleanup {
+        return this.mountNativeOwnedRow(setting, generation, current, owned => this.mountResourceRow(id, setting, owned));
+    }
+
+    /** A native render definition owns the entire genuine
+     * disclosure. The native API provides aliases, not a matched-query callback. */
+    mountNativeCompoundRow(id: CompoundSettingsRowId, setting: Setting, generation: SettingsRenderGeneration,
+        current: RowOwner): Cleanup {
+        return this.mountNativeOwnedRow(setting, generation, current, owned => {
+            // Keep the native anchor row and its indexed metadata. The existing
+            // details summary is the visible name/description, not a duplicate.
+            setting.settingEl.addClass("library-native-disclosure-row");
+            setting.infoEl?.addClass("library-native-disclosure-info");
+            setting.controlEl.addClass("library-native-disclosure-control");
+            const release = id === 'headerLinks' ? this.mountHeaderLinksDisclosure(setting.controlEl, owned)
+                : this.mountLayoutDisclosure(setting.controlEl, owned);
+            return () => {
+                release?.();
+                setting.settingEl.removeClass("library-native-disclosure-row");
+                setting.infoEl?.removeClass("library-native-disclosure-info");
+                setting.controlEl.removeClass("library-native-disclosure-control");
+            };
         });
-        const commands = new Setting(collections).setName(sectionCommandsLabel)
-            .setDesc("Add commands such as Books: Reading and Games: Playlists to the command palette.");
-        commands.addToggle(toggle => {
-            toggle.toggleEl?.setAttribute("aria-label", sectionCommandsLabel);
-            this.pageControl(commands, "collectionSectionCommands", toggle, model => model.collectionSectionCommands,
-                (model, value) => { model.collectionSectionCommands = value; });
-        });
-        new Setting(collections).setName("Checkup").setDesc("Check your collections for duplicates and missing details.")
-            .addButton(button => {
-                button.buttonEl?.setAttribute("data-library-action", "open-checkup");
-                button.setButtonText("Open").onClick(() => void this.plugin.openCheckup());
-            });
-        this.connections(containerEl);
-        const notes = new SettingGroup(containerEl).setHeading("Notes and logging").listEl;
-        this.noteTemplates(notes);
-        this.pagePreference(notes, "markdownOnlyNewNotes", "Markdown only for new media notes",
-            "Save properties and plain Markdown without Indy or Bases blocks. Existing notes and indexes stay the same.");
-        this.pagePreference(notes, "writeMarkdownGrade", "Write letter grade in Markdown",
-            "Include your personal grade in the body of Markdown-only media notes. Changing this option does not rewrite existing notes or remove the Rating property.");
-        const finishDate = new Setting(notes).setName("Default finish date")
-            .setDesc("Suggest a date when you first finish a title. You can change it before saving. Indy uses today if the release date is missing, incomplete or in the future.");
-        finishDate.addDropdown(dropdown => {
-            dropdown.addOption("today", "Today").addOption("release", "Release date");
-            dropdown.selectEl?.setAttribute("aria-label", "Default finish date");
-            this.pageControl(finishDate, "defaultFinishDate", dropdown, model => model.defaultFinishDate,
-                (model, value) => { model.defaultFinishDate = value === "release" ? "release" : "today"; });
-        });
-        const appearance = this.plugin.folioAppearance;
-        if (appearance) {
-            const list = new SettingGroup(containerEl).setHeading("Appearance").listEl;
-            const unbind = appearance.bind(containerEl);
-            const release = mountFolioAppearanceSetting(list, appearance);
-            const releaseMotion = this.plugin.motionPreference && mountMotionSetting(list, this.plugin.motionPreference, containerEl);
-            this.releaseAppearance = () => {releaseMotion?.(); release(); unbind();};
+    }
+
+    // The native host update path consults this before replacing
+    // controls; an indexing-only pass is harmless and should never retire rows.
+    shouldDeferNativeUpdate(): boolean {
+        return this.nativeGeneration !== undefined && ((this.keepCacheControl?.() ?? false)
+            || this.nativeLayoutPending > 0 || (this.nativeLayoutView?.current() && this.nativeLayoutView.dragging()) === true);
+    }
+
+    private releaseDisclosure(id: "links" | "jump", details: HTMLDetailsElement, releaseFocus: Cleanup) {
+        releaseFocus();
+        if (this.disclosures.get(id) === details) {
+            this.disclosureOpen.set(id, details.open);
+            this.disclosures.delete(id);
         }
-        this.behaviour(containerEl);
-        this.headerLinks(containerEl);
-        this.layout(containerEl);
-        this.about(containerEl);
-        this.updateMediaHints?.();
-        for (const measure of containerEl.querySelectorAll<HTMLSelectElement>("select.is-measuring")) measure.tabIndex = -1;
-        for (const details of this.disclosures.values()) this.bindDisclosureFocus(details);
-        scroller.scrollTop = top;
-        if (restoreFocus) restoreFocus();
-        else if (attr && key && parent.isConnected && doc.activeElement === doc.body && !this.plugin.disposed) {
-            const target = [...parent.querySelectorAll<HTMLElement>(`[${attr}]`)].find(el => el.getAttribute(attr) === key && !el.matches(".is-measuring"));
-            if (target && !target.closest('[hidden],[inert],[aria-hidden="true"]')
-                && (!target.closest("details:not([open])") || target.matches("summary"))) target.focus({preventScroll: true});
+        details.remove(); // only the plugin-owned child, never the native Setting
+    }
+
+    private beginNativeLayoutChange(owned?: RowOwner): Cleanup {
+        if (!owned) return () => {};
+        this.nativeLayoutPending++;
+        return () => {
+            if (!owned()) this.nativeLayoutNeedsRefresh = true;
+            this.nativeLayoutPending--;
+            this.reconcileNativeLayout();
+            this.nativeUpdateReady();
+        };
+    }
+
+    private reconcileNativeLayout() {
+        const view = this.nativeLayoutView;
+        if (!this.nativeLayoutNeedsRefresh || this.nativeLayoutPending || !view?.current() || view.dragging()) return;
+        this.nativeLayoutNeedsRefresh = false;
+        view.reconcile();
+    }
+
+    private mountNativeOwnedRow(setting: Setting, generation: SettingsRenderGeneration, current: RowOwner,
+        render: (owned: RowOwner) => Cleanup | void): Cleanup {
+        if (!current() || this.plugin.disposed) return () => {};
+        if (this.nativeGeneration !== generation) {
+            if (this.nativeGeneration !== undefined) this.retireMountedRows();
+            this.nativeGeneration = generation;
+            this.displayGeneration++;
+            this.containerEl.addClass("folio-settings");
+        }
+        const root = this.containerEl, display = this.displayGeneration;
+        // Shared appearance CSS belongs to the mounted host generation, not a
+        // particular row, because native settings may render rows out of order.
+        this.releaseAppearance ??= this.plugin.folioAppearance?.bind(root);
+        let released = false;
+        const owned = () => !released && current() && !this.plugin.disposed
+            && this.nativeGeneration === generation && display === this.displayGeneration
+            && root === this.containerEl && setting.settingEl.isConnected && root.contains(setting.settingEl);
+        let cleanup: Cleanup | void;
+        try { cleanup = render(owned); }
+        catch (error) { released = true; throw error; }
+        return () => {
+            if (released) return;
+            released = true;
+            cleanup?.();
+        };
+    }
+
+    retireNativeGeneration(generation: SettingsRenderGeneration): void {
+        if (this.nativeGeneration === generation) this.retireMountedRows();
+    }
+
+    private mountSimpleRow(id: SimpleSettingsRowId, setting: Setting, owned: RowOwner): Cleanup | void {
+        switch (id) {
+            case 'folders': return this.mountMediaFolders(setting, owned);
+            case 'wishlist': return this.mountWishlist(setting, owned);
+            case 'sectionCommands': return this.mountSectionCommands(setting, owned);
+            case 'checkup': return this.mountCheckup(setting, owned);
+            case 'templates': return this.mountNoteTemplates(setting, owned);
+            case 'markdownNew': return this.mountPagePreference(setting, 'markdownOnlyNewNotes', rows.markdownNew.name, rows.markdownNew.desc, owned);
+            case 'markdownGrade': return this.mountPagePreference(setting, 'writeMarkdownGrade', rows.markdownGrade.name, rows.markdownGrade.desc, owned);
+            case 'finishDate': return this.mountFinishDate(setting, owned);
+            case 'plainView': return this.mountPlainView(setting, owned);
+            case 'automaticHeaders': return this.mountHeader(setting, owned);
+            case 'showTitles': return this.mountShowTitles(setting, owned);
+            case 'renderBlocks': return this.mountRenderBlocks(setting, owned);
+            case 'version': return this.mountVersion(setting, owned);
+            case 'credits': return this.mountCredits(setting);
         }
     }
 
-    private pagePreference(parent: HTMLElement, key: "plainMarkdown" | "markdownOnlyNewNotes" | "writeMarkdownGrade" | "showMediaTitles", name: string, desc: string) {
-        const setting = new Setting(parent).setName(name).setDesc(desc);
+    private mountWishlist(setting: Setting, owned?: RowOwner): void {
+        setting.setName(wishlistLabel).setDesc(rows.wishlist.desc);
         setting.addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", wishlistLabel);
+            this.pageControl(setting, "wishlistEnabled", toggle, model => model.wishlistEnabled,
+                (model, value) => { model.wishlistEnabled = value; }, undefined, owned);
+        });
+    }
+
+    private mountSectionCommands(setting: Setting, owned?: RowOwner): void {
+        setting.setName(sectionCommandsLabel).setDesc(rows.sectionCommands.desc);
+        setting.addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", sectionCommandsLabel);
+            this.pageControl(setting, "collectionSectionCommands", toggle, model => model.collectionSectionCommands,
+                (model, value) => { model.collectionSectionCommands = value; }, undefined, owned);
+        });
+    }
+
+    private mountCheckup(setting: Setting, owned?: RowOwner): void {
+        setting.setName(rows.checkup.name).setDesc(rows.checkup.desc).addButton(button => {
+            button.buttonEl?.setAttribute("data-library-action", "open-checkup");
+            button.setButtonText("Open").onClick(() => {
+                if (owned?.() !== false && !this.plugin.disposed) void this.plugin.openCheckup();
+            });
+        });
+    }
+
+    private mountFinishDate(setting: Setting, owned?: RowOwner): void {
+        setting.setName(rows.finishDate.name).setDesc(rows.finishDate.desc);
+        setting.addDropdown(dropdown => {
+            dropdown.addOption("today", "Today").addOption("release", "Release date");
+            dropdown.selectEl?.setAttribute("aria-label", rows.finishDate.name);
+            this.pageControl(setting, "defaultFinishDate", dropdown, model => model.defaultFinishDate,
+                (model, value) => { model.defaultFinishDate = value === "release" ? "release" : "today"; }, undefined, owned);
+        });
+    }
+
+    private mountPagePreference(setting: Setting, key: "plainMarkdown" | "markdownOnlyNewNotes" | "writeMarkdownGrade" | "showMediaTitles",
+        name: string, desc: string, owned?: RowOwner): void {
+        setting.setName(name).setDesc(desc).addToggle(toggle => {
             toggle.toggleEl?.setAttribute("aria-label", name);
             this.pageControl(setting, key, toggle,
                 model => key === "showMediaTitles" ? model.showMediaTitles !== false : model[key],
@@ -287,14 +474,14 @@ export class SettingsPanel {
                     if (key !== "showMediaTitles") model[key] = value;
                     else if (value) delete model.showMediaTitles;
                     else model.showMediaTitles = false;
-                });
+                }, undefined, owned);
         });
-        return setting;
     }
 
-    private headerLinks(parent: HTMLElement) {
+    private mountHeaderLinksDisclosure(parent: HTMLElement, owned?: RowOwner): Cleanup | void {
         const generation = this.displayGeneration;
-        const list = this.disclosure(parent, "links", "Header links", linksHint).listEl;
+        const {details, group} = this.disclosure(parent, "links", rows.headerLinks.name, linksHint);
+        const list = group.listEl;
         list.addClass("library-link-settings");
         const media = {movie: "Movies", tv: "TV", book: "Books", game: "Games"};
         const picker = (name: string, desc: string, choices: Record<string, string>) => {
@@ -303,12 +490,12 @@ export class SettingsPanel {
             dropdown.selectEl.setAttribute("aria-label", name);
             return {row, dropdown};
         };
-        const style = picker("Link style", "Applies to all collections. Quick note keeps its label.", {text: "Text", icons: "Icons"});
+        const style = picker(rows.linkStyle.name, rows.linkStyle.desc, {text: "Text", icons: "Icons"});
         this.pageControl(style.row, "linkIcons", style.dropdown, model => model.linkIcons ? "icons" : "text",
             (model, value) => {
                 if (value === "icons") model.linkIcons = true;
                 else delete model.linkIcons;
-            });
+            }, undefined, owned);
 
         // Detach only the switches. A pending save keeps its original control and medium.
         const pages = new Map<LinkMedium, HTMLElement[]>();
@@ -320,27 +507,33 @@ export class SettingsPanel {
                 row.addToggle(toggle => {
                     toggle.toggleEl?.setAttribute("aria-label", label + " for " + media[medium]);
                     this.pageControl(row, medium + "/" + label, toggle, model => linkEnabled(model, medium, label),
-                        (model, value) => setLinkEnabled(model, medium, label, value));
+                        (model, value) => setLinkEnabled(model, medium, label, value), undefined, owned);
                 });
                 return row.settingEl;
             }));
             list.append(...pages.get(medium)!);
         };
-        picker("Show links for", "Links appear when available.", media).dropdown
+        picker(rows.linkMedium.name, rows.linkMedium.desc, media).dropdown
             .setValue(this.linkMedium).onChange(value => {
-                if (generation === this.displayGeneration && parent.contains(list) && Object.hasOwn(media, value)) show(value as LinkMedium);
+                if (owned?.() !== false && generation === this.displayGeneration && parent.contains(list) && Object.hasOwn(media, value)) show(value as LinkMedium);
             });
         show(this.linkMedium);
+        if (owned) {
+            this.updateMediaHints();
+            for (const measure of details.querySelectorAll<HTMLSelectElement>("select.is-measuring")) measure.tabIndex = -1;
+            const releaseFocus = this.bindDisclosureFocus(details, owned);
+            return () => this.releaseDisclosure("links", details, releaseFocus);
+        }
     }
 
     private pageControl<T>(setting: Setting, key: string, control: ValueComponent<T> & {onChange(fn: (value: T) => Promise<void>): unknown},
         read: (model: LibrarySettings) => T, edit: (model: LibrarySettings, value: T) => void,
-        gesture?: {discard(value: T): boolean; deferRestore(model: LibrarySettings): boolean}) {
+        gesture?: {discard(value: T): boolean; deferRestore(model: LibrarySettings): boolean}, owned?: RowOwner) {
         const settings = this.plugin.settings, generation = this.displayGeneration;
         control.setValue(read(settings));
         let restoring = false;
         const restore = () => {
-            if (gesture?.deferRestore(settings)) return;
+            if (owned?.() === false || gesture?.deferRestore(settings)) return;
             restoring = true;
             try { control.setValue(read(settings)); }
             finally { restoring = false; }
@@ -348,15 +541,17 @@ export class SettingsPanel {
         // Reopening mobile Settings binds a new control while the old save is
         // pending. Update that row in place so a fresh cache drag survives.
         const previous = this.pageChanges.get(key);
-        if (previous && Platform.isMobile) previous.restoreReopened = () => {
-            if (generation === this.displayGeneration && settings === this.plugin.settings) restore();
+        if (previous && (Platform.isMobile || owned)) previous.restoreReopened = () => {
+            if (generation === this.displayGeneration && settings === this.plugin.settings && owned?.() !== false) restore();
         };
         control.onChange(async value => {
             if (restoring || this.plugin.disposed || settings !== this.plugin.settings || generation !== this.displayGeneration
-                || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
-            if (gesture?.discard(value)) return;
+                || owned?.() === false || !setting.settingEl.isConnected || !this.containerEl.contains(setting.settingEl)) return;
+            if (gesture?.discard(value)) { if (owned) this.nativeUpdateReady(); return; }
             this.clearHeaderWarning();
             const commandsOnly = key === "collectionSectionCommands";
+            // The existing internal "mobile-cache" marker admits only the
+            // verified, one-use echo of this slider's own write on either host.
             const request = new SettingsEdit(model => edit(model, value), gesture ? "mobile-cache" : undefined);
             const pending: {restoreReopened?: () => void} = {};
             this.pageChanges.set(key, pending);
@@ -368,7 +563,7 @@ export class SettingsPanel {
                 await request.save(this.plugin);
                 if (!current()) return;
                 request.confirm(settings);
-                if (key === "plainMarkdown") this.updateMediaHints?.();
+                if (key === "plainMarkdown") this.updateMediaHints();
                 if (key === "wishlistEnabled") refreshWishlist(this.app);
                 if (key === "checkTvEpisodes") this.plugin.tvAiring?.setEnabled(settings.checkTvEpisodes === true);
             } catch {
@@ -390,24 +585,32 @@ export class SettingsPanel {
             } finally {
                 if (current()) {
                     restore();
-                    control.setDisabled(false);
+                    if (owned?.() !== false) control.setDisabled(false);
                     if (!commandsOnly) this.plugin.refreshMediaPages?.();
-                    if (generation !== this.displayGeneration) {
-                        if (Platform.isMobile) pending.restoreReopened?.();
+                    if (generation !== this.displayGeneration || owned?.() === false) {
+                        if (Platform.isMobile || owned) pending.restoreReopened?.();
                         else this.plugin.settingTab?.refresh();
                     }
                 }
                 if (latest()) this.pageChanges.delete(key);
+                if (owned && key === "metadata") this.nativeUpdateReady();
             }
             if (commandsOnly) this.plugin.refreshSectionCommands?.();
         });
     }
 
-    private mediaFolders(parent: HTMLElement) {
-        const {controlEl} = new Setting(parent).setName("Media folders").setDesc("Choose where Indy finds and adds titles.");
-        this.folderButton = controlEl.createEl('button', {text: "Choose folders…", type: 'button',
+    private mountMediaFolders(setting: Setting, owned?: RowOwner): Cleanup {
+        const {controlEl} = setting.setName(rows.folders.name).setDesc(rows.folders.desc);
+        const button = this.folderButton = controlEl.createEl('button', {text: "Choose folders…", type: 'button',
             attr: {'data-library-action': 'choose-media-folders'}});
-        this.folderButton.onclick = () => { this.openMediaFolders(); };
+        button.onclick = () => { if (owned?.() !== false && !this.plugin.disposed) this.openMediaFolders(); };
+        return () => {
+            button.onclick = null;
+            if (this.folderButton !== button) return;
+            this.folderButton = undefined;
+            // A host row refresh is not closing Settings. Keep an active folder
+            // dialog until actual hide; its close will focus the newly mounted button.
+        };
     }
 
     private openMediaFolders() {
@@ -420,92 +623,129 @@ export class SettingsPanel {
         });
     }
 
-    private connections(parent: HTMLElement) {
-        const generation = this.displayGeneration;
-        metadataServices(parent, this.app, () => !this.plugin.disposed && generation === this.displayGeneration, undefined, {
-            afterTmdb: group => group.addSetting(setting => {
-                const name = "Check for new TV episodes";
-                setting.setName(name)
-                    .setDesc("Send show IDs to TMDB daily, including queued and finished shows. Failed checks retry hourly. Requires a TMDB key.")
-                    .addToggle(toggle => {
-                        toggle.toggleEl?.setAttribute("aria-label", name);
-                        this.pageControl(setting, "checkTvEpisodes", toggle,
-                            model => model.checkTvEpisodes === true, (model, value) => { model.checkTvEpisodes = value; });
-                    });
-            }),
-            afterServices: group => {
-                group.addSetting(setting => setting.setName(posterSetting).setDesc(posterDescription)
-                    .addToggle(toggle => {
-                        toggle.toggleEl?.setAttribute("aria-label", posterSetting);
-                        this.pageControl(setting, "downloadNewPosters", toggle, model => model.downloadNewPosters,
-                            (model, value) => { model.downloadNewPosters = value; });
-                    }));
-                group.addSetting(setting => {
-                    const name = "Metadata cache";
-                    setting.setName(name).setDesc("Reuse results from TMDB, IGDB and Open Library on this device for the selected number of hours.")
-                        .addSlider(slider => {
-                            const hours = (value: number) => value === 1 ? "1 hour" : value + " hours";
-                            slider.setLimits(1, 72, 1);
-                            const input = slider.sliderEl;
-                            input?.setAttribute("aria-label", name);
-                            // Older versions of Obsidian only show a tooltip while dragging.
-                            let output: HTMLElement | undefined;
-                            if (typeof slider.setDisplayFormat === "function" && requireApiVersion("1.13.0")) slider.setDisplayFormat(hours);
-                            else output = setting.controlEl.createSpan({cls: "library-cache-hours"});
-                            const display = (value: number) => {
-                                input?.setAttribute("aria-valuetext", hours(value));
-                                if (output) output.textContent = hours(value);
-                            };
-                            input?.addEventListener("input", () => display(input.valueAsNumber));
-                            let gesture: ReturnType<typeof guardCacheScroll> | undefined;
-                            if (input && Platform.isMobile) {
-                                slider.setInstant(false);
-                                this.cacheTouch = new AbortController();
-                                gesture = guardCacheScroll(input, setting.controlEl, value => {
-                                    slider.setValue(value);
-                                    display(value);
-                                }, this.cacheTouch.signal);
-                                const model = this.plugin.settings, cache = gesture;
-                                this.keepCacheControl = () => !this.plugin.disposed && model === this.plugin.settings
-                                    && input.isConnected && setting.controlEl.contains(input) && this.containerEl.contains(input)
-                                    && (cache.previewing() || this.pageChanges.has("metadata"));
-                            }
-                            this.pageControl(setting, "metadata", slider, model => {
-                                const value = model.cacheMinutes.metadata / 60;
-                                display(value);
-                                return value;
-                            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, gesture);
-                        });
-                });
-            },
+    private resourceSnapshot(): MetadataMountSnapshot {
+        return this.nativeMetadataSnapshot ??= captureMetadataServices(this.app);
+    }
+
+    private mountResourceRow(id: ResourceSettingsRowId, setting: Setting, owned: RowOwner): Cleanup | void {
+        switch (id) {
+            case 'keyStorage': return mountMetadataStorage(setting, this.resourceSnapshot());
+            case 'credential:jack-library-tmdb':
+            case 'credential:jack-library-igdb-client-id':
+            case 'credential:jack-library-igdb-client-secret':
+            case 'credential:jack-library-google-books':
+                return mountMetadataCredential(setting, this.app, this.resourceSnapshot(),
+                    id.slice('credential:'.length) as MetadataCredentialId, owned);
+            case 'openLibrary':
+            case 'wikipedia': return mountKeylessService(setting, id);
+            case 'tvAiring': return this.mountTvAiring(setting, owned);
+            case 'posters': return this.mountPosters(setting, owned);
+            case 'metadataCache': return this.mountMetadataCache(setting, owned);
+            case 'appearance':
+                if (this.plugin.folioAppearance) return mountFolioAppearanceRow(setting, this.plugin.folioAppearance, owned);
+                break;
+            case 'motion':
+                if (this.plugin.folioAppearance && this.plugin.motionPreference) {
+                    return mountMotionRow(setting, this.plugin.motionPreference, this.containerEl, owned);
+                }
+                break;
+        }
+    }
+
+    private mountTvAiring(setting: Setting, owned?: RowOwner): void {
+        const name = rows.tvAiring.name;
+        setting.setName(name).setDesc(rows.tvAiring.desc).addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", name);
+            this.pageControl(setting, "checkTvEpisodes", toggle,
+                model => model.checkTvEpisodes === true, (model, value) => { model.checkTvEpisodes = value; }, undefined, owned);
         });
     }
 
-    private noteTemplates(parent: HTMLElement) {
+    private mountPosters(setting: Setting, owned?: RowOwner): void {
+        setting.setName(rows.posters.name).setDesc(rows.posters.desc).addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", rows.posters.name);
+            this.pageControl(setting, "downloadNewPosters", toggle, model => model.downloadNewPosters,
+                (model, value) => { model.downloadNewPosters = value; }, undefined, owned);
+        });
+    }
+
+    private mountMetadataCache(setting: Setting, owned: RowOwner): Cleanup {
+        this.cacheTouch?.abort();
+        const controller = this.cacheTouch = new AbortController();
+        const name = rows.metadataCache.name;
+        let keep: (() => boolean) | undefined;
+        setting.setName(name).setDesc(rows.metadataCache.desc).addSlider(slider => {
+            const hours = (value: number) => value === 1 ? "1 hour" : value + " hours";
+            slider.setLimits(1, 72, 1);
+            const input = slider.sliderEl;
+            input?.setAttribute("aria-label", name);
+            // Older versions of Obsidian only show a tooltip while dragging.
+            let output: HTMLElement | undefined;
+            // Keep the older-host display fallback until the approved minimum is raised.
+            if (typeof slider.setDisplayFormat === "function" && requireApiVersion("1.13.0")) slider.setDisplayFormat(hours);
+            else output = setting.controlEl.createSpan({cls: "library-cache-hours"});
+            const display = (value: number) => {
+                input?.setAttribute("aria-valuetext", hours(value));
+                if (output) output.textContent = hours(value);
+            };
+            const signal = controller.signal;
+            input?.addEventListener("input", () => display(input.valueAsNumber), {signal});
+            if (input && Platform.isMobile) slider.setInstant(false);
+            const gesture = input && guardCacheSlider(input, setting.controlEl, value => {
+                slider.setValue(value);
+                display(value);
+            }, signal, () => this.nativeUpdateReady());
+            if (input) {
+                input.ownerDocument.defaultView?.addEventListener("blur", () => {
+                    gesture.blur(this.plugin.settings.cacheMinutes.metadata / 60);
+                    this.nativeUpdateReady();
+                }, {signal});
+                const model = this.plugin.settings;
+                keep = this.keepCacheControl = () => !signal.aborted && owned()
+                    && !this.plugin.disposed && model === this.plugin.settings
+                    && input.isConnected && setting.controlEl.contains(input) && this.containerEl.contains(input)
+                    && (gesture.active() || this.pageChanges.has("metadata"));
+            }
+            this.pageControl(setting, "metadata", slider, model => {
+                const value = model.cacheMinutes.metadata / 60;
+                display(value);
+                return value;
+            }, (model, value) => { model.cacheMinutes.metadata = value * 60; }, gesture, owned);
+        });
+        return () => {
+            controller.abort();
+            if (this.cacheTouch === controller) this.cacheTouch = undefined;
+            if (this.keepCacheControl === keep) this.keepCacheControl = undefined;
+            this.nativeUpdateReady();
+        };
+    }
+
+    private mountNoteTemplates(setting: Setting, owned?: RowOwner): Cleanup {
         this.templateControls?.abort();
         const controller = this.templateControls = new AbortController();
-        const setting = new Setting(parent).setName("Note templates").setDesc("Choose the sections and text for new notes. Preview changes before applying a layout to existing notes.");
+        setting.setName(rows.templates.name).setDesc(rows.templates.desc);
         setting.controlEl.addClass("library-kit");
         const invoker = () => this.containerEl.querySelector<HTMLElement>('[data-fd-control="arrange-note-templates"]');
         const arrange = button(setting.controlEl, {
             kind: "secondary", label: "Arrange…", identity: "arrange-note-templates", signal: controller.signal,
             onClick: () => {
-                if (this.documentEditor?.isEditingTemplate || this.plugin.disposed) return;
+                if (owned?.() === false || this.documentEditor?.isEditingTemplate || this.plugin.disposed) return;
                 arrange.disabled = true;
                 void import("./document-editor").then(({DocumentEditor}) => {
-                    if (controller.signal.aborted || this.plugin.disposed || this.documentEditor?.isEditingTemplate) return;
+                    if (controller.signal.aborted || owned?.() === false || this.plugin.disposed || this.documentEditor?.isEditingTemplate) return;
                     this.documentEditor = new DocumentEditor(this.plugin, invoker);
                     this.documentEditor.open();
                 }).catch(() => {
-                    if (!controller.signal.aborted && !this.plugin.disposed) new Notice("Indy couldn’t open Note templates. Try again.");
-                }).finally(() => {arrange.disabled = false;});
+                    if (!controller.signal.aborted && owned?.() !== false && !this.plugin.disposed) new Notice("Indy couldn’t open Note templates. Try again.");
+                }).finally(() => {if (owned?.() !== false) arrange.disabled = false;});
             },
         });
+        return () => {controller.abort(); if (this.templateControls === controller) this.templateControls = undefined;};
     }
 
-    private layout(parent: HTMLElement) {
+    private mountLayoutDisclosure(parent: HTMLElement, owned?: RowOwner): Cleanup | void {
         const generation = this.displayGeneration, settings = this.plugin.settings;
-        const current = () => generation === this.displayGeneration && parent === this.containerEl
+        const current = () => generation === this.displayGeneration && (owned ? owned() : parent === this.containerEl)
             && !this.plugin.disposed && this.plugin.settings === settings;
         const save = async (edit: (model: LibrarySettings) => void, latest = () => true, restore?: () => void) => {
             this.clearHeaderWarning();
@@ -513,8 +753,8 @@ export class SettingsPanel {
             try {
                 await request.save(this.plugin);
             } catch {
-                if (!current() || !latest()) return false;
-                restore?.();
+                if ((!owned && !current()) || this.plugin.disposed || this.plugin.settings !== settings || !latest()) return false;
+                if (current()) restore?.();
                 // A rejected acknowledgement can follow publication. Reload through
                 // the existing guarded path, never write a guessed rollback.
                 try {
@@ -530,16 +770,19 @@ export class SettingsPanel {
                 return false;
             }
             if (this.plugin.disposed || this.plugin.settings !== settings || !latest()) return false;
-            if (current()) request.confirm(settings);
+            // The storage queue normally confirms before its reply. An
+            // accepted edit must not be undone solely because a native row was
+            // replaced while its acknowledgement was pending.
+            if (owned || current()) request.confirm(settings);
             return true;
         };
-        const group = this.disclosure(parent, "jump", "Jump to section", "Choose and reorder shortcuts in the Reading view menu.");
-        const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? parent;
+        const {details, group} = this.disclosure(parent, "jump", rows.jump.name, rows.jump.desc);
+        const scroller = parent.closest<HTMLElement>(".vertical-tab-content") ?? this.containerEl;
         let preview: Setting, selection = 0;
         group.addSetting(setting => {
-            setting.setName("Page type").setDesc("This changes the menu only. Your note stays as written.");
+            setting.setName(rows.pageType.name).setDesc(rows.pageType.desc);
             setting.addDropdown(dropdown => {
-                dropdown.selectEl?.setAttribute("aria-label", "Page type");
+                dropdown.selectEl?.setAttribute("aria-label", rows.pageType.name);
                 dropdown.selectEl?.setAttribute("data-library-layout-focus", "type");
                 TITLE_KINDS.forEach(kind => { dropdown.addOption(kind, kind === "tv-show" ? "TV show" : KIND_LABELS[kind]); });
                 dropdown.setValue(this.kind).onChange(value => {
@@ -548,17 +791,18 @@ export class SettingsPanel {
                     this.kind = value as PageKind;
                     showPage();
                     dropdown.selectEl.focus({preventScroll: true});
+                    if (owned) {this.reconcileNativeLayout(); this.nativeUpdateReady();}
                 });
             });
             setting.addButton(button => {
                 button.buttonEl?.setAttribute("data-library-layout-focus", "reset");
-                button.setButtonText("Reset order").onClick(() => {
+                button.setButtonText(RESET_SECTION_ORDER_LABEL).onClick(() => {
                     if (current()) page.reset(button.buttonEl);
                 });
             });
         });
         group.addSetting(setting => {
-            preview = setting.setName("Menu preview");
+            preview = setting.setName(rows.menuPreview.name);
             preview.settingEl.setAttribute("aria-live", "polite");
         });
 
@@ -584,23 +828,25 @@ export class SettingsPanel {
             const reorder = async (order: (visible: Block[]) => Block[], focus: () => void) => {
                 if (!active() || moving) return;
                 moving = true;
-                const selected = selection, doc = parent.ownerDocument, initialFocus = doc.activeElement;
-                const saved = await save(model => {
-                    // Fill only shortcut slots. A sparse older layout may need more
-                    // headings on Reset, which belong after its last existing slot.
-                    const layout = model.layouts[kind], ordered = order(layout.filter(shortcut));
-                    let next = 0;
-                    model.layouts[kind] = layout.map(block => shortcut(block) ? ordered[next++] : block).concat(ordered.slice(next));
-                });
-                moving = false;
-                if (!saved || !current()) return;
-                pages.delete(kind);
-                if (!active()) return;
-                const focused = doc.activeElement;
-                const restoreFocus = this.preserveLayoutFocus();
-                showPage();
-                if (restoreFocus) restoreFocus();
-                else if (selected === selection && initialFocus === doc.body && focused === doc.body && doc.activeElement === doc.body) focus();
+                const finish = this.beginNativeLayoutChange(owned ? current : undefined);
+                try {
+                    const selected = selection, doc = parent.ownerDocument, initialFocus = doc.activeElement;
+                    const saved = await save(model => {
+                        // Fill only shortcut slots. A sparse older layout may need more
+                        // headings on Reset, which belong after its last existing slot.
+                        const layout = model.layouts[kind], ordered = order(layout.filter(shortcut));
+                        let next = 0;
+                        model.layouts[kind] = layout.map(block => shortcut(block) ? ordered[next++] : block).concat(ordered.slice(next));
+                    });
+                    if (!saved || !current()) return;
+                    pages.delete(kind);
+                    if (!active()) return;
+                    const focused = doc.activeElement;
+                    const restoreFocus = this.preserveLayoutFocus();
+                    showPage();
+                    if (restoreFocus) restoreFocus();
+                    else if (selected === selection && initialFocus === doc.body && focused === doc.body && doc.activeElement === doc.body) focus();
+                } finally { moving = false; finish(); }
             };
             const reset = (button: HTMLButtonElement) => {
                 const focus = () => button.focus({preventScroll: true});
@@ -656,11 +902,12 @@ export class SettingsPanel {
                 };
                 const toggle = new ToggleComponent(controls).setValue(block.on).onChange(async on => {
                     // setValue can itself notify. A detached page must keep its last displayed choice.
-                    if (on === block.on) return;
+                    if (on === block.on || (owned && !current())) return;
                     if (!active() || moving) {toggle.setValue(block.on); return;}
                     const change = ++toggleChange;
                     show(on);
-                    await save(model => {
+                    const finish = this.beginNativeLayoutChange(owned ? current : undefined);
+                    try { await save(model => {
                         const target = model.layouts[kind].find(item => item.id === block.id);
                         if (target) target.on = on;
                     }, () => change === toggleChange, () => {
@@ -668,14 +915,14 @@ export class SettingsPanel {
                         if (!confirmed) return;
                         show(confirmed.on);
                         toggle.setValue(confirmed.on);
-                    });
+                    }); } finally { finish(); }
                 });
                 toggle.toggleEl.dataset.layoutControl = "toggle";
                 for (const el of [up, down, toggle.toggleEl]) el.dataset.libraryLayoutFocus = block.id + "/" + el.dataset.layoutControl;
                 toggle.toggleEl.setAttribute("aria-description", "Only changes the Reading view menu.");
                 toggle.toggleEl.createSpan({ cls: "folio-sr", text: `Show ${label}` });
-                row.addEventListener("dragstart", () => { dragFrom = index; row.addClass("is-dragging"); });
-                row.addEventListener("dragend", cancelDrag);
+                row.addEventListener("dragstart", () => { if (active()) { dragFrom = index; row.addClass("is-dragging"); } });
+                row.addEventListener("dragend", () => { cancelDrag(); if (owned) {this.reconcileNativeLayout(); this.nativeUpdateReady();} });
                 row.addEventListener("dragover", event => {
                     if (dragFrom < 0) return;
                     event.preventDefault();
@@ -688,9 +935,10 @@ export class SettingsPanel {
                     const from = dragFrom, focused = list.ownerDocument.activeElement as HTMLElement | null;
                     cancelDrag();
                     move(from, index, focused && list.children[from].contains(focused) ? focused.dataset.layoutControl ?? "toggle" : "toggle");
+                    if (owned) {this.reconcileNativeLayout(); this.nativeUpdateReady();}
                 });
             });
-            return {list, updatePreview, reset, cancelDrag};
+            return {list, updatePreview, reset, cancelDrag, dragging: () => dragFrom >= 0};
         };
         const pages = new Map<PageKind, ReturnType<typeof buildPage>>();
         let page: ReturnType<typeof buildPage>;
@@ -705,68 +953,119 @@ export class SettingsPanel {
             scroller.scrollTop = scrollTop;
         };
         showPage();
+        if (owned) {
+            for (const measure of details.querySelectorAll<HTMLSelectElement>("select.is-measuring")) measure.tabIndex = -1;
+            const releaseFocus = this.bindDisclosureFocus(details, owned);
+            const view = {
+                current,
+                dragging: () => !!page?.dragging(),
+                reconcile: () => {
+                    if (!current()) return;
+                    const restore = this.preserveLayoutFocus();
+                    pages.clear();
+                    showPage();
+                    restore?.();
+                },
+            };
+            this.nativeLayoutView = view;
+            // If an accepted edit completed while there was no mounted view,
+            // this new mount already reads the confirmed model.
+            if (!this.nativeLayoutPending) this.nativeLayoutNeedsRefresh = false;
+            return () => {
+                page?.cancelDrag();
+                if (this.nativeLayoutView === view) this.nativeLayoutView = undefined;
+                this.releaseDisclosure("jump", details, releaseFocus);
+                this.nativeUpdateReady();
+            };
+        }
     }
 
-    private behaviour(parent: HTMLElement) {
-        const settings = this.plugin.settings, generation = this.displayGeneration;
-        const group = new SettingGroup(parent).setHeading("Media pages");
-        const plainDesc = "Hide headers and widgets and show Indy blocks as text in Reading view and Live Preview. Your files stay the same.";
-        const plain = this.pagePreference(group.listEl, "plainMarkdown", "Plain view for media notes", plainDesc);
-        group.addSetting(setting => {
-            const name = "Automatic headers and widgets";
-            setting.setName(name).setDesc("Add a header and controls to supported notes. Embedded Indy blocks have their own setting.")
-                .addToggle(toggle => {
-                    toggle.toggleEl?.setAttribute("aria-label", name);
-                    const row = {el: setting.settingEl, toggle};
-                    this.headerRow = row;
-                    toggle.setValue(settings.productionHeader).onChange(value => {
-                        if (toggle === this.restoringHeader || generation !== this.displayGeneration
-                            || parent !== this.containerEl || row !== this.mountedHeader()) return;
-                        void this.changeHeader(settings, value);
-                    });
-                });
+    private mountPlainView(setting: Setting, owned?: RowOwner): Cleanup {
+        this.mountPagePreference(setting, "plainMarkdown", rows.plainView.name, rows.plainView.desc, owned);
+        const row = {setting, owned};
+        this.plainRow = row;
+        this.updateMediaHints();
+        return () => { if (this.plainRow === row) this.plainRow = undefined; };
+    }
+
+    private mountHeader(setting: Setting, owned?: RowOwner): Cleanup {
+        const settings = this.plugin.settings, generation = this.displayGeneration, parent = this.containerEl;
+        const name = rows.automaticHeaders.name;
+        let mounted: typeof this.headerRow;
+        setting.setName(name).setDesc(rows.automaticHeaders.desc).addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", name);
+            const row = {el: setting.settingEl, toggle, owned};
+            this.headerRow = mounted = row;
+            toggle.setValue(settings.productionHeader).onChange(value => {
+                if (toggle === this.restoringHeader || owned?.() === false || generation !== this.displayGeneration
+                    || parent !== this.containerEl || row !== this.mountedHeader()) return;
+                void this.changeHeader(settings, value);
+            });
         });
-        const titleDesc = "Show the title beside the cover even when Obsidian shows the filename.";
-        const titles = this.pagePreference(group.listEl, "showMediaTitles", "Always show titles in headers", titleDesc);
-        group.addSetting(setting => {
-            const name = "Interactive Indy blocks";
-            setting.setName(name).setDesc("Show embedded Indy views, including Home and collection pages. Turn this off to see their code.")
-                .addToggle(toggle => {
-                    toggle.toggleEl?.setAttribute("aria-label", name);
-                    this.pageControl(setting, "renderBlocks", toggle,
-                        model => model.renderBlocks, (model, value) => { model.renderBlocks = value; });
-                    const control = toggle.toggleEl;
-                    // Obsidian's forward traversal from this switch can skip Header links.
-                    control?.addEventListener("keydown", event => {
-                        const doc = control.ownerDocument;
-                        if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
-                            || event.defaultPrevented || doc.activeElement !== control || generation !== this.displayGeneration
-                            || parent !== this.containerEl || !parent.isConnected || !parent.contains(control)) return;
-                        const summary = this.disclosures.get("links")?.querySelector<HTMLElement>(":scope > summary");
-                        if (!summary || !parent.contains(summary) || summary.closest('[hidden],[inert],[aria-hidden="true"]')) return;
-                        const visible = summary.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true})
-                            ?? (summary.getClientRects().length > 0 && doc.defaultView?.getComputedStyle(summary).visibility === "visible");
-                        if (!visible) return;
-                        summary.focus();
-                        if (doc.activeElement !== summary) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                    }, {capture: true});
-                });
-        });
-        this.updateMediaHints = () => {
-            const hint = !settings.plainMarkdown && !settings.productionHeader ? " Shown when headers are on." : "";
-            plain.setDesc(settings.plainMarkdown
-                ? "Plain view hides headers, widgets and links on media notes. Your choices below are saved." : plainDesc);
-            titles.setDesc(titleDesc + hint);
-            const summary = this.disclosures.get("links")?.querySelector(".library-disclosure-hint");
-            if (summary) summary.textContent = linksHint + hint;
+        return () => {
+            if (mounted && this.headerRow === mounted) {
+                this.clearHeaderWarning();
+                this.headerRow = undefined;
+            }
         };
+    }
+
+    private mountShowTitles(setting: Setting, owned?: RowOwner): Cleanup {
+        this.mountPagePreference(setting, "showMediaTitles", rows.showTitles.name, rows.showTitles.desc, owned);
+        const row = {setting, owned};
+        this.titleRow = row;
+        this.updateMediaHints();
+        return () => { if (this.titleRow === row) this.titleRow = undefined; };
+    }
+
+    private mountRenderBlocks(setting: Setting, owned?: RowOwner): Cleanup {
+        const generation = this.displayGeneration, parent = this.containerEl;
+        const name = rows.renderBlocks.name;
+        let cleanup: Cleanup | undefined;
+        setting.setName(name).setDesc(rows.renderBlocks.desc).addToggle(toggle => {
+            toggle.toggleEl?.setAttribute("aria-label", name);
+            this.pageControl(setting, "renderBlocks", toggle,
+                model => model.renderBlocks, (model, value) => { model.renderBlocks = value; }, undefined, owned);
+            const control = toggle.toggleEl;
+            // Obsidian's forward traversal from this switch can skip Header links.
+            const keydown = (event: KeyboardEvent) => {
+                const doc = control.ownerDocument;
+                if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+                    || event.defaultPrevented || doc.activeElement !== control || generation !== this.displayGeneration
+                    || owned?.() === false || parent !== this.containerEl || !parent.isConnected || !parent.contains(control)) return;
+                const summary = this.disclosures.get("links")?.querySelector<HTMLElement>(":scope > summary");
+                if (!summary || !parent.contains(summary) || summary.closest('[hidden],[inert],[aria-hidden="true"]')) return;
+                const visible = summary.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true})
+                    ?? (summary.getClientRects().length > 0 && doc.defaultView?.getComputedStyle(summary).visibility === "visible");
+                if (!visible) return;
+                summary.focus();
+                if (doc.activeElement !== summary) return;
+                event.preventDefault();
+                event.stopPropagation();
+            };
+            control?.addEventListener("keydown", keydown, {capture: true});
+            cleanup = () => control?.removeEventListener("keydown", keydown, {capture: true});
+        });
+        return () => cleanup?.();
+    }
+
+    private updateMediaHints(): void {
+        const rendered = (row?: MountedSetting) => row && row.owned?.() !== false && this.containerEl.contains(row.setting.settingEl) ? row.setting : undefined;
+        const plain = rendered(this.plainRow), titles = rendered(this.titleRow);
+        const summary = this.disclosures.get("links")?.querySelector(".library-disclosure-hint");
+        const linked = summary && this.containerEl.contains(summary) ? summary : undefined;
+        if (!plain && !titles && !linked) return;
+        const settings = this.plugin.settings;
+        const hint = !settings.plainMarkdown && !settings.productionHeader ? " Shown when headers are on." : "";
+        plain?.setDesc(settings.plainMarkdown
+            ? "Plain view hides headers, widgets and links on media notes. Your choices below are saved." : rows.plainView.desc);
+        titles?.setDesc(rows.showTitles.desc + hint);
+        if (linked) linked.textContent = linksHint + hint;
     }
 
     private mountedHeader() {
         const row = this.headerRow;
-        return row?.el.isConnected && this.containerEl.contains(row.el) && row.el.contains(row.toggle.toggleEl) ? row : undefined;
+        return row?.el.isConnected && row.owned?.() !== false && this.containerEl.contains(row.el) && row.el.contains(row.toggle.toggleEl) ? row : undefined;
     }
 
     private clearHeaderWarning() {
@@ -835,43 +1134,40 @@ export class SettingsPanel {
         }
         if (current()) {
             syncHeader();
-            this.updateMediaHints?.();
+            this.updateMediaHints();
             this.plugin.autoHeader?.schedule();
             this.plugin.refreshMediaPages?.();
         }
     }
 
-    private about(parent: HTMLElement) {
+    private mountVersion(setting: Setting, owned?: RowOwner): void {
         const running = this.plugin.manifest as typeof this.plugin.manifest & { plugin_runtime?: { installedAt?: string } };
-        const group = new SettingGroup(parent).setHeading("About");
-        group.addSetting((setting) => {
-            setting.setName("Version").setDesc(buildLine(running.version, running.plugin_runtime?.installedAt, LIBRARY_BUILD));
-            void (async () => {
-                try {
-                    const synced = JSON.parse(await this.app.vault.adapter.read(`${this.app.vault.configDir}/plugins/${running.id}/manifest.json`)) as { version?: string; plugin_runtime?: { installedAt?: string } };
-                    if (synced.version && synced.version !== running.version) setting.setDesc(`${buildLine(running.version, running.plugin_runtime?.installedAt, LIBRARY_BUILD)} · Version ${synced.version} is installed. Restart Obsidian to load it.`);
-                } catch { /* the running build is still shown */ }
-            })();
-        });
-        group.addSetting(setting => {
-            setting.setName("Credits");
-            setting.settingEl.addClass("library-provider-credits");
-            const win = parent.ownerDocument.defaultView!;
-            const credits = win.createFragment();
-            const tmdb = win.createDiv({cls: "library-tmdb-credit"});
-            const external = {target: "_blank", rel: "noopener noreferrer"};
-            tmdb.createEl("a", {attr: {...external, href: "https://www.themoviedb.org/"}})
-                .createSpan({cls: "library-tmdb-logo", attr: {role: "img", "aria-label": "TMDB"}});
-            tmdb.createSpan({text: "This product uses the TMDB API but is not endorsed or certified by TMDB."});
-            const books = win.createDiv();
-            books.createEl("a", {attr: {...external, href: "https://openlibrary.org/"}, text: "Book data and covers from Open Library."});
-            const games = win.createDiv();
-            games.createEl("a", {attr: {...external, href: "https://www.igdb.com/"}, text: "Game data provided by IGDB."});
-            const google = win.createDiv();
-            google.createEl("a",{attr:{...external,href:"https://books.google.com/"},text:"Optional book data from Google Books."});
-            credits.append(tmdb, books, games, google);
-            setting.setDesc(credits);
-        });
+        setting.setName(rows.version.name).setDesc(buildLine(running.version, running.plugin_runtime?.installedAt, LIBRARY_BUILD));
+        void (async () => {
+            try {
+                const synced = JSON.parse(await this.app.vault.adapter.read(`${this.app.vault.configDir}/plugins/${running.id}/manifest.json`)) as { version?: string; plugin_runtime?: { installedAt?: string } };
+                if (owned?.() !== false && synced.version && synced.version !== running.version) setting.setDesc(`${buildLine(running.version, running.plugin_runtime?.installedAt, LIBRARY_BUILD)} · Version ${synced.version} is installed. Restart Obsidian to load it.`);
+            } catch { /* the running build is still shown */ }
+        })();
+    }
 
+    private mountCredits(setting: Setting): void {
+        const win = setting.settingEl.ownerDocument.defaultView!;
+        setting.setName(rows.credits.name);
+        setting.settingEl.addClass("library-provider-credits");
+        const credits = win.createFragment();
+        const tmdb = win.createDiv({cls: "library-tmdb-credit"});
+        const external = {target: "_blank", rel: "noopener noreferrer"};
+        tmdb.createEl("a", {attr: {...external, href: "https://www.themoviedb.org/"}})
+            .createSpan({cls: "library-tmdb-logo", attr: {role: "img", "aria-label": "TMDB"}});
+        tmdb.createSpan({text: "This product uses the TMDB API but is not endorsed or certified by TMDB."});
+        const books = win.createDiv();
+        books.createEl("a", {attr: {...external, href: "https://openlibrary.org/"}, text: "Book data and covers from Open Library."});
+        const games = win.createDiv();
+        games.createEl("a", {attr: {...external, href: "https://www.igdb.com/"}, text: "Game data provided by IGDB."});
+        const google = win.createDiv();
+        google.createEl("a",{attr:{...external,href:"https://books.google.com/"},text:"Optional book data from Google Books."});
+        credits.append(tmdb, books, games, google);
+        setting.descEl.replaceChildren(credits);
     }
 }

@@ -2,13 +2,19 @@ import {Setting} from 'obsidian';
 import type {FolioAppearance} from './folio-appearance';
 import type {FolioAppearancePreference} from './folio-appearance-preference';
 
-const name = 'Folio appearance';
-const description = 'Obsidian follows your theme. Apple groups related controls. This choice applies to Folio and Indy in this vault on this device.';
+import {SETTINGS_ROWS} from './settings-catalog';
+const {name, desc: description} = SETTINGS_ROWS.appearance;
 const failure = 'Applied for this session. Couldn’t confirm it was saved on this device.';
 
 export function mountFolioAppearanceSetting(parent: HTMLElement, preference: FolioAppearancePreference): () => void {
-    const row = new Setting(parent).setName(name)
-        .setDesc(description);
+    const row = new Setting(parent);
+    const release = mountFolioAppearanceRow(row, preference);
+    return () => { release(); row.settingEl.remove(); };
+}
+
+export function mountFolioAppearanceRow(row: Setting, preference: FolioAppearancePreference,
+    current: () => boolean = () => true): () => void {
+    row.setName(name).setDesc(description);
     let disposed = false;
     let sync = () => {};
     let focusSelector = () => {};
@@ -19,9 +25,9 @@ export function mountFolioAppearanceSetting(parent: HTMLElement, preference: Fol
         showRetry();
     };
     const choose = (value: FolioAppearance) => {
-        if (disposed) return;
+        if (disposed || !current()) return;
         preference.choose(value);
-        if (!disposed) report();
+        if (!disposed && current()) report();
     };
 
     const releaseEvents: Array<() => void> = [];
@@ -58,6 +64,7 @@ export function mountFolioAppearanceSetting(parent: HTMLElement, preference: Fol
         releaseEvents.push(() => retry.removeEventListener('click', click));
     });
     const unsubscribe = preference.subscribe(() => {
+        if (disposed || !current()) return;
         sync();
         report();
     });
@@ -66,6 +73,5 @@ export function mountFolioAppearanceSetting(parent: HTMLElement, preference: Fol
         disposed = true;
         unsubscribe();
         for (const release of releaseEvents) release();
-        row.settingEl.remove();
     };
 }

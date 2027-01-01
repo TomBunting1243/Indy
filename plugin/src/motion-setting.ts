@@ -1,23 +1,34 @@
 import {Setting} from 'obsidian';
 import type {LibraryMotionPreference} from './motion-preference';
 
-const description = 'Skip animations and fades in Indy on this device. Your system’s reduced motion setting still applies.';
+import {SETTINGS_ROWS} from './settings-catalog';
+const {name, desc: description} = SETTINGS_ROWS.motion;
+
+const settingsRoots = new WeakMap<HTMLElement, symbol>();
 
 export function mountMotionSetting(parent: HTMLElement, preference: LibraryMotionPreference, root = parent): () => void {
-    const releaseDocument = preference.bindSettings(parent.ownerDocument);
+    const row = new Setting(parent);
+    const release = mountMotionRow(row, preference, root, () => parent.contains(row.settingEl));
+    return () => { release(); row.settingEl.remove(); };
+}
+
+export function mountMotionRow(row: Setting, preference: LibraryMotionPreference, root: HTMLElement,
+    current: () => boolean): () => void {
+    const doc = row.settingEl.ownerDocument;
+    const releaseDocument = preference.bindSettings(doc);
+    const token = Symbol('settings-motion');
+    settingsRoots.set(root, token);
     root.setAttribute('data-library-settings', '');
-    const name = 'No animations';
-    const row = new Setting(parent).setName(name)
-        .setDesc(description);
-    const win = parent.ownerDocument.defaultView;
+    row.setName(name).setDesc(description);
+    const win = doc.defaultView;
     let disposed = false, frame: number | undefined;
     let syncCheckbox = () => {};
     let focusToggle = () => {};
     let report = () => {};
     const choose = (value: boolean) => {
-        if (disposed) return;
+        if (disposed || !current()) return;
         preference.choose(value);
-        report();
+        if (!disposed && current()) report();
     };
     row.addToggle(toggle => {
         toggle.toggleEl.setAttribute('aria-label', name);
@@ -30,11 +41,11 @@ export function mountMotionSetting(parent: HTMLElement, preference: LibraryMotio
         let input: HTMLInputElement | null;
         syncCheckbox = () => {
             input = checkbox();
-            if (!win || !input || frame !== undefined || disposed) return;
+            if (!win || !input || frame !== undefined || disposed || !current()) return;
             frame = win.requestAnimationFrame(() => {
                 frame = undefined;
                 // Settings can temporarily detach the whole panel during this frame.
-                if (disposed || !input || !parent.contains(row.settingEl) || !row.settingEl.contains(row.controlEl) ||
+                if (disposed || !input || !current() || !row.settingEl.contains(row.controlEl) ||
                     !row.controlEl.contains(label) || toggle.toggleEl !== label || checkbox() !== input) return;
                 if (input.checked !== preference.enabled) input.checked = preference.enabled;
             });
@@ -56,10 +67,13 @@ export function mountMotionSetting(parent: HTMLElement, preference: LibraryMotio
         report();
     });
     return () => {
-        releaseDocument();
-        root.removeAttribute('data-library-settings');
+        if (disposed) return;
         disposed = true;
+        releaseDocument();
+        if (settingsRoots.get(root) === token) {
+            settingsRoots.delete(root);
+            root.removeAttribute('data-library-settings');
+        }
         if (frame !== undefined) win?.cancelAnimationFrame(frame);
-        row.settingEl.remove();
     };
 }

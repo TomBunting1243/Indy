@@ -1,0 +1,32 @@
+import type {Setting, SettingDefinitionRender, SettingGroup} from 'obsidian';
+import {expect, it, vi} from 'vitest';
+import {nativeSettingsDefinitions} from '../src/native-settings-definitions';
+import {NativeSettingsRowOwner} from '../src/native-settings-row-owner';
+import {SETTINGS_SECTIONS, type SettingsRowId, settingsRow} from '../src/settings-catalog';
+
+it('constructs every real 1.13 row without importing a host or mounting for search indexing', () => {
+    const chunk = {loaded: true};
+    const read = vi.fn(() => chunk), load = vi.fn(async () => chunk);
+    const owner = new NativeSettingsRowOwner<typeof chunk, SettingsRowId>(read, load);
+    const cleanup = vi.fn();
+    const presenter = {visible: vi.fn(() => true), ownsSlot: vi.fn(() => true), render: vi.fn(() => cleanup), unavailable: vi.fn()};
+    const index = nativeSettingsDefinitions(owner, presenter);
+    const ids = SETTINGS_SECTIONS.flatMap(section => section.kind === 'group' ? [...section.rows] : [section.row]);
+    const rows = index.flatMap(item => 'type' in item && item.type === 'group' ? item.items ?? [] : [item]) as SettingDefinitionRender[];
+    const headers = index.map(item => 'type' in item && item.type === 'group' ? item.heading : 'name' in item ? item.name : undefined);
+    expect(headers).toEqual(['Collections', 'Metadata services', 'Notes and logging', 'Appearance', 'Media pages', 'Header links', 'Jump to section', 'About']);
+    expect(rows.map(row => row.name)).toEqual(ids.map(id => settingsRow(id).name));
+    expect(rows.every(row => typeof row.render === 'function' && !row.control && !row.action)).toBe(true);
+    expect(rows.map(row => row.aliases ?? [])).toEqual(ids.map(id => settingsRow(id).aliases ?? []));
+    expect(read).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    expect(presenter.render).not.toHaveBeenCalled();
+    expect(presenter.visible).not.toHaveBeenCalled();
+    const setting = {} as Setting, group = {} as SettingGroup;
+    const release = rows[0].render(setting, group);
+    expect(presenter.render).toHaveBeenCalledWith('folders', setting, group, chunk, expect.any(Function), expect.any(Symbol));
+    expect(read).toHaveBeenCalledOnce();
+    expect(load).not.toHaveBeenCalled();
+    if (release) release();
+    expect(cleanup).toHaveBeenCalledOnce();
+});

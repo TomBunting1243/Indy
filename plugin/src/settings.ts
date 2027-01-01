@@ -1,63 +1,20 @@
-import { App, PluginSettingTab, moment as obsidianMoment } from "obsidian";
+import { App, Notice, PluginSettingTab, requireApiVersion, moment as obsidianMoment, type SettingDefinitionItem } from "obsidian";
 import type momentFactory from "moment";
-import type {SecretId} from "./keys";
 import type LibraryPlugin from "./main";
 import type {MediaFolderSelection} from "./media-folders";
 import {chunkNow, loadChunk} from "./module-loader";
+import {nativeSettingsDefinitions} from "./native-settings-definitions";
+import {NativeSettingsRowOwner} from "./native-settings-row-owner";
+import {type SettingsRowId} from "./settings-catalog";
+import {resourceSettingVisible} from "./settings-resource-capability";
 type SettingsChunk = typeof import("./chunks/settings-tab");
 
 const moment = obsidianMoment as unknown as typeof momentFactory;
 
 /* ------------------------------------------------------------ model */
 
-export type PageKind = "movie" | "tv-show" | "tv-season" | "tv-episode" | "book" | "game" | "article" | "podcast" | "podcast-show" | "youtube-channel" | "podcast-episode" | "youtube-video" | "playlist";
-export type Block = { id: string; on: boolean };
-
-/** Every section a page can have. `widget` sections are interactive; the rest are your Markdown. */
-export const BLOCKS: Record<string, { label: string; widget: boolean }> = {
-    nav: { label: "Episode navigation", widget: true },
-    hero: { label: "Hero", widget: true },
-    "quick-note": { label: "Quick note", widget: false },
-    notes: { label: "Notes", widget: false },
-    review: { label: "Review", widget: false },
-    "series-review": { label: "Series review", widget: false },
-    "season-review": { label: "Season review", widget: false },
-    seasons: { label: "Seasons", widget: true },
-    episodes: { label: "Episodes", widget: true },
-    playthroughs: { label: "Playthroughs", widget: false },
-    "episodes-played": { label: "Episodes played", widget: true },
-    transcript: { label: "Transcript", widget: false },
-    members: { label: "Playlist members", widget: true },
-    plex: { label: "Plex", widget: true },
-    details: { label: "Details", widget: false },
-    summary: { label: "Summary", widget: false },
-    "box-office": { label: "Box office", widget: false },
-    screenshots: { label: "Screenshots", widget: false },
-    credits: { label: "Credits", widget: false },
-    connections: { label: "Connections", widget: true },
-    marginalia: { label: "Marginalia", widget: true },
-    highlights: { label: "Highlights", widget: false },
-    "full-document": { label: "Full document", widget: false },
-    supporting: { label: "Supporting material and dossier", widget: false }
-};
-
-const order = (...ids: string[]): Block[] => ids.map((id) => ({ id, on: true }));
-export const DEFAULT_LAYOUTS: Record<PageKind, Block[]> = {
-    movie: order("hero", "quick-note", "notes", "review", "plex", "details", "connections", "box-office", "credits", "marginalia", "supporting"),
-    "tv-show": order("hero", "quick-note", "series-review", "seasons", "plex", "connections", "credits", "marginalia", "supporting"),
-    "tv-season": order("hero", "quick-note", "season-review", "episodes", "plex", "marginalia", "supporting"),
-    "tv-episode": order("nav", "hero", "review", "plex", "summary", "credits", "marginalia"),
-    book: order("hero", "quick-note", "notes", "details", "connections", "marginalia", "highlights", "supporting"),
-    game: order("hero", "quick-note", "notes", "playthroughs", "review", "details", "screenshots", "connections", "credits", "marginalia", "supporting"),
-    article: order("hero", "notes", "summary", "marginalia", "highlights", "full-document"),
-    podcast: order("hero", "notes", "marginalia"),
-    "podcast-show": order("hero", "quick-note", "review", "notes", "episodes-played", "marginalia"),
-    "youtube-channel": order("hero", "quick-note", "review", "notes", "episodes-played", "marginalia"),
-    "podcast-episode": order("hero", "quick-note", "review", "notes", "transcript", "marginalia"),
-    "youtube-video": order("hero", "quick-note", "review", "notes", "transcript", "marginalia"),
-    playlist: order("hero", "members", "marginalia")
-};
-export const KIND_LABELS: Record<PageKind, string> = { movie: "Movie", "tv-show": "Show", "tv-season": "Season", "tv-episode": "Episode", book: "Book", game: "Game", article: "Article", podcast: "Podcast", "podcast-show": "Podcast show", "youtube-channel": "YouTube channel", "podcast-episode": "Podcast episode", "youtube-video": "YouTube video", playlist: "Playlist" };
+export {BLOCKS, DEFAULT_LAYOUTS, KIND_LABELS, type Block, type PageKind} from './settings-layout-model';
+import {DEFAULT_LAYOUTS, type Block, type PageKind} from './settings-layout-model';
 
 export interface LibrarySettings {
     documentTemplates?: import("./document-defaults").DocumentDefaults;
@@ -116,58 +73,96 @@ export const DEFAULT_SETTINGS: LibrarySettings = {
     schemaVersion: 1
 };
 
-/** Credentials shown under Metadata services. */
-export const METADATA_CREDENTIALS: Array<{ id: SecretId; label: string; service: string }> = [
-    { id: "jack-library-tmdb", label: "TMDB API key", service: "Movies and TV metadata" },
-    { id: "jack-library-igdb-client-id", label: "IGDB client ID", service: "Games metadata" },
-    { id: "jack-library-igdb-client-secret", label: "IGDB client secret", service: "Games metadata" },
-    { id: "jack-library-google-books", label: "Google Books API key", service: "Optional book searches" },
-];
+export {METADATA_CREDENTIALS} from './settings-metadata-model';
 
 /* ------------------------------------------------------------ tab */
 
 export class LibrarySettingTab extends PluginSettingTab {
     private panel: import("./settings-tab").SettingsPanel | null = null;
+    private showing = false;
+    private deferredNativeUpdate = false;
+    private replayQueued = false;
+    private updatingNative = false;
+    private preserveNativeScroll = false;
+    private readonly nativeOwner = new NativeSettingsRowOwner<SettingsChunk, SettingsRowId>(
+        () => chunkNow<SettingsChunk>("settings-tab"),
+        () => loadChunk<SettingsChunk>("settings-tab"),
+        undefined, generation => this.panel?.retireNativeGeneration(generation),
+    );
 
     constructor(app: App, private plugin: LibraryPlugin) {
         super(app, plugin);
     }
 
-    private showing = false;
+    getSettingDefinitions(): SettingDefinitionItem[] {
+        if (this.plugin.disposed) return [];
+        // Obsidian calls this during indexing as well as actual display. No
+        // settings chunk, key/store reads, panel or generation retirement here.
+        return nativeSettingsDefinitions(this.nativeOwner, {
+            visible: id => resourceSettingVisible(id, this.app, this.plugin),
+            ownsSlot: (_id, setting) => !this.plugin.disposed
+                && setting.settingEl.ownerDocument === this.containerEl.ownerDocument && this.containerEl.contains(setting.settingEl),
+            render: (id, setting, _group, chunk, current, generation) => {
+                this.showing = true;
+                const panel = this.panel ??= new chunk.SettingsPanel(this.app, this.plugin, this);
+                return panel.mountNativeRow(id, setting, generation, current);
+            },
+            unavailable: (_id, setting) => {
+                this.showing = true;
+                setting.setDesc(this.loadError());
+            },
+        });
+    }
 
-    private unavailable() {
-        if (!this.showing) return;
-        this.panel?.hide();
-        this.panel = null;
-        this.containerEl.setText(typeof DecompressionStream !== "function"
+    private loadError(): string {
+        return typeof DecompressionStream !== "function"
             ? "This version of Obsidian can’t load Indy settings. Update Obsidian and try again."
-            : "Indy settings couldn’t load. Close and reopen Settings to try again.");
+            : "Indy settings couldn’t load. Close and reopen Settings to try again.";
+    }
+
+    update(): void {
+        if (this.plugin.disposed || this.updatingNative) return;
+        if (this.panel?.shouldDeferNativeUpdate()) {
+            this.deferredNativeUpdate = true;
+            return;
+        }
+        this.deferredNativeUpdate = false;
+        const restoreFocus = this.panel?.captureNativeUpdateFocus(this.preserveNativeScroll);
+        this.preserveNativeScroll = false;
+        this.updatingNative = true;
+        try { if (requireApiVersion("1.13.0")) { super.update(); restoreFocus?.(); } }
+        catch { if (this.showing) new Notice(this.loadError()); }
+        finally { this.updatingNative = false; }
+    }
+
+    // Called when an owned gesture, save or retirement may have released the
+    // guard. Coalesce native update requests; never replace controls mid-event.
+    nativeUpdateReady(): void {
+        if (!this.deferredNativeUpdate || this.replayQueued || !this.showing || this.plugin.disposed) return;
+        this.replayQueued = true;
+        queueMicrotask(() => {
+            this.replayQueued = false;
+            if (!this.deferredNativeUpdate || !this.showing || this.plugin.disposed || this.panel?.shouldDeferNativeUpdate()) return;
+            this.update();
+        });
     }
 
     refresh() {
         if (!this.showing) return;
-        try { this.panel?.refresh(); }
-        catch { this.unavailable(); }
+        this.preserveNativeScroll = true;
+        this.update();
     }
 
     hide() {
         this.showing = false;
+        this.deferredNativeUpdate = false;
+        this.preserveNativeScroll = false;
+        if (this.plugin.disposed) this.nativeOwner.dispose();
+        else this.nativeOwner.hide();
         this.panel?.hide();
     }
 
-    // Load the tab only when Settings → Library is opened.
-    display() {
-        this.showing = true;
-        const render = (chunk: SettingsChunk) => {
-            if (this.showing) (this.panel ??= new chunk.SettingsPanel(this.app, this.plugin, this)).display();
-        };
-        try {
-            const now = chunkNow<SettingsChunk>("settings-tab");
-            if (now) { render(now); return; }
-            this.containerEl.empty();
-            void loadChunk<SettingsChunk>("settings-tab").then(render).catch(() => this.unavailable());
-        } catch { this.unavailable(); }
-    }
+
 }
 
 export function buildLine(version: string, installedAt?: string, build?: string): string {

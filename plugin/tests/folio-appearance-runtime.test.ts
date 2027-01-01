@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {Component, type TFile} from 'obsidian';
 import LibraryPlugin from '../src/main';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {mountDashboardView} from '../src/dashboard-views';
 import {bindOwnedRoot, registerSheetAppearance} from '../src/mobile-sheet';
 import {connectFolioAppearancePreference} from '../src/folio-appearance-preference';
