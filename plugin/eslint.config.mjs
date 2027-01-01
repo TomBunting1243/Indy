@@ -41,5 +41,5 @@ export default [
   {files:['src/plugin-editor.ts','src/plugin-hub-views.ts'],rules:{'obsidianmd/ui/sentence-case':'off'}},
 
 
-  {files:['src/settings.ts','src/settings-tab.ts'],rules:{'obsidianmd/settings-tab/prefer-setting-definitions':'off','@typescript-eslint/no-deprecated':'off','obsidianmd/ui/sentence-case':'off'}},
+  {files:['src/settings.ts','src/settings-tab.ts'],rules:{'@typescript-eslint/no-deprecated':'off','obsidianmd/ui/sentence-case':'off'}},
 ];

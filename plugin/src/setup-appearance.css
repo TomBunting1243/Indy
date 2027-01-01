@@ -289,3 +289,27 @@ dialog.library-setup[data-folio-appearance=obsidian],
     & .folio-layout-controls { flex-wrap: wrap; }
   }
 }
+
+/* Declarative compound settings retain the native search anchor but use the
+   same visible disclosure summary and single set of controls as the panel.
+   The host row is a full-width wrapper, not a second card or heading. */
+.folio-settings .setting-item.library-native-disclosure-row,
+.folio-settings[data-folio-appearance] .setting-item.library-native-disclosure-row:not(.setting-item-heading) {
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.folio-settings .library-native-disclosure-row > .library-native-disclosure-info {
+  display: none;
+}
+.folio-settings .library-native-disclosure-row > .library-native-disclosure-control {
+  display: block;
+  text-align: start;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}

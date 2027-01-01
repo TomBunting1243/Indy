@@ -7,7 +7,7 @@ import {editorInfoField, editorLivePreviewField, MarkdownView, type Component, t
 import {MOVIE_PREVIEW_ROOT} from '../src/movie-writer';
 import LibraryPlugin from '../src/main';
 import {normalizeSettings} from '../src/settings-model';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {ButtonComponent, createMockApp, DropdownComponent, installObsidianDom, Setting, stringifyYaml, TFolder, ToggleComponent} from './obsidian-mock';
 
 const modeChange = StateEffect.define<boolean>();

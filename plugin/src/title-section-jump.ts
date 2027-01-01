@@ -2,24 +2,11 @@ import {MarkdownView, Menu, Notice, type CachedMetadata, type TFile} from 'obsid
 import {coverInset} from './cover-inset';
 import type LibraryPlugin from './main';
 import {reviewFacts} from './review-line';
-import {BLOCKS, DEFAULT_LAYOUTS, type Block, type PageKind} from './settings';
+import {type Block, type PageKind, type TitleKind, titleShortcuts} from './settings-layout-model';
+export {TITLE_KINDS, titleShortcuts} from './settings-layout-model';
 import {isTrackingNote, matchesRetainedWriteKind} from './tracking-write-retired';
 
-export const TITLE_KINDS = ['movie', 'tv-show', 'tv-season', 'tv-episode', 'book', 'game'] as const;
-type TitleKind = typeof TITLE_KINDS[number];
 interface Target {id: string; heading: string; line: number}
-
-/** The persisted lists also contain controls, retired widgets and future or cross-kind IDs.
- * Only these sections can have their own native heading. Keep the actual spelling for the jump. */
-export function titleShortcuts(kind: PageKind, blocks: readonly Block[]) {
-    if (!TITLE_KINDS.some(value => value === kind)) return [];
-    const allowed = new Set(DEFAULT_LAYOUTS[kind].map(block => block.id));
-    return blocks.flatMap(({id, on}) => {
-        if (!allowed.delete(id) || !on || id === 'hero' || id === 'nav' || id === 'plex') return [];
-        const label = id === 'supporting' ? 'Supporting material' : id === 'marginalia' ? 'Readwise' : BLOCKS[id].label;
-        return [{id, label}];
-    });
-}
 
 /** Cached parser positions survive virtualization. Never infer a section from a run stamp
  * or from the subset of headings currently drawn in a Reading pane. */

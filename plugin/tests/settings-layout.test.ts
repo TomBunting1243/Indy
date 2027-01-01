@@ -1,7 +1,7 @@
 import {webcrypto} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {afterEach, expect, it, vi} from 'vitest';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {DEFAULT_SETTINGS} from '../src/settings';
 import {ButtonComponent, createMockApp, DropdownComponent, installObsidianDom, Platform, Setting, SettingGroup, ToggleComponent} from './obsidian-mock';
 import {deferred, settingsReloadHarness, settle} from './settings-reload-harness';
@@ -355,7 +355,7 @@ function finishCache(slider: HTMLInputElement, cancel = false) {
 }
 
 it.each(['idle', 'active', 'hidden', 'detached', 'changed model', 'desktop'])(
-    'keeps only a live mobile metadata preview through host display (%s)', async mode => {
+    'keeps only a live native metadata gesture through host update (%s)', async mode => {
         const wasMobile = Platform.isMobile;
         Platform.isMobile = mode !== 'desktop';
         try {
@@ -366,7 +366,8 @@ it.each(['idle', 'active', 'hidden', 'detached', 'changed model', 'desktop'])(
             if (mode === 'detached') original.remove();
             if (mode === 'changed model') plugin.settings = structuredClone(plugin.settings);
             panel.display();
-            expect(field('Metadata cache') === original).toBe(mode === 'active');
+            // Native 1.13 also retains a live desktop instant gesture until its save settles.
+            expect(field('Metadata cache') === original).toBe(mode === 'active' || mode === 'desktop');
             finishCache(original);
             await settle();
             expect(plugin.saveSettings).toHaveBeenCalledTimes(mode === 'active' || mode === 'desktop' ? 1 : 0);

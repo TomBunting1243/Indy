@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {createMockApp,installObsidianDom,Notice,SecretComponent,Setting,TFolder} from './obsidian-mock';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {SettingsEdit} from '../src/settings-edit';
 import type {MediaFolderSelection} from '../src/media-folders';
 import {createKeys} from '../src/keys';
@@ -238,9 +238,9 @@ it('shows Version and accessible provider Credits', async () => {
  const host=document.body.createDiv(),panel=new SettingsPanel(app as never,{manifest:{id:'jack-library',version:'0.1.10'}} as never,{containerEl:host});
  (panel as unknown as {about(el:HTMLElement):void}).about(host);
  await new Promise(resolve=>setTimeout(resolve,0));
- const settings=(groups[0] as unknown as {settings:{name:string;desc:DocumentFragment}[]}).settings;
+ const settings=(groups[0] as unknown as {settings:{name:string;descEl:HTMLElement}[]}).settings;
  expect(settings.map(row=>row.name)).toEqual(['Version','Credits']);
- const credits=settings[1].desc;
+ const credits=settings[1].descEl;
  const links=[...credits.querySelectorAll('a')];
  expect(links.map(link=>link.href)).toEqual(['https://www.themoviedb.org/','https://openlibrary.org/','https://www.igdb.com/','https://books.google.com/']);
  expect(links[0].querySelector('.library-tmdb-logo[role="img"][aria-label="TMDB"]')).not.toBeNull();
@@ -386,7 +386,11 @@ it('ignores an old Settings owner after a delayed read and allows retry after a 
         h.entry().click();
         h.entry().click();
         expect(h.readMediaFolders).toHaveBeenCalledOnce();
+        const retired = h.entry();
         h.panel.hide();
+        retired.click(); // native row cleanup invalidates old connected DOM handlers
+        expect(h.readMediaFolders).toHaveBeenCalledOnce();
+        h.panel.display(); // native host reopens and mounts the new button
         h.readMediaFolders.mockRejectedValueOnce(new Error('Synthetic read failure'));
         h.entry().click();
         await vi.waitFor(() => expect(Notice.shown.at(-1)?.message).toBe('Couldn’t load your folder choices. Open Media folders again.'));
@@ -1059,6 +1063,11 @@ it.each([true,false])('keeps Credits and leaves old diagnostic data alone in a p
     try {
         panel.display();
         expect(parent.querySelector('.library-provider-credits')?.ownerDocument).toBe(realm.document);
+        const credits=parent.querySelector('.library-provider-credits .setting-item-description')!;
+        const providerLinks=[...credits.querySelectorAll('a')];
+        expect(providerLinks.map(link=>link.href)).toEqual(['https://www.themoviedb.org/','https://openlibrary.org/','https://www.igdb.com/','https://books.google.com/']);
+        expect(providerLinks.every(link=>link.ownerDocument===realm.document)).toBe(true);
+        expect(credits.querySelector('[role="img"][aria-label="TMDB"]')).not.toBeNull();
         expect(names.mock.calls.map(([name]) => name)).toEqual(['Wishlist for books and games', 'Collection section commands', 'Checkup', 'Default finish date', 'Version', 'Credits']);
         expect(parent.querySelector('details, .library-compatibility-warning, [aria-label="Compatibility details"]')).toBeNull();
         expect(snapshot).not.toHaveBeenCalled();

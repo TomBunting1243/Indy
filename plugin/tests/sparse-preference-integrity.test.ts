@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {bindWishlist, watchWishlist, wishlistEnabled} from '../src/wishlist';
 import {ButtonComponent, createMockApp, installObsidianDom, Notice, Setting, ToggleComponent} from './obsidian-mock';
 import {settingsReloadHarness, settle} from './settings-reload-harness';

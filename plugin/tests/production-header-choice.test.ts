@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MarkdownView, type TFile, type WorkspaceLeaf} from 'obsidian';
 import {AutoHeader, HAS} from '../src/auto-header';
 import {normalizeSettings} from '../src/settings-model';
-import {SettingsPanel} from '../src/settings-tab';
+import {NativeSettingsPanelFixture as SettingsPanel} from './native-settings-panel-fixture';
 import {createMockApp, installObsidianDom, Notice, Setting, ToggleComponent} from './obsidian-mock';
 import {deferred, settingsReloadHarness, settle} from './settings-reload-harness';
 

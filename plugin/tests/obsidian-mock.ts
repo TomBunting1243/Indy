@@ -184,8 +184,16 @@ export class SecretComponent {
     onChange(fn: (selectedId: string | null) => unknown): this { this.change = fn; return this; }
 }
 export class Setting {
-    settingEl: HTMLElement; controlEl: HTMLElement; name = ''; desc = ''; controls: MockControl[] = [];
-    constructor(parent: HTMLElement) { this.settingEl = parent.ownerDocument.createElement('div'); parent.append(this.settingEl); this.controlEl = parent.ownerDocument.createElement('div'); this.settingEl.append(this.controlEl); }
+    settingEl: HTMLElement; infoEl: HTMLElement; nameEl: HTMLElement; descEl: HTMLElement; controlEl: HTMLElement;
+    name = ''; desc = ''; controls: MockControl[] = [];
+    constructor(parent: HTMLElement) {
+        const doc = parent.ownerDocument;
+        this.settingEl = doc.createElement('div'); parent.append(this.settingEl);
+        this.infoEl = doc.createElement('div'); this.infoEl.className = 'setting-item-info'; this.settingEl.append(this.infoEl);
+        this.nameEl = doc.createElement('div'); this.nameEl.className = 'setting-item-name'; this.infoEl.append(this.nameEl);
+        this.descEl = doc.createElement('div'); this.descEl.className = 'setting-item-description'; this.infoEl.append(this.descEl);
+        this.controlEl = doc.createElement('div'); this.settingEl.append(this.controlEl);
+    }
     setName(name: string): this { this.name = name; return this; }
     setDesc(desc: string): this { this.desc = desc; return this; }
     addComponent(build: (el: HTMLElement) => unknown): this { build(this.controlEl); return this; }
