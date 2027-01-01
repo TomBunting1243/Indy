@@ -35,8 +35,9 @@ export function captureQuickNoteOwner(invoking?: HTMLElement): QuickNoteOwner | 
             return false;
         },
         refuse() {
-            if (!connected()) return;
-            const status = refusalStatus.get(invoking) ?? document.createElement('span');
+            const win = document.defaultView;
+            if (!connected() || !win || win.closed) return;
+            const status = refusalStatus.get(invoking) ?? win.createSpan();
             status.setAttribute('data-library-quick-note-refusal', '');
             status.setAttribute('role', 'status');
             invoking.after(status);

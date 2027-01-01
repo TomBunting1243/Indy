@@ -4,7 +4,7 @@ import {Component, MarkdownView, type TFile} from 'obsidian';
 import {mountPageHeader, type HeaderDeps} from '../src/page-header';
 import {createMockApp, installObsidianDom, Notice, TFolder} from './obsidian-mock';
 import {quickNoteActions} from '../src/quick-note-actions';
-import {QuickNoteModal} from '../src/quick-note-modal';
+import {captureQuickNoteOwner, QuickNoteModal} from '../src/quick-note-modal';
 import {showToast,undoToast} from '../src/undo-toast';
 vi.mock('../src/undo-toast', () => ({undoToast: vi.fn(),showToast: vi.fn()}));
 const menus = vi.hoisted(() => [] as Array<{items: Array<{title: string; checked: boolean; disabled: boolean; click?: () => void}>; separators: number}>);
@@ -476,5 +476,46 @@ describe('playlist More → Note placement and window ownership', () => {
    }
    unchanged(h);
   } finally {h.scope.unload(); frame.remove();}
+ });
+});
+
+describe('quick-note refusal owner realm', () => {
+ it('makes one local status through the invoking window factory, never the active foreign window', () => {
+  installObsidianDom();
+  const frame = document.body.createEl('iframe'), other = frame.contentDocument!.defaultView!;
+  installObsidianDom(other);
+  const mainFactory=vi.spyOn(window,'createSpan'), otherFactory=vi.spyOn(other,'createSpan');
+  const invoking=other.document.body.createEl('button');
+  const owner=captureQuickNoteOwner(invoking)!;
+  try {
+   owner.refuse();
+   owner.refuse();
+   expect(otherFactory).toHaveBeenCalledTimes(1);
+   expect(mainFactory).not.toHaveBeenCalled();
+   expect(invoking.nextElementSibling?.matches('[data-library-quick-note-refusal][role="status"]')).toBe(true);
+   expect(other.document.querySelectorAll('[data-library-quick-note-refusal]')).toHaveLength(1);
+   expect(document.querySelector('[data-library-quick-note-refusal]')).toBeNull();
+  } finally {frame.remove();}
+ });
+ it('does not create a refusal for a connected node in a document without a window', () => {
+  const doc=document.implementation.createHTMLDocument();
+  const invoking=doc.body.appendChild(doc.createElement('button'));
+  expect(invoking.isConnected).toBe(true);
+  expect(captureQuickNoteOwner(invoking)!.canOpen()).toBe(false);
+  expect(invoking.nextElementSibling).toBeNull();
+ });
+ it('does not create a refusal when the owner window is closed', () => {
+  installObsidianDom();
+  const frame=document.body.createEl('iframe'), other=frame.contentDocument!.defaultView!;
+  installObsidianDom(other);
+  const invoking=other.document.body.createEl('button');
+  const owner=captureQuickNoteOwner(invoking)!;
+  const factory=vi.spyOn(other,'createSpan');
+  Object.defineProperty(other,'closed',{value:true,configurable:true});
+  try {
+   expect(owner.canOpen()).toBe(false);
+   expect(factory).not.toHaveBeenCalled();
+   expect(invoking.nextElementSibling).toBeNull();
+  } finally {frame.remove();}
  });
 });

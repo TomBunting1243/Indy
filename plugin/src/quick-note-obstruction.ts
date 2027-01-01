@@ -12,7 +12,7 @@ export function followQuickNote(modal: HTMLElement, queue: () => void, trackCare
     const doc = modal.ownerDocument, win = doc.defaultView!;
     // The keyboard inset can settle after the viewport. Measure it independently
     // of either layout, including when neither control touches the lower edge.
-    const inset = doc.createElement('div');
+    const inset = win.createDiv();
     inset.className = 'library-note-safe-inset';
     inset.inert = true;
     for (const [name, value] of Object.entries({position: 'absolute', visibility: 'hidden',

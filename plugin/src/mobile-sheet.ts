@@ -184,7 +184,7 @@ export class MobileSheetPresentation {
   const revealLine=(offset:number,previousTop:number)=>{
    const range=doc.createRange(),css=win.getComputedStyle(area),line=parseFloat(css.lineHeight);
    if(!range.getBoundingClientRect||!line||line>area.clientHeight-4)return;
-   const mirror=doc.createElement('div');
+   const mirror=win.createDiv();
    mirror.inert=true;
    const styles:Record<string,string>={position:'fixed',top:'0',left:'0',visibility:'hidden','pointer-events':'none',
     'box-sizing':'border-box',border:'0',margin:'0',contain:'layout style paint',width:area.clientWidth+'px'};

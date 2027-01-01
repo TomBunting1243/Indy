@@ -17,7 +17,9 @@ HTMLElement.prototype.createDiv=function(this:HTMLElement,o?:{cls?:string}){cons
 let vv:EventTarget&{height:number;width:number;offsetTop:number;offsetLeft:number};
 let preference:EventTarget&{matches:boolean};
 let motions:Array<{finish:()=>void;cancel:ReturnType<typeof vi.fn>;options:KeyframeAnimationOptions;frames:Keyframe[]}>;
-beforeEach(()=>{
+beforeEach(async()=>{
+ const {installObsidianDom}=await vi.importActual<typeof import('./obsidian-mock')>('./obsidian-mock');
+ installObsidianDom();
  document.body.innerHTML='';document.body.className='is-mobile';
  vv=Object.assign(new EventTarget(),{height:600,width:320,offsetTop:20,offsetLeft:0});
  Object.defineProperty(window,'visualViewport',{configurable:true,value:vv});
@@ -129,6 +131,7 @@ describe('owned native mobile sheet lifecycle',()=>{
   });
   vi.spyOn(document,'createRange').mockImplementation(()=>Object.assign(create(),{getBoundingClientRect:measure}));
   sheet.open();area.focus();
+  const factory=vi.spyOn(window,'createDiv');
   const select=()=>{
    area.setSelectionRange(start,end,direction==='caret'?'none':direction);
    area.dispatchEvent(new Event('select'));
@@ -141,6 +144,9 @@ describe('owned native mobile sheet lifecycle',()=>{
    expect([area.selectionStart,area.selectionEnd,area.selectionDirection]).toEqual([start,end,direction==='caret'?'none':direction]);
    expect(body.scrollTop).toBe(0);
    expect(document.querySelector('[inert]')).toBeNull();
+   const mirror=factory.mock.results.map(result=>result.value).find(el=>el?.style.visibility==='hidden');
+   expect(mirror?.ownerDocument).toBe(document);
+   expect(mirror?.isConnected).toBe(false);
    const saved=area.value;
    area.setRangeText('!',start,end,'end');area.dispatchEvent(new Event('input'));
    expect(area.value).toBe(saved.slice(0,start)+'!'+saved.slice(end));
