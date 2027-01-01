@@ -108,7 +108,7 @@ For `add`, use `movie`, `tv`, `book` or `game` for `medium`. It must agree with 
 
 ### New playlist link
 
-In a collection note with a Playlists section, put the matching link on a line by itself just below `## Playlists`, above the Base. Only the link for the current collection applies.
+In a collection note with a Playlists section, put the matching link on a line by itself just below `## Playlists`, before the playlist view. Only the link for the current collection applies.
 
 ```markdown
 [+ New playlist](obsidian://jack-library?do=new-playlist&hub=movie)
