@@ -60,6 +60,8 @@ it('fits the visible mobile viewport and cancels queued keyboard updates on clos
     try {
         await setup();
         const el = dialog()!;
+        expect(el.classList.contains('setup-form-frame')).toBe(true);
+        expect(el.querySelector('.setup-create-folder')).toBeNull();
         expect(el.style.getPropertyValue('--library-sheet-height')).toBe('852px');
         const body = el.querySelector<HTMLElement>('.setup-scroll')!;
         vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 852, 66));

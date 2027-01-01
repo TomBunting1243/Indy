@@ -241,3 +241,76 @@ it('reveals matches and Clear in a compact mobile port without following selecti
     } finally {view.dispose(); vi.unstubAllGlobals();}
     expect(disconnected).toHaveBeenCalled();
 });
+
+it('marks the actual Saved filter through loading, detail, back, empty, failed and closed content', async () => {
+    installObsidianDom();
+    const queries = [{name:'Shelf', lens:'author:Rivera', at:'1'}];
+    const parent = new TFolder('Library/Books');
+    const file = new TFile(parent.path + '/A.md');
+    file.parent = parent;
+    const row = {file, title:'A',frontmatter:{Type:'book', Author:['Rivera']}};
+    const rows = [row];
+    let refresh!: () => void;
+    let ready = Promise.resolve();
+    const subscribe = () => () => undefined;
+    const events = {on: () => ({}), offref: () => undefined};
+    const plugin = {
+        app: {
+            vault:{...events,configDir:'.obsidian',getFolderByPath:() => parent,getFileByPath:(path:string) => path === file.path ? file : null,getMarkdownFiles: () => []},
+            metadataCache:{...events,getFileCache:() => ({frontmatter:row.frontmatter})},
+            store:{available:true, ready:() => ready, subscribe:(listener: () => void) => {refresh = listener; return subscribe();},
+                for:(key:string) => ({list:() => key === 'book-add:local' ? queries : []})},
+        },
+        playlistActivity:() => () => true,
+        readMediaFolderRevision:() => ({revision:1}), watchMediaFolderRevision:subscribe,
+        index:{rows:() => rows, watchRowList:() => () => false, on:subscribe,isReady:true,scopedFolderPath:() => undefined,isMediaPending:() => false},
+    } as unknown as LibraryPlugin;
+    const sheet = new SavedViews(plugin, () => true, () => undefined);
+    const root = sheet.modalEl, port = sheet.contentEl;
+    root.classList.add('library-mobile-sheet', 'library-sheet-compact');
+    const check = (filter: boolean) => {
+        expect(port.classList.contains('has-saved-filter')).toBe(filter);
+        expect(!!port.querySelector('.saved-filter')).toBe(filter);
+    };
+    try {
+        sheet.onOpen();
+        check(false);
+        await vi.waitFor(() => expect(root.querySelector('.saved-query')).toBeTruthy());
+        check(true);
+        root.querySelector<HTMLButtonElement>('.saved-query')!.click();
+        check(false);
+        await vi.waitFor(() => expect(root.querySelector('.saved-title')).toBeTruthy());
+        check(true);
+        root.querySelector<HTMLButtonElement>('.history-nav button')!.click();
+        check(false);
+        await vi.waitFor(() => expect(root.querySelector('.saved-query')).toBeTruthy());
+        check(true);
+        // Without any saved entries the real filter no longer exists.
+        queries.splice(0);
+        refresh();
+        check(false);
+        await vi.waitFor(() => expect(root.textContent).toContain('Save a search from'));
+        check(false);
+        // A failed asynchronous reload cannot leave the compact filter grid marked.
+        ready = Promise.reject(new Error('unavailable'));
+        refresh();
+        check(false);
+        await vi.waitFor(() => expect(root.textContent).toContain('Couldn’t load your saved items'));
+        check(false);
+        // Retry succeeds, then the old sheet's in-flight result must not restore the marker.
+        queries.push({name:'Shelf', lens:'author:Rivera', at:'1'});
+        ready = Promise.resolve();
+        refresh();
+        await vi.waitFor(() => expect(root.querySelector('.saved-query')).toBeTruthy());
+        check(true);
+        let resolve!: () => void;
+        ready = new Promise<void>(done => {resolve = done;});
+        refresh();
+        check(false);
+        sheet.onClose();
+        resolve();
+        await Promise.resolve();
+        check(false);
+        expect(port.childElementCount).toBe(0);
+    } finally {sheet.onClose(); root.remove();}
+});

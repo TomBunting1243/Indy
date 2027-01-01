@@ -1,5 +1,6 @@
 // A playlist handoff owns one creation across repeat clicks and queue retries.
 "use strict";
+import {bookSheetVisible} from "../../src/google-list-display.ts";
 
 const existingTitle = "Already in Library · add it from the playlist's search";
 const unavailable = "Library can't add new titles here yet";
@@ -76,7 +77,7 @@ function playlistSession(app, options, medium) {
         const close = sheet.close.bind(sheet);
         let timer, closed = false;
         const current = () => !closed && active() && sheet.modalEl.isConnected
-            && (medium !== "book" || require("../../src/google-list-display.ts").bookSheetVisible(sheet.modalEl, sheet.containerEl));
+            && (medium !== "book" || bookSheetVisible(sheet.modalEl, sheet.containerEl));
         const preselect = async () => {
             if (selectionChanged || !current()) return;
             const row = await resolve(options.pick).catch(() => null);
@@ -105,4 +106,5 @@ function playlistSession(app, options, medium) {
     return { get submitted() { return submitted; }, title: options.title, add: options.added, job, attach };
 }
 
-module.exports = { playlistSession, existingTitle };
+export {playlistSession, existingTitle};
+export default {playlistSession, existingTitle};

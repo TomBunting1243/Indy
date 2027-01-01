@@ -42,6 +42,8 @@ it('filters the mounted rows in place, leaves other guides alone and never logs 
     expect(track.querySelector('.is-on[aria-checked="true"]')).toBe(g.segment('unwatched'));
     expect(g.visible()).toEqual([2, 4, 5]);
     expect(g.row(2).querySelector('.library-ep-next')).not.toBeNull();
+    expect(g.row(2).classList.contains('has-up-next')).toBe(true);
+    expect(g.row(4).classList.contains('has-up-next')).toBe(false);
     expect(g.row(5).querySelector('button.library-ep-check')).toBeNull();
     g.segment('unwatched').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
     expect(document.activeElement).toBe(g.segment('watched'));
@@ -62,13 +64,19 @@ it('keeps the selected subset through a watch, metadata reversal, insertion and 
     check.click();
     expect(g.write).toHaveBeenCalledWith(g.season, 2, true);
     expect(g.visible()).toEqual([2, 4, 5]);
+    // Optimistic watch still owns the existing label; confirmed metadata rebuilds the next row.
+    expect(g.row(2).classList.contains('has-up-next')).toBe(true);
     await g.refresh(g.initial.map(ep => ep.n === 2 ? episode(2, true) : ep));
     expect(document.activeElement).toBe(g.row(4));
     expect(g.visible()).toEqual([4, 5]);
+    expect(g.row(2).classList.contains('has-up-next')).toBe(false);
+    expect(g.row(4).classList.contains('has-up-next')).toBe(true);
     expect(g.segment('unwatched')).toBe(filter);
     expect(filter.textContent).toBe('Unwatched 2');
     await g.refresh(g.initial);
     expect(g.visible()).toEqual([2, 4, 5]);
+    expect(g.row(2).classList.contains('has-up-next')).toBe(true);
+    expect(g.row(4).classList.contains('has-up-next')).toBe(false);
     await g.refresh([...g.initial.filter(ep => ep.n !== 4), episode(6)]);
     expect(g.visible()).toEqual([2, 5, 6]);
     expect(document.activeElement).toBe(g.row(5));

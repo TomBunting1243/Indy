@@ -18,12 +18,12 @@ vi.mock('obsidian', async importOriginal => ({
     }
 }));
 
-function mount(initial: string[] = [], ids = [2, 3]) {
+function mount(initial: string[] = [], ids = [2, 3], year: (id: number) => string = id => id === 2 ? '1994' : '2019') {
     const pane = document.body.createDiv({cls: 'markdown-preview-view'});
     const host = pane.createDiv();
     const note = {path: 'Existing.md'} as TFile, openFile = vi.fn(), openAdd = vi.fn(), recommendations = vi.fn();
     const title = 'A long title shared by two different films';
-    const sources = ids.map(id => ({id, title, year: id === 2 ? '1994' : '2019', cover: ''}));
+    const sources = ids.map(id => ({id, title, year: year(id), cover: ''}));
     let marks: Record<string, string[]> = initial.length ? {'Original.md': initial} : {};
     const write = vi.fn(async (next: Record<string, string[]>) => {marks = next;});
     const hidden = new HiddenStore({read: () => marks, write});
@@ -168,6 +168,25 @@ describe('More like this disclosure', () => {
         view.destroy();
         add.click();
         expect(openAdd).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks only the actually empty year, including after an expanded shelf hides and restores that title', async () => {
+        const s = mount([], [2, 3, 4], id => id === 2 ? '' : id === 3 ? '2019' : ' ');
+        const state = () => s.cards().map(card => [card.querySelector('.library-more-like-year')?.textContent,
+            card.querySelector('.library-more-like-name')?.classList.contains('is-yearless')]);
+        expect(state()).toEqual([['', true], ['2019', false], [' ', false]]);
+        const cards = s.cards();
+        s.toggle.click();
+        expect(s.cards()).toEqual(cards);
+        expect(state()).toEqual([['', true], ['2019', false], [' ', false]]);
+        s.hide()();
+        await vi.waitFor(() => expect(undoToast).toHaveBeenCalledTimes(1));
+        expect(state()).toEqual([['2019', false], [' ', false]]);
+        expect(s.host.classList.contains('is-expanded')).toBe(true);
+        await vi.mocked(undoToast).mock.calls[0][1]!();
+        expect(state()).toEqual([['', true], ['2019', false], [' ', false]]);
+        expect(s.recommendations).not.toHaveBeenCalled();
+        s.view.destroy();
     });
 
     it('hides the chosen year, keeps the list expanded and restores the exact match on Undo', async () => {

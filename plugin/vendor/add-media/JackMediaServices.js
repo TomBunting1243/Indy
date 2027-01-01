@@ -11,8 +11,9 @@
  *
  * Library owns one instance for its lifetime, shared by its Add sheets.
  */
-const { existingTitle } = require("./playlist-session");
-const { bookPressureMessage } = require("../../src/providers/book-pressure.ts");
+import playlistMethods from "./playlist-session.js";
+import { bookPressureMessage } from "../../src/providers/book-pressure.ts";
+const { existingTitle } = playlistMethods;
 const CACHE_KEY = "jack.media.cache.v1";
 const CACHE_LIMIT = 160;
 
@@ -62,13 +63,13 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
     /* ------------------------------------------------------------ cache */
     const memory = new Map();
     const readStore = () => {
-        try { return JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}"); } catch (_) { return {}; }
+        try { return JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}"); } catch { return {}; }
     };
     const writeStore = (store) => {
         try {
             const entries = Object.entries(store).sort((a, b) => b[1].at - a[1].at).slice(0, CACHE_LIMIT);
             window.localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
-        } catch (_) {
+        } catch {
             // Quota or private mode: memory still works.
         }
     };
@@ -97,7 +98,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
             inflight.set(key, promise);
             return promise;
         },
-        clear() { memory.clear(); try { window.localStorage.removeItem(CACHE_KEY); } catch (_) {} }
+        clear() { memory.clear(); try { window.localStorage.removeItem(CACHE_KEY); } catch { /* Storage may be blocked; the in-memory cache is already cleared. */ } }
     };
     const inflight = new Map();
 
@@ -126,7 +127,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
     const listeners = new Set();
     let running = null;
     let disposed = false;
-    const notify = () => listeners.forEach((listener) => { try { listener(queue.status()); } catch (_) {} });
+    const notify = () => listeners.forEach((listener) => { try { listener(queue.status()); } catch { /* A failed status display must not interrupt the queue or other listeners. */ } });
 
     // An Add result can outlive its picker. Only the service owns these two kinds of child roots.
     const appearanceReleases = new Set();
@@ -186,15 +187,23 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
             }
             return receipt;
         }
-        const fragment = document.createDocumentFragment();
+        // Inline content belongs to its live sheet, even if another window has focus.
+        // A separate Notice follows the active host; non-host callers use the workspace.
+        const sheetDoc = (sheet?.contentEl?.isConnected ? sheet.contentEl
+            : sheet?.modalEl?.isConnected ? sheet.modalEl : null)?.ownerDocument;
+        const live = doc => doc?.body?.isConnected && doc.defaultView && !doc.defaultView.closed;
+        const doc = live(sheetDoc) ? sheetDoc
+            : typeof activeDocument !== "undefined" && live(activeDocument) ? activeDocument
+            : app.workspace.containerEl.ownerDocument;
+        const fragment = doc.createDocumentFragment();
         const wrap = fragment.createDiv({ cls: sheet && !duration && !actions.length ? "jp-progress" : "jp-toast" });
         const messageEl = wrap.createSpan({ text: message });
-        let notice = null, release, remove, timer, used = false;
+        let notice = null, release, remove, timer, timerView, used = false;
         const hide = () => {
             if (used) return;
             used = true;
             inline.delete(hide);
-            clearTimeout(timer);
+            if (timer !== undefined) timerView?.clearTimeout(timer);
             release?.();
             remove?.();
             notice?.hide();
@@ -222,7 +231,9 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
             if (remove) {
                 inline.add(hide);
                 if (duration || actions.length) release = bindAddChild(wrap, "library-add-toast");
-                if (duration) timer = setTimeout(hide, duration);
+                // showReceipt may adopt this row into a popout; use its mounted owner.
+                timerView = wrap.ownerDocument.defaultView;
+                if (duration) timer = timerView?.setTimeout(hide, duration);
                 return { hide };
             }
         }
@@ -300,7 +311,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
         const settled = job.done?.({ files, failures: failed, undo: result.undo });
         if (job.silent) {
             try { await settled; }
-            catch (_) {
+            catch {
                 if (!disposed && files.length === 1) report(`${files[0].basename} added · couldn't finish the next step`, [], 6000);
             }
         }
@@ -432,6 +443,7 @@ function createServices(app, obsidian, saved, bindAppearance, pulseSavedReceipt)
     return { cache, index, queue, saved, dispose, bindTvCompletion };
 }
 
-module.exports = createServices;
-module.exports.searchProblem = searchProblem;
-module.exports.addProblem = addProblem;
+createServices.searchProblem = searchProblem;
+createServices.addProblem = addProblem;
+export {searchProblem, addProblem};
+export default createServices;

@@ -228,7 +228,7 @@
   @media (hover: hover) { .fp .fp-hub-segment:hover { box-shadow: 0 0 0 8px var(--background-modifier-hover); border-radius: 4px; } }
   .fp .fp-hub-segment:active { transform: none; background: var(--background-modifier-hover); box-shadow: 0 0 0 8px var(--background-modifier-hover); border-radius: 4px; }
 }
-@container (max-width: 340px) { .fp-hub-segments { column-gap: 16px; } }
+@container (max-width: 340px) { .fp-hub-segments { gap: 0 16px; } }
 
 /* Library lens + builder */
 .fp-lens { display: grid; gap: 10px; }

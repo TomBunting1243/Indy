@@ -1,5 +1,9 @@
-const { libraryMotionReduced, onLibraryMotionChange } = require("../../src/motion-preference.ts");
-const { pickerImageUrl } = require("../../src/catalog-image.ts");
+import { libraryMotionReduced, onLibraryMotionChange } from "../../src/motion-preference.ts";
+import { pickerImageUrl } from "../../src/catalog-image.ts";
+import { displayStatus } from "../../src/display-format.ts";
+import addDetails from "./add-details.js";
+import creditMatch from "./credit-match.js";
+import creditSearch from "./credit-search.js";
 /*
  * Library's bundled Add picker. Adapted from the JackPicker source recorded in
  * provenance.json. The shared vault script also serves Folio Views and remains
@@ -8,10 +12,14 @@ const { pickerImageUrl } = require("../../src/catalog-image.ts");
  * plugin/esbuild.config.mjs packages the original picker CSS in styles.css.
  * Keep the public ensureStyles hook without injecting another sheet at runtime.
  */
-const { displayStatus } = require("../../src/display-format.ts");
 const STYLE_VERSION = "2026-10-22.28";
 const PREFS_KEY = "jack.picker.v1";
 const CHUNK = 60;
+
+function iconApi(api) {
+    if (typeof api?.setIcon !== "function") throw new Error("Indy: JackPicker requires an explicit Obsidian API with setIcon.");
+    return api;
+}
 
 function JackPicker(options = undefined) {
     // The offline guide supplies a private preference map and a renderer for
@@ -21,7 +29,7 @@ function JackPicker(options = undefined) {
 
     const readPrefs = (id) => {
         if (practice) return practice.preferences.get(id) || {};
-        try { return JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}")[id] || {}; } catch (_) { return {}; }
+        try { return JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}")[id] || {}; } catch { return {}; }
     };
     const writePrefs = (id, value) => {
         if (practice) { practice.preferences.set(id, { ...readPrefs(id), ...value }); return; }
@@ -29,7 +37,7 @@ function JackPicker(options = undefined) {
             const all = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}");
             all[id] = { ...(all[id] || {}), ...value };
             window.localStorage.setItem(PREFS_KEY, JSON.stringify(all));
-        } catch (_) {}
+        } catch { /* Preferences are optional when device storage is unavailable. */ }
     };
 
     // A compact overlay or receipt can disappear before the picker has its
@@ -78,7 +86,7 @@ function JackPicker(options = undefined) {
      * }
      */
     const mount = (parent, config) => {
-        const obsidian = config.obsidian || globalThis.__JackObsidian || require("obsidian");
+        const obsidian = iconApi(config?.obsidian);
         const { setIcon, Menu } = obsidian;
         const Lens = config.Lens;
         const schema = config.schema;
@@ -95,8 +103,8 @@ function JackPicker(options = undefined) {
             groups: schema.groups.map(group => group.key === "library"
                 ? { ...group, get: row => status(row) || group.get(row) } : group)
         } : schema;
-        const detail = config.mediaKind ? require("./add-details") : null;
-        const doc = parent.ownerDocument || document;
+        const detail = config.mediaKind ? addDetails : null;
+        const doc = parent.ownerDocument;
         const win = doc.defaultView || window;
         ensureStyles(doc);
 
@@ -187,7 +195,7 @@ function JackPicker(options = undefined) {
             });
         }
         const field = bar.createDiv({ cls: "jp-field" });
-        const glass = icon(field.createSpan({ cls: "jp-glass" }), "search");
+        icon(field.createSpan({ cls: "jp-glass" }), "search");
         const tokensEl = field.createDiv({ cls: "library-picker-tokens" });
 
         const inputName = field.createSpan({ cls: "library-visually-hidden", text: "Search and filter", attr: { id: `jp-search-${Math.random().toString(36).slice(2, 8)}` } });
@@ -1309,7 +1317,7 @@ function JackPicker(options = undefined) {
             const live = () => !destroyed && previewTokens.get(box) === token && owned();
             const movieSearch = config.id === "movie-add:tmdb";
             const guardMovie = movieSearch || (compactPreview && config.mediaKind === "movie");
-            try { details = guardMovie ? await config.preview(row, live) : await config.preview(row); } catch (error) { details = null; }
+            try { details = guardMovie ? await config.preview(row, live) : await config.preview(row); } catch { details = null; }
             // Reading virtualizes a still-owned picker subtree. Hydrate it while
             // detached so reconnecting the same row cannot retain completed bones.
             // Disposal, replacement within this box and removed peek targets still cancel.
@@ -1683,7 +1691,7 @@ function JackPicker(options = undefined) {
                     state.prepared = null;
                     compute({ keepScroll: true });
                 }
-            } catch (error) {
+            } catch {
                 if (requestId === state.requestId) state.hasMore = false;
             } finally {
                 if (requestId === state.requestId) state.loadingMore = false;
@@ -1717,7 +1725,7 @@ function JackPicker(options = undefined) {
             // Keep the provider page independent of automatic matches. It alone
             // owns the next-page cursor, ordinary order, retry and deduplication.
             const rows = !credit && snapshot?.rows.length
-                ? require("./credit-match").mergeCreditRows(state.rows, snapshot.rows, lens.text, credits.kind)
+                ? creditMatch.mergeCreditRows(state.rows, snapshot.rows, lens.text, credits.kind)
                 : state.rows;
             if (smart && state.preparedFor !== rows) {
                 state.preparedFor = rows;
@@ -1781,7 +1789,7 @@ function JackPicker(options = undefined) {
         // Keep the name lookup separate from the title debounce. A change
         // published by either provider can repaint, but never trigger the other.
         const live = () => !destroyed && pickerActive() && !naming && !closePeek;
-        const smart = credits && require("./credit-search")({
+        const smart = credits && creditSearch({
             source: credits, win, isLive: live,
             onChange(next) {
                 snapshot = next;
@@ -2011,7 +2019,7 @@ function JackPicker(options = undefined) {
             get hasCreditMatches() { return Boolean(credit || (!state.error && snapshot?.candidates.length)); },
             get manualInput() {
                 const nameMatch = snapshot?.candidates.some(choice => Lens.fold(choice.name) === Lens.fold(snapshot.key)
-                    || require("./credit-match").exactCreditChoice([choice], snapshot.key));
+                    || creditMatch.exactCreditChoice([choice], snapshot.key));
                 return credit || nameMatch || matchedAuthor ? "" : input.value;
             },
             suspendCredit() { if (snapshot?.pending) syncCredit(); },
@@ -2140,9 +2148,9 @@ function JackPicker(options = undefined) {
      *         onPrimary(), secondaryText, onSecondary(), backText, backHidden, onBack() }
      */
     const showStep = (host, spec) => {
-        const obsidian = spec.obsidian || globalThis.__JackObsidian || require("obsidian");
+        const obsidian = iconApi(spec?.obsidian);
         const { setIcon } = obsidian;
-        const doc = host.ownerDocument || document;
+        const doc = host.ownerDocument;
         ensureStyles(doc);
         const root = host.createDiv({ cls: `jp library-ui jp-step${spec.compact ? " is-compact" : ""}` });
         const head = root.createDiv({ cls: "jp-head" });
@@ -2180,8 +2188,8 @@ function JackPicker(options = undefined) {
     };
 
     /* Form pieces for steps: quiet labels, chips, segmented, toggles, text. */
-    const form = (obsidian = globalThis.__JackObsidian || require("obsidian")) => {
-        const { setIcon } = obsidian;
+    const form = api => {
+        const { setIcon } = iconApi(api);
         const section = (parent, label, aside = "") => {
             const el = parent.createDiv({ cls: "jp-form-section" });
             if (label) {
@@ -2258,9 +2266,10 @@ function JackPicker(options = undefined) {
     };
 
     const openSheet = (appRef, spec) => {
-        const obsidian = spec.obsidian || globalThis.__JackObsidian || require("obsidian");
+        const obsidian = spec?.obsidian;
+        const Modal = obsidian?.mobileSheet?.Modal || obsidian?.Modal;
+        if (typeof Modal !== "function") throw new Error("Indy: JackPicker requires an explicit Obsidian API with Modal.");
         const { Notice } = obsidian;
-        const Modal = obsidian.mobileSheet?.Modal || obsidian.Modal;
         const mediaKind = /^(movie|tv|book|game)-add$/u.test(spec.id) ? spec.id.split("-")[0] : null;
         const statusLabel = value => mediaKind ? displayStatus(value, mediaKind) : value;
         const multiFor = (source) => (typeof spec.multi === "function" ? spec.multi(source) : spec.multi !== false);
@@ -2611,7 +2620,6 @@ function JackPicker(options = undefined) {
                 const sourceKey = this.source;
                 const source = spec.sources[sourceKey];
                 if (source.creditSearch && !this.creditSlots.has(sourceKey)) this.creditSlots.set(sourceKey, {});
-                const sheet = this;
                 const savedStatus = source.remote && spec.resultKey
                     ? row => this.savedStatus(sourceKey, row) : undefined;
                 this.picker = mount(this.contentEl, {
@@ -2693,9 +2701,9 @@ function JackPicker(options = undefined) {
                             return n === 1 ? "1 change" : n + " changes";
                         },
                         added: () => this.added.map(file => ({ title: file.basename, onOpen: () => {
-                            if (this.retired || !this.added.includes(file) || sheet.app.vault.getFileByPath(file.path) !== file) return;
+                            if (this.retired || !this.added.includes(file) || this.app.vault.getFileByPath(file.path) !== file) return;
                             this.close();
-                            sheet.app.workspace.getLeaf(false).openFile(file);
+                            this.app.workspace.getLeaf(false).openFile(file);
                         } })),
                         primaryText: () => (this.busy ? `Adding ${this.selected.size}…` : (spec.primaryText?.(this.selected.size, this.destination) || (this.selected.size > 1 ? `Add ${this.selected.size} ${many} to ${String(statusLabel(this.destination)).toLowerCase()}` : `Add to ${String(statusLabel(this.destination)).toLowerCase()}`))),
                         compactAction: spec.compactDestinationActions ? () => this.compactAction() : null,
@@ -2873,4 +2881,4 @@ function JackPicker(options = undefined) {
     return { mount, openSheet, showStep, form, ensureStyles, VERSION: STYLE_VERSION };
 }
 
-module.exports = JackPicker;
+export default JackPicker;

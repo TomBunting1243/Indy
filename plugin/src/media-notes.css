@@ -193,7 +193,7 @@
       }
       & .lh-record-scores {
         grid-row: 4;
-        column-gap: var(--fv-space-3);
+        gap: 0 var(--fv-space-3);
         & .library-header-score { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
         & .lh-score-value { color: var(--text-normal); font-weight: var(--fv-weight-semibold); }
       }
@@ -213,7 +213,7 @@
           &::before { content: none; }
           & svg { width: 18px; height: 18px; }
           &.is-on, &.is-on .lh-chip-icon { color: var(--note-link); }
-          & .lh-chip-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+          & .lh-chip-label { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; white-space: nowrap; }
         }
       }
     }
@@ -499,7 +499,7 @@
         text-decoration: none;
       }
       &.is-icon-links {
-        column-gap: 0;
+        gap: 0;
         color: color-mix(in srgb, var(--text-normal) 75%, var(--note-quiet));
         & > a.external-link {
           border-radius: var(--folio-radius-s);
@@ -626,7 +626,7 @@
       & { --lh-movie-pad: var(--fv-space-3); --note-cover: 76px; --note-overlap: 24px; --note-inset: var(--fv-space-3); }
       & > .library-header-banner { height: 100px; }
       & .library-header-id {
-        column-gap: var(--fv-space-3);
+        gap: 0 var(--fv-space-3);
         & .library-header-cover { grid-row: 1 / 3; }
         & .library-header-title { grid-column: 2 / -1; font-size: var(--folio-type-18); }
         & :is(.lh-record-byline, .library-header-crumbs) { grid-column: 2; }
@@ -751,7 +751,7 @@
         & .lh-btn-icon { grid-column: -2; }
         & .lh-record-counts { grid-area: 2 / -3; font-size: var(--folio-type-13); }
       }
-      & > .library-header-links { column-gap: var(--fv-space-3); }
+      & > .library-header-links { gap: 0 var(--fv-space-3); }
     }
     /* Keep the full title column on narrow panes. The buttons fit under
        the poster, and the later facts can reclaim the full line below. */

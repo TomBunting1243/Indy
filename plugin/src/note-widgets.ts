@@ -267,7 +267,7 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         if (quick) {
             if (el.childElementCount !== 1 || !/^quick note(?:[ \t]+#+)?$/iu.test(heading.textContent?.trim() ?? '')
                 || lines.slice(info.lineStart + 1, info.lineEnd + 1).some(line => line.trim())) return;
-            const host = el.ownerDocument.createElement('div');
+            const host = el.ownerDocument.defaultView!.createDiv();
             host.className = 'library-quick-note-host';
             heading.after(host);
             const child = new MarkdownRenderChild(host);

@@ -102,6 +102,11 @@ export class SavedViews extends MobileModal {
         this.load();
     }
 
+    private clearContent() {
+        this.contentEl.removeClass('has-saved-filter');
+        this.contentEl.empty();
+    }
+
     // Measure only inside this sheet. Desktop scrolls the modal, while other
     // presentations can scroll its content. Never retain a node across draws.
     private rowPosition(item: HTMLElement) {
@@ -136,7 +141,7 @@ export class SavedViews extends MobileModal {
         }
         this.viewing = selected;
         this.screen?.abort();
-        this.contentEl.empty();
+        this.clearContent();
         const status = this.contentEl.createDiv({text: 'Loading…', attr: {role: 'status'}});
         const current = () => this.live() && generation === this.generation;
         void savedStore(this.app).ready().then(() => {
@@ -147,7 +152,7 @@ export class SavedViews extends MobileModal {
             this.draw(current, choices, missing ? 'This saved search changed. Choose it again.' : notice, returning);
         }).catch(() => {
             if (!current()) return;
-            this.contentEl.empty();
+            this.clearContent();
             stateLine(this.contentEl, {kind: 'failed', text: 'Couldn’t load your saved items.', signal: this.life.signal,
                 action: {label: 'Try again', onClick: () => {if (current()) this.load();}}});
         });
@@ -231,7 +236,7 @@ export class SavedViews extends MobileModal {
 
         this.screen = new AbortController();
         const {signal} = this.screen;
-        this.contentEl.empty();
+        this.clearContent();
         const root = this.contentEl.createDiv('history-body fd');
         const nav = root.createDiv('history-nav');
         const back = viewing && button(nav, {kind: 'quiet', label: 'Back', icon: 'chevron-left', signal, onClick: () => {
@@ -335,6 +340,7 @@ export class SavedViews extends MobileModal {
         }});
         const name = viewing ? 'Filter titles' : 'Filter saved items';
         const input = root.createEl('input', {type: 'search', cls: 'saved-filter', placeholder: name, attr: {'aria-label': name}});
+        this.contentEl.addClass('has-saved-filter');
         input.value = viewing ? detail?.value ?? '' : this.filter;
         const status = root.createDiv({cls: 'history-path', attr: {role: 'status'}});
         const list = root.createDiv('saved-rows');
@@ -436,7 +442,7 @@ export class SavedViews extends MobileModal {
 
     onClose() {
         this.stop();
-        this.contentEl.empty();
+        this.clearContent();
         this.release();
     }
 }

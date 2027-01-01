@@ -30,6 +30,7 @@ export interface ReadinessContext {
     bridge: ReturnType<typeof createApi>;
     modules: ModuleLoader;
     instance: LibraryGlobal;
+    publicationWindow: Window;
     needsLibrary: (text: string, path: string) => boolean;
 }
 
@@ -38,7 +39,7 @@ export interface ReadinessContext {
  * core modules, live services and the production bridges, then the live and sync state files.
  */
 export function startReadiness(plugin: LibraryPlugin, context: ReadinessContext): Promise<boolean> {
-    const {current, start, measure, bridge, modules, instance, needsLibrary} = context;
+    const {current, start, measure, bridge, modules, instance, publicationWindow, needsLibrary} = context;
     const applyStartupFolderSnapshot = plugin.beginStartupMediaFolderSnapshot();
     return new Promise(resolve => {
         plugin.register(() => resolve(false));
@@ -217,8 +218,8 @@ export function startReadiness(plugin: LibraryPlugin, context: ReadinessContext)
                 plugin.readiness.readyMs = performance.now() - start;
                 plugin.readiness.completed = true;
                 Object.freeze(instance.api);
-                bridge.bindPublication(() => current() && plugin.runtimeReady && globalThis.JackLibrary === instance);
-                globalThis.JackLibrary = Object.freeze(instance);
+                bridge.bindPublication(() => current() && plugin.runtimeReady && publicationWindow.JackLibrary === instance);
+                publicationWindow.JackLibrary = Object.freeze(instance);
                 void plugin.index.ready
                     .then(() => {
                         if (current()) {

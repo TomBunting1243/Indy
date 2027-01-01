@@ -73,13 +73,13 @@ h4.library-game-session:not(:where([data-library-plain] *, .markdown-source-view
     display: grid;
     grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
     align-items: center;
-    column-gap: var(--fd-space-2);
+    gap: normal var(--fd-space-2);
     min-width: 0;
     padding-block: var(--fd-space-2);
     border-bottom: var(--fd-hairline);
     &:last-child { border: 0; }
-    &:has(button) { padding-block: 0; }
   }
+  & section dl > div:where(.game-link-row) { padding-block: 0; }
   & dt { color: var(--fd-text-muted); font-weight: var(--fd-weight-medium); font-size: var(--fd-type-13); }
   & dd { text-align: end; }
   & .game-release-pair > div:nth-child(-n+2) {

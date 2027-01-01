@@ -18,7 +18,7 @@
         width: 1px;
         height: 1px;
         overflow: hidden;
-        clip-path: inset(50%);
+        opacity: 0; pointer-events: none;
     }
     & .library-header :is(button, [role=button]):focus-visible {
         outline: 2px solid var(--setup-ring, var(--fv-accent-ink));

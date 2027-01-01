@@ -1,4 +1,5 @@
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {installObsidianDom} from './obsidian-mock';
 import {bindWatchServices, rememberWatchService} from '../src/watch-services';
 
 function store() {
@@ -23,6 +24,7 @@ function sheet(app = store()) {
     };
     return {form, input, life, dispose, buttons, names, type};
 }
+beforeEach(() => installObsidianDom());
 afterEach(() => {document.body.replaceChildren();});
 
 it('leaves a new vault empty on typing, cancellation or an unsafe value', () => {
@@ -123,4 +125,30 @@ it('does not overwrite unknown data or propagate storage failures into the watch
     const s = sheet(app);
     s.buttons()[1].click();
     expect(s.names()).toEqual(['Disc']);
+});
+
+
+it('creates and updates the native controls in their popout owner realm', () => {
+    const frame = document.body.createEl('iframe');
+    const realm = frame.contentWindow as Window & typeof globalThis;
+    installObsidianDom(realm);
+    const app = store();
+    rememberWatchService(app, 'Cinema');
+    const form = realm.document.body.createEl('form');
+    const input = form.createEl('input');
+    const dispose = bindWatchServices(app, input);
+    try {
+        const group = form.querySelector('.library-watch-services')!;
+        const [fill, forget] = group.querySelectorAll('button');
+        expect(group.ownerDocument).toBe(realm.document);
+        expect(fill.ownerDocument).toBe(realm.document);
+        expect(forget.ownerDocument).toBe(realm.document);
+        expect(group.previousElementSibling).toBe(input);
+        expect(group.getAttribute('aria-label')).toBe('Recent services and formats');
+        fill.click();
+        expect(input.value).toBe('Cinema');
+        expect(realm.document.activeElement).toBe(input);
+        group.querySelectorAll('button')[1].click();
+        expect(group.querySelector('button')).toBeNull();
+    } finally {dispose(); frame.remove();}
 });

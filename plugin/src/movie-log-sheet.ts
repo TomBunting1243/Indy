@@ -33,7 +33,7 @@ let dateHintId = 0;
 export function bindWatchDateHint(root: HTMLElement, today: string, month?: MovieLogOptions['completionMonth']) {
     const input = root.querySelector<HTMLInputElement>('input[type="date"]');
     if (!input) return;
-    const hint = input.ownerDocument.createElement('div');
+    const hint = input.ownerDocument.defaultView!.createDiv();
     hint.className = 'library-watch-date-hint';
     hint.id = 'library-watch-date-' + ++dateHintId;
     const context = root.ownerDocument.body.classList.contains('is-mobile') ? month : undefined;
@@ -84,7 +84,7 @@ export function bindWatchVenueHint(app: App, picker: HTMLSelectElement, lifetime
         const label = picker.selectedOptions[0]?.text ?? selected.file.basename;
         if (win && picker.clientWidth) {
             const style = win.getComputedStyle(picker);
-            const context = doc.createElement('canvas').getContext('2d');
+            const context = win.createEl('canvas').getContext('2d');
             if (context) {
                 context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
                 const available = picker.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);

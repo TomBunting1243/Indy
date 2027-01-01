@@ -1,10 +1,10 @@
 "use strict";
 
-const { displayStatus } = require("../../src/display-format.ts");
+import { displayStatus } from "../../src/display-format.ts";
 
 // Refresh only the destination controls. A draft keeps its original destination
 // until the user chooses another one, even when the setting changes on disk.
-module.exports = function wishlistChoices(host, medium, read, toast) {
+export default function wishlistChoices(host, medium, read, toast) {
     const destinations = [...read()];
     let manual;
     function chips(form, parent, selected, choose, input) {

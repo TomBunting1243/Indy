@@ -23,7 +23,7 @@
 
 .library-ep-still.is-square{width:72px;aspect-ratio:1}
 .library-ep-row:has(>.library-ep-still.is-square){grid-template-columns:72px minmax(0,1fr) auto}
-button.library-plays-more.is-row{all:unset;cursor:var(--cursor);display:block;width:100%;box-sizing:border-box;padding:12px 14px;text-align:center;color:var(--text-accent);font-size:var(--folio-type-13);border-top:1px solid var(--background-modifier-border)}
+button.library-plays-more.is-row{appearance:none;text-rendering:inherit;user-select:inherit;justify-content:normal;align-items:normal;background:none;border:0;border-radius:0;box-shadow:none;min-width:auto;min-height:auto;height:auto;margin:0;font:inherit;white-space:inherit;outline:none;cursor:var(--cursor);display:block;width:100%;box-sizing:border-box;padding:12px 14px;text-align:center;color:var(--text-accent);font-size:var(--folio-type-13);border-top:1px solid var(--background-modifier-border)}
 button.library-plays-more.is-row:hover{background:var(--background-modifier-hover)}
 button.library-plays-more.is-row:focus-visible{outline:2px solid color-mix(in srgb,var(--interactive-accent) 70%,transparent);outline-offset:-2px}
 .library-ep-copy{min-width:0}
@@ -143,14 +143,14 @@ body:not(.is-mobile) .library-season-meta>.library-season-status{flex:0 1 auto;m
 .library-field-summary{white-space:normal}
 .library-lede p.is-plain>em{font-style:normal}
 .library-lede.is-folded>p,.library-lede.is-folded>blockquote>p{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-button.library-lede-more{all:unset;cursor:var(--cursor);color:var(--text-accent);font-size:var(--folio-type-13);margin-top:4px}
+button.library-lede-more{appearance:none;text-rendering:inherit;user-select:inherit;justify-content:normal;align-items:normal;background:none;border:0;border-radius:0;box-shadow:none;box-sizing:content-box;display:inline;min-width:auto;min-height:auto;width:auto;height:auto;padding:0;margin:0;font:inherit;text-align:inherit;white-space:inherit;outline:none;cursor:var(--cursor);color:var(--text-accent);font-size:var(--folio-type-13);margin-top:4px}
 button.library-lede-more:hover{text-decoration:underline}
 button.library-lede-more:focus-visible{outline:2px solid color-mix(in srgb,var(--interactive-accent) 70%,transparent);outline-offset:2px;border-radius:var(--folio-radius-s)}
 .library-lede.is-folded>p,.library-lede.is-folded>blockquote>p{margin-bottom:0}
 .library-lede.is-folded{padding-bottom:12px}
 
 .library-plays.is-folded>ul>li:nth-child(n+11){display:none}
-button.library-plays-more{all:unset;cursor:var(--cursor);color:var(--text-accent);font-size:var(--folio-type-13);margin-top:4px}
+button.library-plays-more{appearance:none;text-rendering:inherit;user-select:inherit;justify-content:normal;align-items:normal;background:none;border:0;border-radius:0;box-shadow:none;box-sizing:content-box;display:inline;min-width:auto;min-height:auto;width:auto;height:auto;padding:0;margin:0;font:inherit;text-align:inherit;white-space:inherit;outline:none;cursor:var(--cursor);color:var(--text-accent);font-size:var(--folio-type-13);margin-top:4px}
 button.library-plays-more:hover{text-decoration:underline}
 button.library-plays-more:focus-visible{outline:2px solid color-mix(in srgb,var(--interactive-accent) 70%,transparent);outline-offset:2px;border-radius:var(--folio-radius-s)}
 
@@ -474,7 +474,7 @@ body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control{
     & svg { width: 16px; height: 16px; flex: none; }
     &.library-season-review { margin-inline-end: auto; white-space: normal; }
     &.library-season-grade { font-variant-numeric: tabular-nums; }
-    &.library-season-grade:has(.library-visually-hidden) {
+    &.library-season-grade.has-season-grade {
       font-weight: var(--font-semibold);
       color: var(--text-normal);
       background-color: var(--background-modifier-hover);
@@ -521,7 +521,7 @@ body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control{
       width: 1px;
       height: 1px;
       overflow: hidden;
-      clip-path: inset(50%);
+      opacity: 0; pointer-events: none;
     }
     & > tbody { display: block; }
     & > tbody > tr {
@@ -549,7 +549,7 @@ body .modal.library-slotbox-sheet .library-slotbox-folder .setting-item-control{
       width: 1px;
       height: 1px;
       overflow: hidden;
-      clip-path: inset(50%);
+      opacity: 0; pointer-events: none;
     }
   }
 }

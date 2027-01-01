@@ -10,7 +10,7 @@
 .is-mobile .library-connections .library-company-roles:not(.is-count){flex:1 0 100%}
 .is-mobile .library-connections .library-company-roles:not(.is-count)::before{content:'';}
 .is-mobile .library-connections .library-company-title{row-gap:0}
-.library-connections button.library-connections-more{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-top:12px;font-size:var(--folio-type-13);color:var(--text-muted);cursor:var(--cursor)}
+.library-connections button.library-connections-more{appearance:none;text-rendering:inherit;user-select:inherit;justify-content:normal;background:none;border:0;border-radius:0;box-shadow:none;min-width:auto;height:auto;padding:0;margin:0;font:inherit;text-align:inherit;white-space:inherit;outline:none;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-top:12px;font-size:var(--folio-type-13);color:var(--text-muted);cursor:var(--cursor)}
 .library-connections-more svg{width:14px;height:14px}
 .library-connections-hidden{margin-top:0}
 .library-connections-hidden-row{display:flex;align-items:center;gap:12px;min-height:44px;border-top:1px solid var(--background-modifier-border);font-size:var(--folio-type-14)}
@@ -55,7 +55,7 @@
 @media(prefers-reduced-motion:reduce){.library-connections *{transition:none!important;animation:none!important}}
 
 /* An explicitly placed shelf can start with just its first pin. */
-.library-connections-title:has(.library-connections-pin) { flex-wrap: wrap; }
+.library-connections-title.has-first-pin { flex-wrap: wrap; }
 .library-connections-title button.library-connections-pin {
     margin-inline-start: auto;
     min-height: 44px;

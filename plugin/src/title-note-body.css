@@ -84,7 +84,7 @@
   & dl {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--fd-space-3);
+    gap: normal var(--fd-space-3);
     & > div { min-width: 0; }
     & dt { flex: none; }
     & .title-fact dt { max-width: 45%; }
@@ -93,11 +93,11 @@
     & .title-pair {
       margin-block: var(--fd-space-1) var(--fd-space-3);
       & dd { font-size: var(--fd-type-15); font-weight: var(--fd-weight-strong); }
-      & dd:not(:has(a)) { padding-block: var(--fd-space-1) var(--fd-space-2); }
-      &:first-child:not(:has(+ .title-pair)) { grid-column: 1 / -1; }
+      &:first-child.title-single-pair { grid-column: 1 / -1; }
       & + .title-pair { border-inline-start: var(--fd-hairline); padding-inline-start: var(--fd-space-3); }
     }
-    &:has(.title-pair a) .title-pair dd {
+    & div.title-pair dd:not(:where(.title-link-value)) { padding-block: var(--fd-space-1) var(--fd-space-2); }
+    &.title-pairs-with-link div.title-pair dd {
       display: flex;
       align-items: center;
       min-height: 44px;
@@ -106,8 +106,8 @@
     & .title-genres {
       grid-column: 1 / -1;
       & dd + dd { border-top: var(--fd-hairline); }
-      & dd:not(:has(button)) { padding-block: var(--fd-space-2); }
     }
+    & div.title-genres dd:not(:where(.title-genre-action)) { padding-block: var(--fd-space-2); }
   }
   & :is(button.library-movie-genre, a.external-link) {
     display: inline-flex;

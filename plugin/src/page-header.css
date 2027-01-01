@@ -59,11 +59,11 @@
 .lh-btn-icon{display:grid}.lh-btn-icon svg{width:16px;height:16px}
 .library-header-more{display:grid;place-items:center;width:34px;padding:0}
 
-.library-header-skeleton{display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:22px;row-gap:12px;align-items:start}
+.library-header-skeleton{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px 22px;align-items:start}
 .lh-sk-cover{grid-row:span 3}
 .lh-sk-chips{height:28px;width:60%;border-radius:var(--folio-radius-pill);background:var(--background-modifier-hover)}
 .lh-sk-actions{height:var(--input-height,32px);width:40%;border-radius:var(--folio-radius-m);background:var(--background-modifier-hover)}
-@container (max-width:430px){.library-header-skeleton{grid-template-columns:96px minmax(0,1fr);column-gap:14px}.lh-sk-chips{grid-column:1/-1;height:36px;width:100%}.lh-sk-actions{grid-column:1/-1;height:44px;width:100%}}
+@container (max-width:430px){.library-header-skeleton{grid-template-columns:96px minmax(0,1fr);gap:12px 14px}.lh-sk-chips{grid-column:1/-1;height:36px;width:100%}.lh-sk-actions{grid-column:1/-1;height:44px;width:100%}}
 .lh-sk-cover{width:112px;aspect-ratio:2/3;border-radius:var(--folio-radius-m);background:var(--background-modifier-hover)}
 .lh-sk-lines{display:grid;gap:10px}.lh-sk-line{height:12px;border-radius:var(--folio-radius-s);background:var(--background-modifier-hover)}
 .library-header-error{color:var(--text-muted);font-size:var(--folio-type-13)}
@@ -154,7 +154,7 @@ body.show-inline-title .library-has-header .library-auto-header{margin-top:4px}
 
 .library-auto-header{container-type:inline-size}
 @container (min-width:521px){
- body.show-inline-title .library-has-header .library-header{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:22px;row-gap:12px;align-items:start}
+ body.show-inline-title .library-has-header .library-header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 22px;align-items:start}
  body.show-inline-title .library-has-header .library-header>*{grid-column:1/-1}
  body.show-inline-title .library-has-header .library-header-id{display:contents}
  body.show-inline-title .library-has-header .library-header-cover{grid-column:1;grid-row:span 4;align-self:start}
@@ -186,7 +186,7 @@ body.show-inline-title .library-has-header .library-header.is-coverless :is(.lib
 @container (max-width:430px){.library-header-chip{height:36px;padding:0 9px;gap:4px}.library-header-chips>.library-header-more{height:36px;width:40px}.library-header-chips{gap:6px 5px}}
 .library-header .lh-choose-shots svg{width:18px;height:18px}
 
-@container (max-width:340px){.library-header-chip.is-favorite .lh-chip-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.library-header-chip.is-favorite{padding:0 11px}}
+@container (max-width:340px){.library-header-chip.is-favorite .lh-chip-label{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;white-space:nowrap}.library-header-chip.is-favorite{padding:0 11px}}
 
 .library-header-text .library-header-more{display:inline-grid;width:28px;height:28px;margin-left:8px;vertical-align:middle;border-radius:var(--folio-radius-pill);background:var(--background-modifier-hover);border:0;box-shadow:none;position:relative}
 .library-reference .library-header-title{-webkit-line-clamp:none;overflow:visible;overflow-wrap:anywhere}
@@ -384,7 +384,7 @@ body.show-inline-title .markdown-source-view .library-header-title.is-page-title
   & .library-header-facts {
     margin-left: 0;
     color: var(--lh-movie-quiet);
-    column-gap: var(--lh-fact-gap);
+    gap: normal var(--lh-fact-gap);
   }
   & .library-header-facts .lh-fact { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
   & .library-header-facts .lh-fact + .lh-fact::before { left: calc(-1 * var(--lh-fact-gap)); }
@@ -489,7 +489,7 @@ body.show-inline-title .markdown-source-view .library-header-title.is-page-title
     & .library-header-id:not(.is-episode):has(.library-header-title.is-long) .library-header-cover { width: 80px; }
     & .library-header-chip.has-when { flex-basis: 100%; justify-content: center; }
     & .library-header-chip.is-favorite .lh-chip-label {
-      position: static; width: auto; height: auto; clip-path: none; overflow: visible;
+      position: static; width: auto; height: auto; opacity:1;pointer-events:inherit; overflow: visible;
     }
   }
   /* Carry the 390 two-column identity down to short phones. Long headings

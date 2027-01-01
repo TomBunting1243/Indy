@@ -261,7 +261,7 @@
   & .library-connections-table-wrap { border-color: var(--lib-line); border-radius: var(--folio-radius-l); }
   /* Leave room inside the tint for both the name and the role. Take the
      padding from the grid gaps so the cast list keeps its reading rhythm. */
-  &.library-credits-cast { row-gap: 2px; column-gap: 12px; }
+  &.library-credits-cast { gap: 2px 12px; }
   & .library-credit {
     min-width: 0;
     padding: 6px 8px;

@@ -1,6 +1,7 @@
 "use strict";
-const {googleDiscoveryMayFallback} = require("../../src/providers/google-discovery-policy.ts");
-const { catalogImageUrl } = require("../../src/catalog-image.ts");
+import {googleDiscoveryMayFallback} from "../../src/providers/google-discovery-policy.ts";
+import { catalogImageUrl } from "../../src/catalog-image.ts";
+import bookIdentifiers from "./bookIdentifiers.js";
 
 function normalizeQuery(value) {
     return String(value || "")
@@ -20,7 +21,7 @@ function unique(values) {
     return Array.from(new Set((values || []).filter((value) => value !== undefined && value !== null && value !== "")));
 }
 
-const { isbnKey, oneIsbn, descriptionText } = require("./bookIdentifiers");
+const { isbnKey, oneIsbn, descriptionText } = bookIdentifiers;
 
 function publishedYear(item) {
     return String(item?.volumeInfo?.publishedDate || "").match(/\b(\d{4})\b/)?.[1] || "";
@@ -231,4 +232,5 @@ bookSearchProvider.enrichEdition = enrichEdition;
 bookSearchProvider.editionRow = editionRow;
 bookSearchProvider.googleVolumeRow = googleVolumeRow;
 bookSearchProvider.sameGoogleEdition = sameGoogleEdition;
-module.exports = bookSearchProvider;
+export {namedAuthors, readableSubjects, enrichEdition, editionRow, googleVolumeRow, sameGoogleEdition};
+export default bookSearchProvider;

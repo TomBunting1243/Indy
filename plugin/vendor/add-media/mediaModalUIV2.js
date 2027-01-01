@@ -1,5 +1,5 @@
-const { linkSheetHeading } = require("../../src/sheet-dialog-heading.ts");
-const { catalogImageUrl, pickerImageUrl } = require("../../src/catalog-image.ts");
+import { linkSheetHeading } from "../../src/sheet-dialog-heading.ts";
+import { catalogImageUrl, pickerImageUrl } from "../../src/catalog-image.ts";
 /**
  * Jack Interface System
  *
@@ -29,8 +29,13 @@ function retainLibraryUI() {
 const RESULTS_PREFS_SLOT = "jack.results.preferences.v2";
 const modalBaseCache = new WeakMap();
 
+function focusedDocument() {
+    // Explicit owner arguments take precedence; ownerless compatibility APIs
+    // follow the focused Obsidian window and still work in a standalone DOM.
+    return typeof document === "undefined" ? null : typeof activeDocument === "undefined" ? document : activeDocument;
+}
 function ensureStyles(contentEl) {
-    const doc = contentEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const doc = contentEl?.ownerDocument || focusedDocument();
     if (!doc?.head || disposed) return;
     const root = contentEl?.closest?.(".modal") || contentEl;
     if (root && root !== doc.body && !root.hasAttribute?.("data-library-add-ui")) {
@@ -1024,12 +1029,19 @@ function renderSurfaceState(contentEl, options = {}) {
     return stateEl;
 }
 
+function focusAfter(target, delay) {
+    const view = target?.ownerDocument.defaultView;
+    view?.setTimeout(() => {
+        if (target.isConnected && target.ownerDocument.defaultView === view) target.focus();
+    }, delay);
+}
+
 function createSearchInput(contentEl, options = {}) {
     const { placeholder = "Filter…", value = "", onInput = () => {}, autoFocus = true, tp = null, label = "Search" } = options;
     ensureStyles(contentEl);
     const searchInput = contentEl.createEl("input", { type: "search", placeholder, value, cls: "jack-ui-search", attr: { "aria-label": label, autocomplete: "off", enterkeyhint: "done" } });
     searchInput.oninput = (event) => onInput(String(event.target.value || ""));
-    if (autoFocus && !(tp?.obsidian?.Platform?.isMobile)) setTimeout(() => searchInput.focus(), 20);
+    if (autoFocus && !(tp?.obsidian?.Platform?.isMobile)) focusAfter(searchInput, 20);
     return searchInput;
 }
 
@@ -1300,7 +1312,7 @@ function createAddedItemsBanner(contentEl, options = {}) {
 }
 
 function showUndoBanner(message, undo, options = {}) {
-    const doc = options.document || (typeof document !== "undefined" ? document : null);
+    const doc = options.document || focusedDocument();
     if (!doc?.body || typeof undo !== "function") return null;
     const state = ensureStyles(doc.body);
     if (!state) return null;
@@ -1533,7 +1545,7 @@ async function openFormModal(app, tp, options = {}) {
                 const commit = () => { if (submit.disabled) return; this.resolved = true; resolve({ ...this.values }); this.close(); };
                 this.contentEl.onkeydown = (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); commit(); } };
                 update();
-                if (!tp.obsidian.Platform.isMobile) setTimeout(() => firstInput?.focus(), 20);
+                if (!tp.obsidian.Platform.isMobile) focusAfter(firstInput, 20);
             }
             onClose() { if (!this.resolved) resolve(null); this.contentEl.onkeydown = null; }
         }
@@ -1566,7 +1578,17 @@ async function openChoiceModal(app, tp, options = {}) {
                 this.contentEl.classList.toggle("jack-compact-helper", this.contentEl.ownerDocument.body.classList.contains("is-mobile"));
                 applyModalScaffold(this.contentEl, { maxWidth: options.maxWidth || "760px", maxHeight: "min(760px, 88dvh)", fillHeight: supportsSearch || supportsRefinement || items.length > 8, surface: options.surfaceId || "choice" });
                 createHeader(this.contentEl, { title: options.title || "Choose an Item", description: options.description || "Search and choose one result.", eyebrow: options.eyebrow || "" });
-                if (supportsSearch) createSearchInput(this.contentEl, { value: this.query, placeholder: options.placeholder || "Filter results…", tp, onInput: (value) => { this.query = value; this.render(); requestAnimationFrame(() => { const input = this.contentEl.querySelector(".jack-ui-search"); input?.focus(); input?.setSelectionRange(value.length, value.length); }); } });
+                if (supportsSearch) createSearchInput(this.contentEl, { value: this.query, placeholder: options.placeholder || "Filter results…", tp, onInput: (value) => {
+                    this.query = value;
+                    this.render();
+                    const input = this.contentEl.querySelector(".jack-ui-search");
+                    const view = input?.ownerDocument.defaultView;
+                    view?.requestAnimationFrame(() => {
+                        if (!input.isConnected || !this.contentEl.contains(input) || input.ownerDocument.defaultView !== view) return;
+                        input.focus();
+                        input.setSelectionRange(value.length, value.length);
+                    });
+                } });
                 const { output, groups } = this.visible();
                 this.resultsState ||= { viewMode: this.view, cardColumns: 2, cardWidth: this.cardWidth, filters: {}, sortValue: this.sort, groupValue: this.group, direction: this.direction };
                 Object.assign(this.resultsState, { viewMode: this.view, cardWidth: this.cardWidth, sortValue: this.sort, groupValue: this.group, direction: this.direction });
@@ -1614,7 +1636,7 @@ function readResultsPreference(contentEl, surfaceId, defaults = {}) {
         const storage = contentEl.ownerDocument.defaultView.localStorage;
         const records = JSON.parse(storage.getItem(RESULTS_PREFS_SLOT) || "{}");
         return { ...fallback, ...(records[surfaceId] || {}) };
-    } catch (_) { return fallback; }
+    } catch { return fallback; }
 }
 
 function writeResultsPreference(contentEl, surfaceId, value = {}) {
@@ -1624,7 +1646,7 @@ function writeResultsPreference(contentEl, surfaceId, value = {}) {
         const records = JSON.parse(storage.getItem(RESULTS_PREFS_SLOT) || "{}");
         records[surfaceId] = { ...(records[surfaceId] || {}), ...value };
         storage.setItem(RESULTS_PREFS_SLOT, JSON.stringify(records));
-    } catch (_) {}
+    } catch { /* Result-view preferences are optional; blocked storage does not prevent refinement. */ }
 }
 
 function normalizeOption(item) {
@@ -1651,8 +1673,9 @@ function openRefinementSheet(contentEl, options = {}) {
 
     const view = contentEl.ownerDocument.defaultView;
     let captureEscape = null;
-    let scopeEscape = null;
+    let scopeEscape = null, focusTimer;
     const close = () => {
+        if (focusTimer !== undefined) view?.clearTimeout(focusTimer);
         if (captureEscape) view?.removeEventListener?.("keydown", captureEscape, true);
         if (scopeEscape) contentEl.__jackModalInstance?.scope?.unregister?.(scopeEscape);
         inertSiblings.forEach((element) => { element.inert = false; });
@@ -1755,7 +1778,9 @@ function openRefinementSheet(contentEl, options = {}) {
         else if (!event.shiftKey && contentEl.ownerDocument.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     layer.addEventListener("keydown", keyHandler);
-    setTimeout(() => closeButton.focus(), 20);
+    focusTimer = view?.setTimeout(() => {
+        if (layer.isConnected && closeButton.isConnected && closeButton.ownerDocument.defaultView === view) closeButton.focus();
+    }, 20);
     return { layer, panel, close };
 }
 
@@ -1807,7 +1832,7 @@ function createResultsBar(contentEl, options = {}) {
             writeResultsPreference(contentEl, preferenceSurfaceId, { viewMode: state.viewMode, cardColumns: state.cardColumns, cardWidth: state.cardWidth });
             onApply(state);
         },
-        onClose: () => setTimeout(() => refineButton.focus(), 0)
+        onClose: () => focusAfter(refineButton, 0)
     });
     if (!filters.length && !sortOptions.length && !groupOptions.length && !includeView) refineButton.remove();
     return { bar, countEl, refineButton, viewButton };
@@ -2164,6 +2189,12 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
         return applyResultsLayout(nativeGrid || listEl, contentEl, next);
     };
 
+    const queueLegacyLayout = next => {
+        const view = listEl.ownerDocument.defaultView;
+        view?.requestAnimationFrame(() => {
+            if (contentEl.isConnected && contentEl.contains(listEl) && listEl.ownerDocument.defaultView === view) applyLegacyLayout(next);
+        });
+    };
     const applyState = (next) => {
         filters.forEach((filter) => {
             const value = next.filters[filter.key] ?? filter.allValue ?? "All";
@@ -2182,7 +2213,7 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
         else if (typeof modal.updateList === "function") modal.updateList();
         else if (typeof modal.renderList === "function") modal.renderList();
         applyLegacyLayout(next);
-        requestAnimationFrame(() => applyLegacyLayout(next));
+        queueLegacyLayout(next);
     };
 
     const count = Number(modal.filtered?.length ?? modal.filteredResults?.length ?? modal.results?.length ?? modal.items?.length ?? 0);
@@ -2196,7 +2227,7 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
             if (legacyViewButton && current !== value) legacyViewButton.click();
             else { modal.viewMode = capitalizedView ? (value === "grid" ? "Cards" : "List") : value; applyState(state); }
             applyLegacyLayout(state);
-            requestAnimationFrame(() => applyLegacyLayout(state));
+            queueLegacyLayout(state);
         }
     });
     const preferredViewDiffers = state.viewMode !== normalizedView;
@@ -2488,4 +2519,4 @@ const api = {
 function mediaModalUIV2() { return api; }
 mediaModalUIV2.scrollLibraryElement = (el, options) => el.scrollIntoView?.({ ...options, behavior: "instant" });
 Object.assign(mediaModalUIV2, api);
-module.exports = mediaModalUIV2;
+export default mediaModalUIV2;

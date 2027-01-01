@@ -212,6 +212,7 @@ class HistorySheet extends MobileModal {
             if (!this.visible()) return;
             if (timeline) dropTimelineResult(timeline);
             nav.querySelector('.history-identity')?.remove();
+            root.removeClass('has-history-identity');
             if (!nav.contains(done)) nav.append(done);
             section.empty();
             stateLine(section, {kind: 'failed', text, signal});
@@ -231,6 +232,7 @@ class HistorySheet extends MobileModal {
                 (row.title || row.file.basename).trim().normalize().toLowerCase() === key) : [];
             const unique = matches.length === 1 && matches[0].file === file;
             const identity = direct ? nav.createDiv({cls: 'history-identity', prepend: true}) : section;
+            root.toggleClass('has-history-identity', direct);
             identity.createEl('h2', {cls: 'history-title', text: name});
             if (!unique) identity.createDiv({cls: 'history-path', text: file.path});
             else {
@@ -285,7 +287,7 @@ class TimelineSheet extends MobileModal {
         const {signal} = this.lifetime;
         if (!this.alive() || signal.aborted) return this.close();
         this.setTitle('Timeline');
-        const body = this.contentEl.createDiv('history-body fd');
+        const body = this.contentEl.createDiv('history-body history-timeline-body fd');
         const nav = body.createDiv('history-nav');
         button(nav, {kind: 'quiet', label: 'Find a title', icon: 'search', signal,
             onClick: () => {if (this.alive()) {this.close(); this.pick();}}});

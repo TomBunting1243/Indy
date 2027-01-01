@@ -16,7 +16,7 @@
 .library-ab-entry:first-child { border-top:0; }
 .library-ab-entry button.library-slotbox-control:not(.is-kept,:hover,:focus-visible) { color:var(--lib-quiet,var(--text-muted)); }
 @container (width > 600px) {
- .library-ab-entry .library-slotbox-control .library-visually-hidden { position:static; width:auto; height:auto; margin:0 0 0 4px; overflow:visible; clip-path:none; }
+ .library-ab-entry .library-slotbox-control .library-visually-hidden { position:static; width:auto; height:auto; margin:0 0 0 4px; overflow:visible; opacity:1;pointer-events:inherit; }
 }
 .library-ab-note { font-size:15px; font-weight:500; line-height:1.5; }
 .library-ab-entry :is(.library-ab-note,.library-ab-quote,.library-ab-note-input) { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -83,7 +83,7 @@ button.library-ab-note[hidden],.library-article-subjects [hidden] { display:none
     & .library-ab-entry .library-ab-note { padding-inline: 0; }
     & .library-ab-entry button.library-ab-note:hover { background: var(--background-modifier-hover); }
   }
-  & > h2:has(> .library-ab-segments) {
+  & > h2.library-ab-segmented-heading {
     font-size: var(--folio-type-18);
     font-weight: var(--font-semibold, 600);
     flex-wrap: wrap;

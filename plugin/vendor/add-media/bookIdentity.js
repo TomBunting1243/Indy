@@ -1,7 +1,8 @@
 "use strict";
 
-const {pinnedGoogleBook} = require("../../src/book-provider-identities.ts");
-const { isbnKey } = require("./bookIdentifiers");
+import {pinnedGoogleBook} from "../../src/book-provider-identities.ts";
+import bookIdentifiers from "./bookIdentifiers.js";
+const { isbnKey } = bookIdentifiers;
 
 function cleanText(value) {
     return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -336,4 +337,4 @@ const api = {
     matchCandidate, applyCanonicalSchema
 };
 
-module.exports = function bookIdentity() { return api; };
+export default function bookIdentity() { return api; }

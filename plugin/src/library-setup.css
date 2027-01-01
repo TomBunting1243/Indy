@@ -30,7 +30,7 @@ dialog.library-setup .library-setup-head h2[tabindex]:focus { outline: none; box
 .library-setup .library-setup-choices .fd-list { border-top: 0; }
 .library-setup .library-setup-choices .fd-row {
     grid-template-columns: var(--fd-tile-icon) minmax(0, 1fr) auto;
-    column-gap: var(--fd-space-2);
+    gap: 0 var(--fd-space-2);
     min-height: 44px;
     padding-inline: var(--fd-space-3);
 }
@@ -288,7 +288,7 @@ body.is-mobile dialog.library-setup[open] {
 }
 .library-setup .ls-add-chooser button.fd-row {
     grid-template-columns: 44px minmax(0, 1fr) auto;
-    column-gap: 12px;
+    gap: 0 12px;
     min-height: 76px;
     padding-block: 10px;
 }

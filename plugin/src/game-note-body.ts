@@ -66,7 +66,7 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
     if (!current()) return;
     const {progress, details, companies, title} = gameBodyFacts(text, fm);
     if (!progress.length && !details.length && !companies.length) return;
-    const body = root.ownerDocument.createElement('div');
+    const body = root.ownerDocument.defaultView!.createDiv();
     body.className = 'library-game-body library-kit fd';
     const value = (parent: HTMLElement, item: string) => {
         const match = /^\[\[([^\]|#\r\n]+)(?:\|([^\]\r\n]+))?\]\]$/u.exec(item);
@@ -75,7 +75,7 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
         const target = link && !reserved.test(link) && !link.includes(':') && app.metadataCache.getFirstLinkpathDest(link, path);
         if (!target || target.extension !== 'md' || reserved.test(target.path) || target === file) {
             parent.createSpan({text: label});
-            return;
+            return false;
         }
         const destination = target.path;
         button(parent, {kind: 'link', label, signal, onClick: event => {
@@ -83,6 +83,7 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
                 || app.metadataCache.getFirstLinkpathDest(link, path) !== target) return;
             void app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(target);
         }});
+        return true;
     };
     const group = (title: string, facts: GameFact[]) => {
         if (!facts.length) return;
@@ -96,7 +97,7 @@ export function mountGameNoteBody(root: HTMLElement, options: GameNoteOptions): 
             const dd = row.createEl('dd');
             for (const [i, item] of items.entries()) {
                 if (i) dd.append(', ');
-                value(dd, item);
+                if (value(dd, item)) row.addClass('game-link-row');
             }
         }
     };

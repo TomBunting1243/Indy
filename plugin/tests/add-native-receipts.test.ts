@@ -191,3 +191,30 @@ for (const legacy of [false, true]) {
         expect(run).toHaveBeenCalledOnce();
     });
 }
+
+it('schedules and cancels an inline receipt on the actual popout owner even if its row is adopted again', () => {
+    const {queue} = fixture();
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popup = frame.contentWindow!;
+    const schedule = vi.spyOn(popup, 'setTimeout').mockReturnValue(871);
+    const cancel = vi.spyOn(popup, 'clearTimeout').mockImplementation(() => {});
+    const mainCancel = vi.spyOn(window, 'clearTimeout');
+    try {
+        let row!: HTMLElement;
+        const sheet = {showReceipt: (el: HTMLElement) => {
+            row = el;
+            popup.document.body.append(el);
+            return () => el.remove();
+        }};
+        const receipt = queue.toast('Timed in popout', [], 7000, sheet);
+        expect(row.ownerDocument).toBe(popup.document);
+        expect(schedule).toHaveBeenCalledWith(expect.any(Function), 7000);
+        document.body.append(row); // The originally scheduled timer still belongs to the popup.
+        receipt.hide();
+        expect(cancel).toHaveBeenCalledWith(871);
+        expect(mainCancel).not.toHaveBeenCalledWith(871);
+        expect(row.isConnected).toBe(false);
+    } finally {
+        schedule.mockRestore(); cancel.mockRestore(); mainCancel.mockRestore(); frame.remove();
+    }
+});

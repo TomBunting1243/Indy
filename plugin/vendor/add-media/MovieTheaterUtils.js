@@ -26,13 +26,15 @@ module.exports = (app, tp, signal) => {
         if (signal?.aborted) throw new Error("Theater search closed.");
     }
     function pause(ms) {
+        // The shared rate limiter belongs to the host app, not an individual picker.
+        const view = app.workspace?.containerEl?.ownerDocument?.defaultView ?? window;
         return new Promise(resolve => {
             const done = () => {
-                clearTimeout(timer);
+                view.clearTimeout(timer);
                 signal?.removeEventListener("abort", done);
                 resolve();
             };
-            const timer = setTimeout(done, ms);
+            const timer = view.setTimeout(done, ms);
             signal?.addEventListener("abort", done, {once: true});
         });
     }
@@ -149,13 +151,6 @@ module.exports = (app, tp, signal) => {
         if (theaterFile) return formatTheaterLink(theaterFile);
 
         return firstValue;
-    }
-
-    function escapeTableCell(value) {
-        return String(value || "")
-            .replace(/\|/g, "\\|")
-            .replace(/\r?\n/g, " ")
-            .trim();
     }
 
     function splitMarkdownTableRow(row) {

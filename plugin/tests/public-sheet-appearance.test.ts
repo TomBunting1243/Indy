@@ -456,6 +456,8 @@ it.each([false, true])('binds Hide a title according to the existing curation pe
     renderConnections(root, page, 'movie', {app: h.app, index: index as never, cover: () => '', kindOf: () => 'movie',
         isMobile: () => false, edits: {} as never, search: () => null, productionActions: () => null, canCurate: () => canCurate}, h.scope);
     expect(root.textContent).toContain('1 hidden');
+    expect(root.querySelector('.library-connections-title')?.classList.contains('has-first-pin')).toBe(false);
+    expect(root.querySelector('.library-connections-pin')).toBeNull();
     button(root, 'Connections options').click();
     if (canCurate) {
         button(document, 'Hide a title…').click();
@@ -559,6 +561,8 @@ it.each(['movie', 'book', 'game', 'tv'] as const)('keeps the full %s playlist de
         picker.open();
         expect(picker.inputEl.placeholder).toBe(mobile ? cue : 'Add to ' + name + '…');
         const line = picker.modalEl.querySelector('.library-playlist-context');
+        expect(picker.modalEl.classList.contains('has-playlist-add-header')).toBe(medium === 'tv');
+        expect(!!picker.modalEl.querySelector(':scope > .library-playlist-add-header')).toBe(medium === 'tv');
         if (mobile) {
             expect(line?.textContent).toBe('Add to ' + name);
             expect(picker.inputEl.getAttribute('aria-label')).toContain(name);
@@ -592,4 +596,28 @@ it('marks a repeated list entry as disabled information without a checkbox', asy
     expect(repeat.querySelector('.library-list-state')?.textContent).toBe('Already in this list');
     expect(repeat.querySelector('.library-list-check')?.childElementCount).toBe(0);
     list.dispose();
+});
+
+
+it.each([false, true])('keeps the TV playlist header state through animated dismissal (created %s)', async created => {
+    document.body.classList.add('is-mobile');
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), {matches: false}));
+    const h = fixture(), release = vi.fn(), title = h.note('Library/TV/Studio.md');
+    const picker = new TvPlaylistAddPicker(h.app, [title], 'Weekend', vi.fn(), release, created);
+    picker.open();
+    const modal = picker.modalEl, header = modal.querySelector<HTMLElement>(':scope > .library-playlist-add-header')!;
+    expect(modal.classList.contains('has-playlist-add-header')).toBe(true);
+    expect(header.querySelector('button')?.textContent).toBe(created ? 'Skip' : 'Close');
+    let settle!: () => void;
+    const finished = new Promise<void>(resolve => {settle = resolve;});
+    Object.assign(modal, {animate: () => ({finished, cancel: settle})});
+    header.querySelector('button')!.click();
+    expect(modal.isConnected).toBe(true);
+    expect(modal.inert).toBe(true);
+    expect(modal.classList.contains('has-playlist-add-header')).toBe(true);
+    expect(header.parentElement).toBe(modal);
+    expect(release).toHaveBeenCalledOnce();
+    settle();
+    await vi.waitFor(() => expect(modal.isConnected).toBe(false));
+    expect(document.body.querySelector('.has-playlist-add-header')).toBeNull();
 });

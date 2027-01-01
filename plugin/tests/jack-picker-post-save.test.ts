@@ -1,4 +1,4 @@
-import {createRequire} from 'node:module';
+import {connectLibraryMotion} from '../src/motion-preference';
 import {afterEach, expect, it, vi} from 'vitest';
 import JackPicker from '../vendor/add-media/JackPicker.js';
 import {JackLens, defineSchema} from '../src/lens';
@@ -388,8 +388,7 @@ it.each(['list', 'grid'])('settles only the newly picked mobile %s check, never 
 });
 
 it.each(['system', 'Library'])('stops an active check immediately when %s motion is reduced', source => {
-    // Use the same module instance as the CommonJS picker.
-    const {connectLibraryMotion} = createRequire(import.meta.url)('../src/motion-preference.ts') as typeof import('../src/motion-preference');
+    // Use the same ESM motion instance as the picker and the plugin.
     const media = Object.assign(new EventTarget(), {matches: false});
     vi.stubGlobal('matchMedia', () => media);
     const motion = connectLibraryMotion({}, {containerEl: document.body, iterateAllLeaves: vi.fn(), on: vi.fn(), offref: vi.fn()} as never);

@@ -92,6 +92,7 @@ it.each([false, true])('distinguishes Pin guidance, unavailable, pending and fil
         explicitPlacement: true, cover: () => '', kindOf: () => 'movie', isMobile: () => mobile,
         edits: {} as never, productionActions: () => null,
     }, scope);
+    expect(root.querySelector('.library-connections-title')?.classList.contains('has-first-pin')).toBe(true);
     root.querySelector<HTMLButtonElement>('.library-connections-pin')!.click();
     expect(picker.inputEl.placeholder).toBe(mobile ? 'Pin a title' : 'Pin a title, or try kind:movie director:"martin scorsese"');
     expect.soft(picker.instructions).toEqual([{command: '↑↓', purpose: 'move'}, {command: '↵', purpose: 'pin'}, {command: 'esc', purpose: 'close'}]);

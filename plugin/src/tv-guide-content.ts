@@ -115,7 +115,7 @@ function synopsisPrefix(p: HTMLElement, source: string): HTMLElement | undefined
         const range = p.ownerDocument.createRange();
         range.setStart(p, 0);
         range.setEnd(node, at + summary.length);
-        const prefix = p.ownerDocument.createElement('span');
+        const prefix = p.ownerDocument.defaultView!.createSpan();
         range.surroundContents(prefix);
         prefixes.add(prefix);
         return prefix;

@@ -84,6 +84,68 @@ async function openCreate() {
     click('Create custom folder…');
 }
 
+it('owns the picker, custom creation and discard layout state across frame replacement', async () => {
+    document.body.classList.add('is-mobile');
+    const {open, onClose, vault} = fixture();
+    const state = (layout: string, creating: boolean, discard = false) => {
+        const dialog = query<HTMLDialogElement>('dialog');
+        expect(query('.setup-content').dataset.setupLayout).toBe(layout);
+        expect(dialog.classList.contains('setup-form-frame')).toBe(creating);
+        expect(Boolean(query('form.setup-create-folder'))).toBe(creating);
+        expect(query('.setup-head').classList.contains('setup-dismiss-only')).toBe(discard);
+        expect(query('.setup-scroll').classList.contains('setup-scroll-discard')).toBe(discard);
+        expect(Boolean(query('.setup-folder-results'))).toBe(layout === 'picker');
+    };
+    try {
+        open();
+        state('default', false);
+        click('Reconnect TV folder');
+        state('picker', false);
+        expect(search().disabled).toBe(true);
+        await afterPickerRead();
+        type(search(), 'No matching folder');
+        state('picker', false);
+        click('Create custom folder…');
+        state('create', true);
+        expect(query<HTMLElement>('.setup-destination').hidden).toBe(true);
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(false);
+        parentField().value = 'Cinema/Films';
+        type(folderName(), 'Deep archive');
+        submit();
+        await vi.waitFor(() => expect(parentField().getAttribute('aria-invalid')).toBe('true'));
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(true);
+        expect(document.activeElement).toBe(parentField());
+        parentField().value = '';
+        parentField().dispatchEvent(new Event('change', {bubbles: true}));
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(false);
+        expect(parentField().hasAttribute('aria-invalid')).toBe(false);
+        type(folderName(), 'a/b');
+        submit();
+        await vi.waitFor(() => expect(folderName().getAttribute('aria-invalid')).toBe('true'));
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(false);
+        type(folderName(), '');
+        expect(query<HTMLElement>('.setup-destination').hidden).toBe(true);
+        expect(folderName().hasAttribute('aria-invalid')).toBe(false);
+        key(folderName(), 'Escape');
+        state('picker', false);
+        await afterPickerRead();
+        expect(document.activeElement).toBe(control('Create custom folder…'));
+        click('Cancel');
+        state('default', false);
+        click('Clear folder choice for Movies');
+        click('Cancel');
+        state('default', false, true);
+        click('Keep editing');
+        state('default', false);
+        click('Cancel');
+        state('default', false, true);
+        click('Discard choices');
+        expect(query('dialog')).toBeNull();
+        expect(onClose).toHaveBeenCalledExactlyOnceWith({kind: 'cancelled'});
+        expect(vault.createFolder).not.toHaveBeenCalled();
+    } finally { document.body.classList.remove('is-mobile'); }
+});
+
 it('reveals a committed folder error and corrected path above the portrait footer', async () => {
     const viewport = Object.assign(new EventTarget(), {height: 510, width: 393, offsetTop: 0, offsetLeft: 0});
     vi.stubGlobal('visualViewport', viewport);
@@ -780,6 +842,30 @@ describe('media folder dialog', () => {
         expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true');
         expect(parentField().value).toBe(parent);
         expect(folderName().value).toBe(name);
+        expect(vault.createFolder).not.toHaveBeenCalled();
+    });
+
+    it('keeps the parent-warning row state aligned with the existing aria-invalid lifecycle on retry', async () => {
+        const {entries, addFolder, open, vault} = fixture();
+        open();
+        await openCreate();
+        parentField().value = 'Cinema';
+        const original = entries.get('Cinema')!;
+        addFolder('Cinema');
+        type(folderName(), 'New series');
+        submit();
+        await vi.waitFor(() => expect(parentField().getAttribute('aria-invalid')).toBe('true'));
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(true);
+        // Without an edit, the previous parent aria-invalid stays present even if the vault's problem changes.
+        entries.set('Cinema', original);
+        addFolder('Cinema/New series');
+        submit();
+        await vi.waitFor(() => expect(folderName().getAttribute('aria-invalid')).toBe('true'));
+        expect(parentField().getAttribute('aria-invalid')).toBe('true');
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(true);
+        type(folderName(), 'New');
+        expect(parentField().hasAttribute('aria-invalid')).toBe(false);
+        expect(query('.setup-create').classList.contains('setup-parent-invalid')).toBe(false);
         expect(vault.createFolder).not.toHaveBeenCalled();
     });
 

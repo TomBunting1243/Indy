@@ -58,6 +58,25 @@ it.each([
         expect(getComputedStyle(modal.querySelector('textarea')!).height).toBe('56px');
         expect(getComputedStyle(modal.querySelector('.modal-header')!).position).not.toBe('absolute');
         const closeStyle = getComputedStyle(close).cssText;
+        // The upper row suppresses only the title's paint, keeping its original layout and accessible title/count.
+        const titleLayout = () => {
+            const box = getComputedStyle(title);
+            return [box.display, box.position, box.width, box.height];
+        };
+        const normalTitleLayout = titleLayout();
+        const accessibleTitle = () => {
+            expect(getComputedStyle(title).visibility).toBe('visible');
+            expect(getComputedStyle(title).display).not.toBe('none');
+            expect(title.closest('[aria-hidden="true"], [hidden], [inert]')).toBeNull();
+            expect(title.textContent).toBe('Have you seen these? 1 of 1');
+            expect(titleLayout()).toEqual(normalTitleLayout);
+        };
+        const visibleTitle = () => {
+            accessibleTitle();
+            expect(getComputedStyle(title).opacity).toBe('1');
+            expect(getComputedStyle(title).pointerEvents).not.toBe('none');
+        };
+        visibleTitle();
         modal.style.setProperty('--library-note-upper-top', '8px');
         modal.style.setProperty('--library-note-close-space', '70px');
         modal.classList.add('library-note-above-notices');
@@ -68,8 +87,9 @@ it.each([
         expect(getComputedStyle(footer).insetInlineEnd).toBe('var(--library-note-close-space)');
         expect(getComputedStyle(content).insetInlineEnd).toContain('var(--library-note-close-space)');
         expect(getComputedStyle(grabber).visibility).toBe('hidden');
-        expect(getComputedStyle(title).clipPath).toBe('inset(50%)');
-        expect(getComputedStyle(title).visibility).toBe('visible');
+        accessibleTitle();
+        expect(getComputedStyle(title).opacity).toBe('0');
+        expect(getComputedStyle(title).pointerEvents).toBe('none');
         expect(getComputedStyle(close).cssText).toBe(closeStyle);
         expect(getComputedStyle(area.parentElement!).paddingBlock).toBe('0px');
         if (kind === 'library-seen') expect(getComputedStyle(page).scrollPaddingBlock).toBe('0px');
@@ -77,9 +97,15 @@ it.each([
             expect(getComputedStyle(el).height).toBe('44px');
             expect(getComputedStyle(el).fontSize).toBe('16px');
         }
+        modal.classList.remove('library-sheet-compact');
+        visibleTitle();
+        modal.classList.add('library-sheet-compact');
+        accessibleTitle();
+        expect(getComputedStyle(title).opacity).toBe('0');
+        expect(getComputedStyle(title).pointerEvents).toBe('none');
         modal.classList.remove('library-note-above-notices');
         expect(getComputedStyle(grabber).visibility).toBe('visible');
-        expect(getComputedStyle(title).clipPath).not.toBe('inset(50%)');
+        visibleTitle();
         expect(getComputedStyle(area).height).toBe('56px');
         area.focus();
         modal.classList.remove('library-note-beside-actions');

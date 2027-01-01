@@ -34,7 +34,7 @@ export function openSearchPlaylist(source: SnapshotSource, name: string, filter?
     const id = 'library-search-playlist-' + ++sequence;
     const heading = 'Create playlist';
     // Share the setup dialog's scrolling body, keyboard sizing and safe-area footer.
-    const dialog = doc.body.createEl('dialog', {cls: 'library-media-folder-dialog library-kit library-ui library-search-playlist', attr: {'aria-labelledby': id}});
+    const dialog = doc.body.createEl('dialog', {cls: 'library-media-folder-dialog library-kit library-ui library-search-playlist setup-form-frame', attr: {'aria-labelledby': id}});
     const content = dialog.createDiv('setup-content');
     content.createDiv('setup-head').createEl('h2', {text: heading, attr: {id}});
     const body = content.createDiv('setup-scroll');

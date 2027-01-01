@@ -248,6 +248,7 @@ export class TvPlaylistAddPicker extends MobileSuggestModal<TFile> {
         } else header.createSpan({text: 'Add shows from your TV library.'});
         header.createEl('button', {text: created ? 'Skip' : 'Close', attr: {type: 'button'}}).addEventListener('click', () => {this.picked = true; this.close();});
         this.modalEl.prepend(header);
+        this.modalEl.addClass('has-playlist-add-header');
     }
     getSuggestions(raw: string): TFile[] {
         const query = raw.trim();

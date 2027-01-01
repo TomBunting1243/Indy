@@ -169,12 +169,14 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         if (!busy) leave();
     }, {signal: lifetime.signal});
 
-    function frame(title: string, back: () => void) {
+    function frame(title: string, back: () => void, layout: 'default' | 'picker' | 'create' = 'default') {
         leave = back;
         frameEvents.abort();
         frameEvents = new Controller();
         const {signal} = frameEvents;
         content.empty();
+        content.setAttr('data-setup-layout', layout);
+        dialog.toggleClass('setup-form-frame', layout === 'create');
         dialog.removeAttribute('aria-describedby');
         announcement.empty();
         const header = content.createDiv('setup-head');
@@ -183,7 +185,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         dismiss.setAttr('aria-label', 'Close');
         const body = content.createDiv('setup-scroll');
         heading.focus();
-        return {body, heading, dismiss, signal};
+        return {body, header, heading, dismiss, signal};
     }
 
     function footer() { return content.createDiv('setup-foot'); }
@@ -195,8 +197,10 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
     function cancelDraft() {
         if (busy) return;
         if (!dirty()) return close({kind: 'cancelled'});
-        const {signal, body, heading} = frame('Discard unsaved folder choices?', () => review());
+        const {signal, body, header, heading} = frame('Discard unsaved folder choices?', () => review());
         if (document.body.classList.contains('is-mobile')) {
+            header.addClass('setup-dismiss-only');
+            body.addClass('setup-scroll-discard');
             const message = body.createDiv('setup-discard');
             message.append(heading);
             const description = message.createEl('p', {text: 'Folders you created will stay in your vault.', attr: {id: id + '-discard'}});
@@ -431,7 +435,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
         if (!ownerActive()) return;
         const medium = media[i];
         const back = () => review(i, '', true);
-        const {body, heading, signal} = frame('Choose a folder for ' + medium.name, back);
+        const {body, heading, signal} = frame('Choose a folder for ' + medium.name, back, 'picker');
         const listId = id + '-options';
         const roster: FolderChoice[] = [];
         let paths: FolderChoice[] = [];
@@ -668,9 +672,9 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
     }
 
     function createForm(i: number, roster: readonly FolderChoice[], back: () => void) {
-        const {body, dismiss, signal} = frame('Create folder', back);
+        const {body, dismiss, signal} = frame('Create folder', back, 'create');
         body.createEl('p', {cls: 'setup-intro', text: 'Indy creates the folder immediately. It stays in your vault if you cancel. Save folders links it to this collection.'});
-        const form = body.createEl('form', {cls: 'setup-create', attr: {id: id + '-create-form'}});
+        const form = body.createEl('form', {cls: 'setup-create setup-create-folder', attr: {id: id + '-create-form'}});
         const parentId = id + '-parent';
         const nameId = id + '-name';
         form.createEl('label', {text: 'Parent folder', attr: {for: parentId}});
@@ -701,6 +705,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             error.empty();
             name.removeAttribute('aria-invalid');
             parent.removeAttribute('aria-invalid');
+            form.removeClass('setup-parent-invalid');
         }
 
         async function create() {
@@ -749,6 +754,7 @@ export function mountMediaFolderDialog(host: HTMLElement, options: MediaFolderDi
             const control = parentIssue ? parent : name;
             error.setText(result.problem === 'overlap' ? overlapMessage(medium, result.medium) : messages[result.problem]);
             control.setAttr('aria-invalid', 'true');
+            form.toggleClass('setup-parent-invalid', parent.getAttribute('aria-invalid') === 'true');
             control.focus();
             // Submitting with Enter can leave the invalid field focused.
             refreshViewport?.();

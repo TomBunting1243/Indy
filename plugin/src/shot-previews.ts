@@ -17,9 +17,7 @@ export function closeOnlyShots({cancel, primary, destination}: ShotControls, mes
 /** Keep the original buttons in place as lazy previews settle. Loading one
  * image must not enable other tiles or rebuild the current selection. */
 export function shotPreviews(grid: HTMLElement, kind: 'stills' | 'screenshots', total: number, controls: ShotControls) {
-    const status = grid.ownerDocument.createElement('div');
-    status.className = 'library-shots-status';
-    status.setAttribute('role', 'status');
+    const status = grid.ownerDocument.defaultView!.createDiv({cls: 'library-shots-status', attr: {role: 'status'}});
     grid.after(status);
     let failed = 0;
     return (tile: HTMLButtonElement, url: string) => {

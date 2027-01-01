@@ -1,5 +1,11 @@
-const tmdbCreditSource = require("./tmdb-credit-source");
-const { searchProblem, addProblem } = require("./JackMediaServices");
+import tmdbCreditSource from "./tmdb-credit-source.js";
+import mediaServices from "./JackMediaServices.js";
+import { catalogImageUrl } from "../../src/catalog-image.ts";
+import { displayStatus, statusLine } from "../../src/display-format.ts";
+import playlistMethods from "./playlist-session.js";
+import addDetails from "./add-details.js";
+
+const { searchProblem, addProblem } = mediaServices;
 /*
  * movieAddLens — Add Movie sheet.
  *
@@ -16,13 +22,13 @@ const { searchProblem, addProblem } = require("./JackMediaServices");
  *   await tp.user.movieAddLens(tp, { targetStatus: "Queue" })
  */
 
-const { catalogImageUrl } = require("../../src/catalog-image.ts");
-const { displayStatus, statusLine } = require("../../src/display-format.ts");
+
+
 
 const DESTINATIONS = ["Queue", "Backlog", "Index", "Completed"];
 
-const { playlistSession, existingTitle } = require("./playlist-session");
-const { calendarDate, tmdbScore, score100 } = require("./add-details");
+const { playlistSession, existingTitle } = playlistMethods;
+const { calendarDate, tmdbScore, score100 } = addDetails;
 
 // Keep printed words intact when a TMDB filter becomes a chip or the query
 // seeds Title. Follow JackLens word boundaries, leaving filter recognition to it.
@@ -576,7 +582,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
 
 
         const { attachQuickDates, finishIdentity } = movieAddLens;
-        const { Setting, DropdownComponent, ToggleComponent, TextAreaComponent } = obsidian;
+        const { Setting } = obsidian;
         const SettingGroup = obsidian.SettingGroup;
         const todayIso = () => window.moment().format("YYYY-MM-DD");
         // Refreshed rows for the same note keep their draft. A replacement at its path starts clean.
@@ -1421,4 +1427,4 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
     }
 }
 
-module.exports = movieAddLens;
+export default movieAddLens;

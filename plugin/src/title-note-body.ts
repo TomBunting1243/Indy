@@ -71,16 +71,24 @@ function details(host: HTMLElement, facts: TitleFact[], options: TitleNoteOption
                 const dispose = linkMovieGenres(value, options.file, () => open, options.current);
                 if (dispose) options.scope.register(dispose);
                 const button = value.querySelector('button');
-                if (button) icon(button, 'chevron-right');
+                if (button) {
+                    value.addClass('title-genre-action');
+                    icon(button, 'chevron-right');
+                }
             }
         } else if (fact.url) {
-            const a = item.createEl('dd').createEl('a', {text: fact.value, cls: 'external-link',
+            const a = item.createEl('dd', {cls: 'title-link-value'}).createEl('a', {text: fact.value, cls: 'external-link',
                 attr: {href: fact.url, target: '_blank', rel: 'noopener noreferrer'}});
+            if (fact.paired) list.addClass('title-pairs-with-link');
             icon(a, 'arrow-up-right');
             options.scope.registerDomEvent(a, 'click', event => {
                 if (!options.current()) event.preventDefault();
             });
         } else item.createEl('dd', {text: fact.value});
+    }
+    const first = list.firstElementChild;
+    if (first?.classList.contains('title-pair') && !first.nextElementSibling?.classList.contains('title-pair')) {
+        first.classList.add('title-single-pair');
     }
     if (options.kind === 'movie') registerGeneratedMovieDetails(list, options.current);
 }
@@ -101,8 +109,7 @@ export function mountTitleNoteBody(root: HTMLElement, options: TitleNoteOptions)
         mounted.delete(root);
         return;
     }
-    const body = root.ownerDocument.createElement('div');
-    body.className = 'library-title-body library-kit fd';
+    const body = root.ownerDocument.defaultView!.createDiv({cls: 'library-title-body library-kit fd'});
     if (showEvents) {
         const host = section(body, model.historyLabel);
         if (kind === 'movie') watches(host, model.events);

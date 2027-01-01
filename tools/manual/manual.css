@@ -79,7 +79,7 @@ a:focus-visible, summary:focus-visible, input:focus-visible, [tabindex="0"]:focu
   border-radius: .5rem;
 }
 #manual-search::placeholder { color: var(--muted); opacity: 1; }
-.search-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.search-status { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; white-space: nowrap; }
 .search-results, .layout {
   width: min(var(--measure), 100% - 2 * var(--gutter));
   margin-inline: auto;
@@ -202,8 +202,8 @@ pre code { padding: 0; background: transparent; }
   :root { color-scheme: light; --paper: white; --ink: black; --muted: #333; --accent: #111; --line: #aaa; --subtle: transparent; }
   .site-header, .search-results, .sidebar, .pager, .toc, .skip-link { display: none; }
   .layout { display: block; padding: 0; }
-  article h1, article h2, article h3 { break-after: avoid; }
-  article img, tr { break-inside: avoid; }
+  article h1, article h2, article h3 { page-break-after: avoid; }
+  article img, tr { page-break-inside: avoid; }
   pre, .table-scroll { overflow: visible; white-space: pre-wrap; }
   .table-scroll { white-space: normal; }
   th, td, th:first-child, td:first-child { min-width: 0; }

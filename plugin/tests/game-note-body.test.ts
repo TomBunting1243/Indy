@@ -230,6 +230,31 @@ describe('Game note supplement', () => {
         }
     });
 
+    it('owns link-row spacing only for verified action buttons, including mixed values and a later unresolved redraw', () => {
+        const {root, m, draw, scope} = fixture('', {'My Copy': 'Cartridge', Developer: ['[[Companies/First|First]]', 'Co-developer'], Publisher: '[[Companies/Unknown|Unknown]]'});
+        const target = m.addFile('Companies/First.md', '') as unknown as TFile;
+        const resolve = vi.spyOn(m.app.metadataCache, 'getFirstLinkpathDest').mockImplementation(link => link === 'Companies/First' ? target : null);
+        const check = () => {
+            const rows = [...root.querySelectorAll('dl > div')];
+            for (const row of rows) expect(row.classList.contains('game-link-row')).toBe(Boolean(row.querySelector('button')));
+            return rows;
+        };
+        draw();
+        const previous = check();
+        expect(previous.filter(row => row.classList.contains('game-link-row'))).toHaveLength(1);
+        expect(previous.find(row => row.classList.contains('game-link-row'))?.textContent).toContain('Co-developer');
+        expect(previous.some(row => row.textContent?.includes('Unknown') && !row.classList.contains('game-link-row'))).toBe(true);
+        expect(root.querySelector('button')?.textContent).toBe('First');
+        resolve.mockReturnValue(null);
+        draw();
+        expect(previous.every(row => !row.isConnected)).toBe(true);
+        expect(check().filter(row => row.classList.contains('game-link-row'))).toHaveLength(0);
+        expect(root.textContent).toContain('First');
+        expect(m.writes).toEqual([]);
+        scope.unload();
+        expect(root.children).toHaveLength(0);
+    });
+
     it('keeps a single current mount, retires its links and refuses a replaced target', () => {
         const {m, root, input, scope, draw} = fixture('', {'My Copy': '[[Copies/Game|My cartridge]]'});
         const target = m.addFile('Copies/Game.md', '') as unknown as TFile;

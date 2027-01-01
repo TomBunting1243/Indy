@@ -1,10 +1,13 @@
-const tmdbCreditSource = require("./tmdb-credit-source");
-const { searchProblem, addProblem } = require("./JackMediaServices");
+import tmdbCreditSource from "./tmdb-credit-source.js";
+import mediaServices from "./JackMediaServices.js";
+import addDetails from "./add-details.js";
+
+const { searchProblem, addProblem } = mediaServices;
 /*
  * Bundled Add TV picker for the confirmed TV folder. Keep the initial choice
  * local. Only TemplaterCompat supplies the scoped host and authorized importer.
  */
-const { calendarDate, tmdbScore, previewIndex } = require("./add-details");
+const { calendarDate, tmdbScore, previewIndex } = addDetails;
 async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
     options ||= {};
     try {
@@ -576,11 +579,11 @@ async function scopedTvAddLens(tp, options, openScoped, tvAdd) {
         });
         if (options.pasted) onPaste(options.pasted, sheet, 60);
         return sheet;
-    } catch (error) {
+    } catch {
         console.error("Library: Add TV failed");
         new tp.obsidian.Notice("Couldn’t open Add TV. Check the TV folder in Indy settings.");
         return null;
     }
 }
 
-module.exports = scopedTvAddLens;
+export default scopedTvAddLens;

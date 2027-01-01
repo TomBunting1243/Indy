@@ -1,3 +1,8 @@
+import {articleURL, linkedArticle} from "../../src/title-article-link.ts";
+import {canonicalOpenLibraryKey} from "../../src/book-provider-identities.ts";
+import bookIdentifiers from "./bookIdentifiers.js";
+import {bookPageProgress, bookPagePercent, bookRecordedProgress} from "../../src/book-progress-model.ts";
+
 // Presentation only. The picker retains ownership of loading, selection and writes.
 // Keep the form outside these regions so a late reply never replaces a draft.
 const present = value => Array.isArray(value) ? value.length > 0 : Boolean(value);
@@ -27,9 +32,7 @@ function calendarDate(value, fallback = value) {
 
 // Build public destinations only from the displayed result and its proven
 // Library match. Neither arbitrary provider URLs nor note fields become hrefs.
-const {articleURL, linkedArticle} = require("../../src/title-article-link.ts");
-const {canonicalOpenLibraryKey} = require("../../src/book-provider-identities.ts");
-const {isbnKey} = require("./bookIdentifiers");
+const {isbnKey} = bookIdentifiers;
 const scalar = value => typeof value === "string" || Number.isSafeInteger(value) ? String(value).trim() : "";
 const unique = values => {
     const set = new Set(values.map(scalar).filter(Boolean));
@@ -164,7 +167,6 @@ function previewLinks(kind, row, item, details) {
     return [...exact, ...searches];
 }
 
-const {bookPageProgress, bookPagePercent, bookRecordedProgress} = require("../../src/book-progress-model.ts");
 const meaningful = value => /^(unknown( author)?|n\/a|null|undefined)$/iu.test(scalar(value)) ? "" : scalar(value);
 const cleanNames = values => [...new Set((values || []).map(meaningful).filter(Boolean))];
 const positive = value => /^[1-9]\d*$/u.test(scalar(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : 0;
@@ -439,4 +441,5 @@ function showFacts(body, details, kind, {facts, wide}, renderValue) {
     }
 }
 
-module.exports = {previewIndex, matchedBookLinks, previewLinks, identity, describe, showFacts, calendarDate, tmdbScore, score100};
+export {previewIndex, matchedBookLinks, previewLinks, identity, describe, showFacts, calendarDate, tmdbScore, score100};
+export default {previewIndex, matchedBookLinks, previewLinks, identity, describe, showFacts, calendarDate, tmdbScore, score100};

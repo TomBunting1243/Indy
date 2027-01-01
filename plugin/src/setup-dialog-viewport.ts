@@ -4,7 +4,7 @@ export function bindSetupDialogViewport(dialog: HTMLDialogElement, signal: Abort
     const doc = dialog.ownerDocument, win = doc.defaultView, viewport = win?.visualViewport;
     if (!win || !viewport || !doc.body.classList.contains('is-mobile')) return;
     const folder = dialog.matches('.library-media-folder-dialog:not(.library-search-playlist)');
-    const createField = 'form.setup-create:has(> .setup-destination) > :is(input, select)';
+    const createField = 'form.setup-create-folder > :is(input, select)';
     let frame = 0;
     function update() {
         frame = 0;

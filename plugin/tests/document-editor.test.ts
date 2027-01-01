@@ -162,6 +162,46 @@ it('reveals the field and correction when the portrait writing wrapper has no bo
     }
 });
 
+it('uses the Obsidian cross-window check for an adopted textarea, not the modal window constructor', () => {
+    document.body.classList.add('is-mobile');
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const foreign = frame.contentWindow! as Window & typeof globalThis;
+    installObsidianDom(foreign);
+    const {editor,root} = setup();
+    const row = root.querySelector('.modal-content')!.appendChild(document.createElement('div'));
+    const area = foreign.document.createElement('textarea');
+    row.append(area); // adoption changes ownerDocument, not the original constructor realm.
+    expect(area.ownerDocument).toBe(document);
+    expect(area instanceof HTMLTextAreaElement).toBe(false);
+    expect(area instanceof foreign.HTMLTextAreaElement).toBe(true);
+    // Host Node.instanceOf uses constructor identity across window adoption.
+    const crossWindow = vi.fn((type: typeof HTMLTextAreaElement) => type === HTMLTextAreaElement && area instanceof foreign.HTMLTextAreaElement);
+    Object.defineProperty(area,'instanceOf',{value:crossWindow,configurable:true});
+    const exposed=editor as unknown as {
+        revealFieldRow(row:HTMLElement,field:HTMLElement):unknown;
+        writingCaret(area:HTMLTextAreaElement,signal:AbortSignal):()=>void;
+        handlers?: AbortController;
+    };
+    // jsdom checks AbortSignal identity in the node's original realm; use
+    // that realm for this adopted synthetic control, and restore the editor.
+    const previousHandlers=exposed.handlers, adoptedHandlers=new foreign.AbortController();
+    exposed.handlers=adoptedHandlers;
+    const caret=vi.spyOn(exposed,'writingCaret').mockReturnValue(vi.fn());
+    try {
+        exposed.revealFieldRow(row,area);
+        expect(crossWindow).toHaveBeenCalledExactlyOnceWith(HTMLTextAreaElement);
+        expect(caret).toHaveBeenCalledOnce();
+        expect(caret.mock.calls[0][0]).toBe(area);
+    } finally {
+        caret.mockRestore();
+        adoptedHandlers.abort();
+        exposed.handlers=previousHandlers;
+        editor.close();
+        frame.remove();
+        document.body.classList.remove('is-mobile');
+    }
+});
+
 it('keeps the last writing line visible after keyboard resize without moving a reader or selection', () => {
     const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
     let resize!: () => void;

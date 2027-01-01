@@ -22,7 +22,7 @@
 /* Add theater: one field and its Search, the results as a list under it, one primary action. The sheet keeps its size while
    results arrive, so nothing moves under the pointer; on a phone the close button is the way out, so Cancel goes. */
 .modal .library-theater-search-row,.is-mobile .modal .library-theater-search-row{flex-direction:row;align-items:center;margin:0;padding:0;border:0;width:auto}
-.library-theater-search-row>.setting-item-info{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.library-theater-search-row>.setting-item-info{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 .is-mobile .modal .library-theater-search-row>.setting-item-control,.library-theater-search-row>.setting-item-control{flex:1 1 auto;width:auto;min-width:0;margin:0;gap:8px;flex-wrap:nowrap}
 .modal .library-theater-search-row .search-input-container{flex:1 1 0;width:auto;min-width:0;margin:0}
 .modal .library-theater-search-row .search-input-container input{width:100%}

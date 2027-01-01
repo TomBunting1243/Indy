@@ -10,10 +10,7 @@ type Attributes = Record<string, string | number>;
 
 export function vector(parent: Element) {
     function add<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Attributes) {
-        const node = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
-        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
-        parent.appendChild(node);
-        return node;
+        return parent.createSvg(tag, {attr: attributes});
     }
     return {
         add,

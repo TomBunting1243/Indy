@@ -33,7 +33,7 @@ export function guideFinish(parent: HTMLElement, ctx: GuideContext, spec: Finish
 
 /** JackPicker owns the footer and the wide preview. Attach only the relevant finish content. */
 export function pickerWatchFields(parent: HTMLElement, spec: FinishSpec, compact: boolean): FinishScreen {
-    const host = parent.ownerDocument.createElement('div');
+    const host = parent.ownerDocument.defaultView!.createDiv();
     const contentEl = host.createDiv({cls: 'library-add-watch'});
     const screen = finishModal({modalEl: host, contentEl, setTitle() { /* JackPicker owns the step title. */ }},
         {quickDates: attachQuickDates}, {...spec, labelFields: true, image: compact ? embedded(spec.image) : undefined, onPrimary: undefined});

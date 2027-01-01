@@ -67,7 +67,7 @@ body.is-mobile .prompt.library-mobile-sheet:is(.library-playlist-add,.library-pl
 
 /* TV alone places a Close/Skip row above results. Leave the middle of
    that row free for the grabber and keep a full result above the input. */
-body.is-mobile .prompt.library-mobile-sheet.library-sheet-short.library-playlist-add:has(> .library-playlist-add-header) {
+body.is-mobile .prompt.library-mobile-sheet.library-sheet-short.library-playlist-add.has-playlist-add-header {
     padding-top: 12px;
     & > .prompt-results .suggestion-item.mod-complex {
         min-height: 44px;

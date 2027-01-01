@@ -1,16 +1,26 @@
-const wishlistChoices = require("./wishlist-choices");
-const { bookPressureMessage } = require("../../src/providers/book-pressure.ts");
-const { searchProblem, addProblem } = require("./JackMediaServices");
-const { displayStatus } = require("../../src/display-format.ts");
-const { isbnKey, descriptionText } = require("./bookIdentifiers");
-const { editionRow, enrichEdition, namedAuthors, readableSubjects, googleVolumeRow, sameGoogleEdition } = require("./bookSearchProvider");
-const {canonicalGoogleBooksIdFromUrl, pinnedGoogleBook} = require("../../src/book-provider-identities.ts");
-const writeOwnedBooks = require("./bookAddOwned");
-const {showGoogleBooksBrand} = require("../../src/google-books-brand.ts");
-const {matchedBookLinks} = require("./add-details");
+import wishlistChoices from "./wishlist-choices.js";
+import { bookPressureMessage } from "../../src/providers/book-pressure.ts";
+import mediaServices from "./JackMediaServices.js";
+import { displayStatus } from "../../src/display-format.ts";
+import bookIdentifiers from "./bookIdentifiers.js";
+import bookSearchProvider from "./bookSearchProvider.js";
+import {canonicalGoogleBooksIdFromUrl, pinnedGoogleBook} from "../../src/book-provider-identities.ts";
+import writeOwnedBooks from "./bookAddOwned.js";
+import {showGoogleBooksBrand} from "../../src/google-books-brand.ts";
+import addDetails from "./add-details.js";
+import playlistMethods from "./playlist-session.js";
+
+const { searchProblem, addProblem } = mediaServices;
+
+const { isbnKey, descriptionText } = bookIdentifiers;
+const { editionRow, enrichEdition, namedAuthors, readableSubjects, googleVolumeRow, sameGoogleEdition } = bookSearchProvider;
+
+
+
+const {matchedBookLinks} = addDetails;
 
 /* Packaged Add Book sheet. Mutations and their Undo are owned by the Book writer. */
-const { playlistSession, existingTitle } = require("./playlist-session");
+const { playlistSession, existingTitle } = playlistMethods;
 
 // Keep raw words (including quoted phrases) together. Only the real Lens decides
 // which key/value spans are filters, including quoted and comma-separated values.
@@ -807,4 +817,4 @@ async function bookAddLens(tp, options = {}, openScope) {
     }
 }
 
-module.exports = bookAddLens;
+export default bookAddLens;

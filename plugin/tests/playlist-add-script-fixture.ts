@@ -1,8 +1,15 @@
 import {vi, expect} from 'vitest';
-import {createRequire} from 'node:module';
+import addMediaScripts from '../vendor/add-media/index.js';
+import scopedTvAddLens from '../vendor/add-media/scopedTvAddLens.js';
+import JackMediaServices from '../vendor/add-media/JackMediaServices.js';
+import playlistSession from '../vendor/add-media/playlist-session.js';
 import {createMockApp, Notice} from './obsidian-mock';
-const requireBundle = createRequire(import.meta.url);
-export function load(name: string): any {return requireBundle('../vendor/add-media/index.js')[name] ?? requireBundle('../vendor/add-media/' + name + '.js');}
+const auxiliary = {scopedTvAddLens, JackMediaServices, 'playlist-session': playlistSession};
+export function load(name: string): any {
+    const script = addMediaScripts[name] ?? auxiliary[name as keyof typeof auxiliary];
+    if (!script) throw new Error('Unknown bundled Add test script: ' + name);
+    return script;
+}
 export function fixture(medium: 'movie' | 'book' | 'game', playlist: boolean, deferred = false, native?: (app: any) => any, nativeSelection = false) {
     const m = createMockApp(), jobs: any[] = [];
     const file = m.addFile('Library/Movies/New.md', 'new');

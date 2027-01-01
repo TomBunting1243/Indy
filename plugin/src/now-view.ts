@@ -125,9 +125,14 @@ function patchRow<Row extends NowRow>(node: RowNode<Row>, data: Row, present?: (
  if (signature === node.signature) return;
  node.signature = signature;
  if (!previous || previous.cover !== data.cover || !data.cover && previous.glyph !== data.glyph) {
+  const showGlyph = () => {
+   setIcon(node.tile, node.data.glyph);
+   node.tile.toggleClass('has-svg', Boolean(node.tile.querySelector(':scope > svg')));
+  };
   node.tile.empty();
-  if (data.cover) {const image = node.tile.createEl('img', {attr: {src: data.cover, alt: '', loading: 'lazy'}});image.onerror = () => {if (image.parentElement !== node.tile) return;node.tile.empty();setIcon(node.tile, node.data.glyph);};}
-  else setIcon(node.tile, data.glyph);
+  node.tile.removeClass('has-svg');
+  if (data.cover) {const image = node.tile.createEl('img', {attr: {src: data.cover, alt: '', loading: 'lazy'}});image.onerror = () => {if (image.parentElement !== node.tile) return;node.tile.empty();showGlyph();};}
+  else showGlyph();
  }
  if (!previous || previous.title !== data.title || previous.year !== data.year) {node.heading.setText(data.title);if (data.year) node.heading.createSpan({cls: 'library-now-year', text: ' ' + str(data.year)});}
  if (!previous || previous.signals?.favorite !== data.signals?.favorite || previous.signals?.downloaded !== data.signals?.downloaded) {
@@ -156,7 +161,11 @@ function renderNowRecent(root:HTMLElement,deps:NowDependencies):HTMLElement|null
 
 function queueControls<Row extends NowRow>(node: GroupNode<Row>, group: NowGroup<Row>, children: HTMLElement[]): void {
  const shown = group.rows.length, total = group.total ?? shown;
- node.count ??= node.el.querySelector<HTMLElement>('.library-now-section-title')!.createSpan({cls: 'library-now-queue-count'});
+ if (!node.count) {
+  const title = node.el.querySelector<HTMLElement>('.library-now-section-title')!;
+  node.count = title.createSpan({cls: 'library-now-queue-count'});
+  title.addClass('has-queue-count');
+ }
  const count = shown < total ? `${shown} of ${total}` : String(total);
  node.count.setText(total ? count + (group.pending ? ' so far' : '') : '');
  const step = Math.min(queueStep, total - shown);
