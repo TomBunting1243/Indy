@@ -394,8 +394,8 @@ export default class LibraryPlugin extends Plugin {
         };
         const {modules, queueJournal, bridge} = startCore(this);
         registerHubViews(this, {current, bridge, modules, queueJournal, readBookFolders: () => this.readMediaFolderRevision()});
-        const {autoHeader, autoHeaderExtension, needsLibrary} = registerPageChrome(this);
-        const {images, companies} = registerPageWidgets(this, {autoHeader, needsLibrary});
+        const {autoHeader, autoHeaderExtension, needsLibrary, noteLegacyDraw, priorExplicitSection} = registerPageChrome(this);
+        const {images, companies} = registerPageWidgets(this, {autoHeader, needsLibrary, noteLegacyDraw, priorExplicitSection});
         let hubsVerified = false;
         const setSectionCommands = registerHubSectionCommands(this, this.app);
         this.refreshSectionCommands = () => {

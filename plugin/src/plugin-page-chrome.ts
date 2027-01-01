@@ -26,7 +26,7 @@ import {hubTitleProcessor} from './hub-title';
 import {isTheaterFile} from './theater-model';
 import {openWatchTheater} from './plugin-deps';
 import type * as TheaterChunk from './theater';
-import {beforeMarkdownLoad, editorViewOf} from './host-seams';
+import {beforeMarkdownLoad, editorViewOf, readingContainer} from './host-seams';
 import type LibraryPlugin from './main';
 import {explicitLayoutCached, explicitLayoutInEditor, explicitLayoutInView, explicitLayoutSource, loadedLayoutSource} from './explicit-layout';
 
@@ -260,65 +260,112 @@ export function registerPageChrome(plugin: LibraryPlugin) {
             classesBeforeLoad(plugin.app, view, file, eligible(file));
         })
     );
-    const layoutModes = new WeakMap<obsidian.MarkdownView, {file: obsidian.TFile; explicit: boolean}>();
+    type LayoutMode = {file: obsidian.TFile; path: string; explicit: boolean; legacyDrawn?: boolean};
+    const layoutModes = new Map<obsidian.MarkdownView, LayoutMode>();
     const pending = new Map<obsidian.MarkdownView, {timer?: number; observer: MutationObserver; check(): boolean}>();
     const cancelLayout = (view: obsidian.MarkdownView) => {
         const wait = pending.get(view);
         if (wait) {window.clearTimeout(wait.timer); wait.observer.disconnect(); pending.delete(view);}
+    };
+    const remember = (view: obsidian.MarkdownView, file: obsidian.TFile) => {
+        layoutModes.set(view, {file, path: file.path, explicit: explicitLayoutInView(plugin.app, view, file)});
+    };
+    const converge = (view: obsidian.MarkdownView, previous: LayoutMode, explicit: boolean, cached: boolean) => {
+        const {file, path} = previous;
+        const check = (): boolean => {
+            if (pending.get(view) !== wait) return true;
+            if (plugin.disposed || layoutModes.get(view) !== previous || view.file !== file || file.path !== path || plugin.app.vault.getFileByPath(path) !== file || view.getMode() !== 'preview') {cancelLayout(view); return true;}
+            // Don't consume a transition while this retained pane still has
+            // old bytes or is detached. A later native DOM/layout update can
+            // complete it even after the short initial retry window.
+            const text = loadedLayoutSource(view, file);
+            if (!view.containerEl.isConnected || !text || explicitLayoutSource(text, cached || previous.explicit) !== explicit
+                || explicit && previous.legacyDrawn && !explicitLayoutSource(text)) return false;
+            cancelLayout(view);
+            previous.explicit = explicit;
+            previous.legacyDrawn = false;
+            const preview = view.previewMode;
+            const scroll = preview?.getScroll?.();
+            autoHeader.updatePresentation(view, file);
+            // Reconcile automatic footer ownership after this exact
+            // retained pane converges, without dirtying other bodies.
+            plugin.refreshNoteBodies?.(true);
+            preview?.rerender(true);
+            if (scroll !== undefined && view.file === file && view.previewMode === preview) preview.applyScroll(scroll);
+            return true;
+        };
+        const wait = {observer: new MutationObserver(check), check, timer: undefined as number | undefined};
+        pending.set(view, wait);
+        wait.observer.observe(view.containerEl, {childList: true, subtree: true});
+        const poll = (tries: number) => {if (!check() && tries) wait.timer = window.setTimeout(() => poll(tries - 1), 50);};
+        poll(40);
+    };
+    const knownReadingOwner = (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile, detached = false) => {
+        const host = el.isConnected ? el : detached ? (ctx as obsidian.MarkdownPostProcessorContext & {containerEl?: HTMLElement}).containerEl : undefined;
+        if (!host?.isConnected || file.path !== ctx.sourcePath || plugin.app.vault.getFileByPath(file.path) !== file) return;
+        for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
+            if (!(view instanceof obsidian.MarkdownView) || view.file !== file || view.getMode() !== 'preview') continue;
+            const previous = layoutModes.get(view), reading = readingContainer(view);
+            if (previous?.file === file && previous.path === file.path && previous.explicit
+                && reading?.isConnected && reading.contains(host)) return {view, previous};
+        }
+    };
+    // A known opted-in pane keeps its own layout through ambiguous source/cache
+    // gaps, even if native Properties temporarily stops supplying the marker.
+    const priorExplicitSection = (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile) => {
+        const owner = knownReadingOwner(el, ctx, file, true);
+        if (!owner) return false;
+        const text = loadedLayoutSource(owner.view, file);
+        return !text || explicitLayoutSource(text, true);
+    };
+    // A pane can first report marked bytes, actually draw an older section,
+    // then receive marked bytes again. Remember actual legacy admission rather
+    // than re-latching from a property/layout notification or raw getter alone.
+    const noteLegacyDraw = (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile) => {
+        const owner = knownReadingOwner(el, ctx, file);
+        if (!owner || owner.previous.legacyDrawn) return;
+        const {view, previous} = owner, text = loadedLayoutSource(view, file);
+        if (!text || explicitLayoutSource(text, true)) return;
+        previous.legacyDrawn = true;
+        if (!pending.has(view) && explicitLayoutCached(plugin.app, file)) converge(view, previous, true, true);
     };
     const rememberLayout = () => {
         const active = new Set<obsidian.MarkdownView>();
         for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
             if (!(view instanceof obsidian.MarkdownView) || !view.file) continue;
             active.add(view);
-            if (layoutModes.get(view)?.file !== view.file) {
+            const previous = layoutModes.get(view);
+            if (previous?.file !== view.file || previous.path !== view.file.path) {
                 cancelLayout(view);
-                layoutModes.set(view, {file: view.file, explicit: explicitLayoutInView(plugin.app, view, view.file)});
-            } else pending.get(view)?.check();
+                remember(view, view.file);
+            } else {
+                if (view.getMode() !== 'preview') previous.legacyDrawn = false;
+                pending.get(view)?.check();
+            }
         }
-        for (const view of pending.keys()) if (!active.has(view)) cancelLayout(view);
+        for (const view of layoutModes.keys()) if (!active.has(view)) {cancelLayout(view); layoutModes.delete(view);}
     };
-    plugin.register(() => {for (const view of pending.keys()) cancelLayout(view);});
+    plugin.register(() => {for (const view of pending.keys()) cancelLayout(view); layoutModes.clear();});
     plugin.registerEvent(plugin.app.workspace.on('layout-change', rememberLayout));
     plugin.registerEvent(plugin.app.workspace.on('file-open', rememberLayout));
     plugin.registerEvent(plugin.app.metadataCache.on('changed', (file, data) => {
         const cached = explicitLayoutCached(plugin.app, file);
         for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
             if (!(view instanceof obsidian.MarkdownView) || view.file !== file) continue;
-            cancelLayout(view);
             const previous = layoutModes.get(view);
-            const explicit = typeof data === 'string' ? explicitLayoutSource(data, cached || previous?.file === file && previous.explicit) : cached;
-            if (previous?.file !== file || view.getMode() !== 'preview') {
-                layoutModes.set(view, {file, explicit: explicitLayoutInView(plugin.app, view, file)});
+            const same = previous?.file === file && previous.path === file.path;
+            const explicit = typeof data === 'string' ? explicitLayoutSource(data, cached || same && previous.explicit) : cached;
+            // A malformed intermediate update cannot settle a dirty, previously
+            // explicit owner. Keep the last admitted evidence and pending target.
+            if (same && view.getMode() === 'preview' && explicit && previous.legacyDrawn
+                && typeof data === 'string' && !explicitLayoutSource(data)) continue;
+            cancelLayout(view);
+            if (!same || view.getMode() !== 'preview') {
+                remember(view, file);
                 continue;
             }
-            if (previous.explicit === explicit) continue;
-            const path = file.path;
-            const check = (): boolean => {
-                if (pending.get(view) !== wait) return true;
-                if (plugin.disposed || view.file !== file || file.path !== path || plugin.app.vault.getFileByPath(path) !== file || view.getMode() !== 'preview') {cancelLayout(view); return true;}
-                // Don't consume a transition while this retained pane still has
-                // old bytes or is detached. A later native DOM/layout update can
-                // complete it even after the short initial retry window.
-                const text = loadedLayoutSource(view, file);
-                if (!view.containerEl.isConnected || !text || explicitLayoutSource(text, cached || previous.explicit) !== explicit) return false;
-                cancelLayout(view);
-                previous.explicit = explicit;
-                const preview = view.previewMode;
-                const scroll = preview?.getScroll?.();
-                autoHeader.updatePresentation(view, file);
-                // Reconcile automatic footer ownership after this exact
-                // retained pane converges, without dirtying other bodies.
-                plugin.refreshNoteBodies?.(true);
-                preview?.rerender(true);
-                if (scroll !== undefined && view.file === file && view.previewMode === preview) preview.applyScroll(scroll);
-                return true;
-            };
-            const wait = {observer: new MutationObserver(check), check, timer: undefined as number | undefined};
-            pending.set(view, wait);
-            wait.observer.observe(view.containerEl, {childList: true, subtree: true});
-            const poll = (tries: number) => {if (!check() && tries) wait.timer = window.setTimeout(() => poll(tries - 1), 50);};
-            poll(40);
+            if (previous.explicit === explicit && !(explicit && previous.legacyDrawn)) continue;
+            converge(view, previous, explicit, cached);
         }
     }));
     rememberLayout();
@@ -337,7 +384,7 @@ export function registerPageChrome(plugin: LibraryPlugin) {
         const file = plugin.settings.plainMarkdown && plugin.app.vault.getFileByPath(path);
         return !file || !plainMediaPage(plugin, file);
     };
-    return {autoHeader, autoHeaderExtension, needsLibrary};
+    return {autoHeader, autoHeaderExtension, needsLibrary, noteLegacyDraw, priorExplicitSection};
 }
 
 /** Loading, external settings snapshots and successful local edits converge here.

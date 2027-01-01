@@ -11,6 +11,7 @@ export interface SectionReadiness {
     wait(onRuntime?: () => void): Promise<boolean>;
     active(): boolean;
     readSelection?(): MediaFolderRevision;
+    beforeDraw?(el: HTMLElement, ctx: MarkdownPostProcessorContext): boolean;
 }
 
 /** Section text can precede the metadata cache. An invalid declaration is not a missing one. */
@@ -120,7 +121,7 @@ export function readySections(process: SectionProcessor, readiness: SectionReadi
             if (selectedBook) {
                 if (!selectedBook.current()) {pending.delete(el); return;}
                 section.stamp();
-            }
+            } else if (readiness.beforeDraw?.(el, ctx) === false) return;
             await run();
         }, () => prepare?.(el, ctx));
     };

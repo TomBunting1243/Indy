@@ -190,6 +190,43 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
                 '<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Year</td><td>2020</td></tr></tbody></table>');
         };
         const rerender = vi.fn(() => {scroll = 0; draw();});
+        // Host-driven source replacement is separate from metadata and preview
+        // reconstruction. The retained section can stay on an older generation
+        // after the pane's getter has already advanced to the saved source.
+        const hostReadingSource = (next: string, render = true, layout = true) => {
+            expect(live).toBe(false);
+            retained = undefined;
+            text = next;
+            if (render) draw();
+            if (layout) m.emit('layout-change');
+        };
+        const hostDetachedDraw = (attach = true) => {
+            expect(live).toBe(false);
+            const el = document.createElement('div');
+            el.innerHTML = '<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Year</td><td>2020</td></tr></tbody></table>';
+            const source = text, lineStart = source.split('\n').indexOf('| Field | Value |');
+            expect(el.isConnected).toBe(false);
+            const ctx = {docId: file.path, sourcePath: file.path, frontmatter:fields.get(file.path), containerEl: sizer,
+                getSectionInfo: () => ({text:source, lineStart, lineEnd:lineStart+3}),
+                addChild: (child: Component) => {child.load(); children.push(child);}} as unknown as MarkdownPostProcessorContext;
+            for (const process of processors) void process(el,ctx);
+            if (attach) section.appendChild(el);
+            return el;
+        };
+        const hostParkedDraw = (next: string) => {
+            expect(live).toBe(false);
+            text = next;
+            const parked = content.createDiv({cls:'markdown-source-view is-live-preview'});
+            parked.hidden = true;
+            const el = parked.createDiv();
+            el.innerHTML = '<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Year</td><td>2020</td></tr></tbody></table>';
+            const lineStart = text.split('\n').indexOf('| Field | Value |');
+            const ctx = {docId: file.path, sourcePath: file.path, frontmatter: fields.get(file.path),
+                containerEl: parked, getSectionInfo: () => ({text, lineStart, lineEnd:lineStart+3}),
+                addChild: (child: Component) => {child.load(); children.push(child);}} as unknown as MarkdownPostProcessorContext;
+            for (const process of processors) void process(el,ctx);
+            return parked;
+        };
         // Model a saved property change and Obsidian retaining a Reading section.
         const saveLayout = (explicit: boolean, stale = false, keepSection = false) => {
             retained = keepSection ? text : undefined;
@@ -212,7 +249,7 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
                 addChild: (child: Component) => {child.load(); children.push(child);}});
             return el;
         };
-        return {containerEl, mode, page, editor, view, sourceMode, summary, other, section, footer, rerender, scroll: () => scroll, block, saveLayout, close,
+        return {containerEl, mode, page, editor, view, sourceMode, summary, other, section, footer, rerender, scroll: () => scroll, block, saveLayout, hostReadingSource, hostParkedDraw, hostDetachedDraw, close,
             button: () => mode.querySelector('.library-spoiler-show')};
     }
     function settings() {
@@ -253,7 +290,7 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
         await plugin.onExternalSettingsChange();
         await tick();
     }
-    return {m, plugin, note, open, settings, external, existing, disk: () => JSON.parse(disk), fail: (when: string) => {failure = when;}};
+    return {m, plugin, note, open, settings, external, existing, publishSource: (file: TFile, source: string, fm: Record<string, unknown>) => {fields.set(file.path, fm); m.texts.set(file.path, source); m.emit('changed', file, source);}, disk: () => JSON.parse(disk), fail: (when: string) => {failure = when;}};
 }
 
 it('only enables plain Markdown for an explicit boolean and retains the chosen header', () => {
@@ -548,6 +585,302 @@ it.each([['movie', 'Library/Movies'], ['book', 'Library/Books'], ['game', 'Libra
         await h.external(false);
         native();
     });
+
+it.each([false, true])('reconciles the actual same-owner Details generation after a marked, old, then marked native source delivery (metadata first: %s)', async metadataFirst => {
+    const h = await setup('Library/TV', true);
+    const fm = {Type: 'movie', Status: 'Queue', cssclasses: ['library-page-title']};
+    const file = h.note('Race', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const old = h.m.texts.get(file.path)!;
+    const marked = old.replace('Type: movie', 'Type: movie\nindy-layout: explicit');
+    // Before metadata catches up, the first actual source and processor both
+    // say explicit. A subsequent same-owner native generation is truly old.
+    h.m.texts.set(file.path, marked);
+    const affected = h.open(file,false), peer = h.open(file,false);
+    await vi.waitFor(() => expect(affected.section.querySelector('table')).not.toBeNull());
+    const peerTable = peer.section.querySelector('table');
+    expect(peerTable).not.toBeNull();
+    if (metadataFirst) h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    affected.hostReadingSource(old);
+    await vi.waitFor(() => expect(affected.section.querySelector('.library-facts')?.textContent).toContain('2020'));
+    const facts = affected.section.querySelector('.library-facts');
+    expect(affected.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+    // Source getter catches up without a new section processor or layout event;
+    // a confirmed metadata event is the only remaining opportunity to repaint.
+    affected.hostReadingSource(marked,false,false);
+    expect(affected.section.querySelector('.library-facts')).toBe(facts);
+    if (!metadataFirst) h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await vi.waitFor(() => expect(affected.rerender).toHaveBeenCalledOnce());
+    expect(affected.section.querySelector('table')?.textContent).toContain('2020');
+    expect(affected.section.querySelector('.library-facts')).toBeNull();
+    expect(affected.scroll()).toBe(17.5);
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+    h.m.emit('layout-change');
+    h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await tick();
+    expect(affected.rerender).toHaveBeenCalledOnce();
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(h.m.texts.get(file.path)).toBe(marked);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('reconciles a detached actual old Reading generation once its transformed section mounts in the exact prior explicit owner', async () => {
+    const h = await setup('Library/TV', true), fm = {Type:'movie',Status:'Queue',cssclasses:['library-page-title']};
+    const file=h.note('Detached generation',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const old=h.m.texts.get(file.path)!, marked=old.replace('Type: movie','Type: movie\nindy-layout: explicit');
+    h.m.texts.set(file.path,marked);
+    const read=h.open(file,false), peer=h.open(file,false);
+    expect(read.section.querySelector('table')).not.toBeNull();
+    const peerNative=peer.section.querySelector('table');
+    expect(peerNative).not.toBeNull();
+    // The native renderer first invokes the real processors on a detached
+    // element with exact ctx.containerEl, then attaches it in its own pane.
+    read.hostReadingSource(old,false,false);
+    read.section.empty();
+    const mounted=read.hostDetachedDraw();
+    expect(mounted.isConnected).toBe(true);
+    await vi.waitFor(()=>expect(mounted.querySelector('.library-facts')?.textContent).toContain('2020'));
+    const facts=mounted.querySelector('.library-facts');
+    h.m.emit('layout-change'); // actual same-owner old-source layout event
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerNative);
+    read.hostReadingSource(marked,false,false);
+    expect(mounted.querySelector('.library-facts')).toBe(facts);
+    h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await vi.waitFor(()=>expect(read.rerender).toHaveBeenCalledOnce());
+    expect(read.section.querySelector('table')?.textContent).toContain('2020');
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerNative);
+    h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await tick();
+    expect(read.rerender).toHaveBeenCalledOnce();
+    expect(h.m.texts.get(file.path)).toBe(marked);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('keeps a detached old native table untransformed when the marked source arrives before its queued section draw', async () => {
+    const h=await setup('Library/TV',true),fm={Type:'movie',Status:'Queue',cssclasses:['library-page-title']};
+    const file=h.note('Before actual draw',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const old=h.m.texts.get(file.path)!,marked=old.replace('Type: movie','Type: movie\nindy-layout: explicit');
+    h.m.texts.set(file.path,marked);
+    const read=h.open(file,false),peer=h.open(file,false),peerNative=peer.section.querySelector('table');
+    read.hostReadingSource(old,false,false);
+    read.section.empty();
+    const nativeSection=read.hostDetachedDraw(),native=nativeSection.querySelector('table');
+    expect(native).not.toBeNull();
+    expect(nativeSection.hasAttribute('data-library-section')).toBe(true);
+    // The actual native table has attached, but the existing readiness
+    // microtask has not processed its old postprocessor snapshot yet.
+    read.hostReadingSource(marked,false,false);
+    h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await tick();
+    expect(nativeSection.querySelector('table')).toBe(native);
+    expect(nativeSection.querySelector('.library-facts')).toBeNull();
+    expect(nativeSection.hasAttribute('data-library-section')).toBe(false);
+    expect(nativeSection.hasAttribute('data-library-run')).toBe(false);
+    expect(nativeSection.hasClass('library-reserved')).toBe(false);
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerNative);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('does not record a native queued legacy processor whose exact candidate never attaches', async () => {
+    const h=await setup('Library/TV',true),fm={Type:'movie',Status:'Queue','indy-layout':'explicit'};
+    const file=h.note('Discarded section',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const marked=h.m.texts.get(file.path)!,old=marked.replace('indy-layout: explicit\n','');
+    const read=h.open(file,false),native=read.section.querySelector('table');
+    read.hostReadingSource(old,false,false);
+    const discarded=read.hostDetachedDraw(false);
+    await vi.waitFor(()=>expect(discarded.querySelector('.library-facts')).not.toBeNull());
+    expect(discarded.isConnected).toBe(false);
+    expect(read.section.querySelector('table')).toBe(native);
+    read.hostReadingSource(marked,false,false);
+    h.publishSource(file,marked,fm);
+    await tick();
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(read.section.querySelector('table')).toBe(native);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('does not latch a legacy draw merely from property inspector or same-owner source/layout notifications', async () => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie', Status: 'Queue', 'indy-layout':'explicit'};
+    const file = h.note('Inspector', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const marked = h.m.texts.get(file.path)!, legacy = marked.replace('indy-layout: explicit\n','');
+    const read = h.open(file,false);
+    await vi.waitFor(() => expect(read.section.querySelector('table')).not.toBeNull());
+    const native = read.section.querySelector('table');
+    read.hostReadingSource(legacy,false);
+    read.hostReadingSource(marked,false);
+    h.publishSource(file,marked,fm);
+    h.m.emit('layout-change');
+    await tick();
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(read.section.querySelector('table')).toBe(native);
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+});
+
+it.each([
+    ['indy-layout:', {Type:'movie','indy-layout': null}],
+    ['indy-layout: explicit\nindy-layout: legacy', {}],
+    ['indy-layout: [explicit', {}],
+] as const)('keeps prior explicit actual redraw native after cache drops on %s', async (decl,cache) => {
+    const h = await setup('Library/TV', true), fm = {Type:'movie',Status:'Queue','indy-layout':'explicit'};
+    const file = h.note('Ambiguous generation',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const marked = h.m.texts.get(file.path)!, bad=marked.replace('indy-layout: explicit',decl);
+    const read = h.open(file,false), peer=h.open(file,false);
+    const peerTable=peer.section.querySelector('table');
+    read.hostReadingSource(bad,false);
+    h.publishSource(file,bad,cache);
+    expect(read.rerender).not.toHaveBeenCalled();
+    read.hostReadingSource(bad); // actual mounted postprocessor after cache/ctx dropped
+    await tick();
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+    expect(read.section.querySelector('table')).not.toBeNull();
+    read.hostReadingSource(marked,false);
+    h.publishSource(file,marked,fm);
+    await tick();
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+    expect(peer.rerender).not.toHaveBeenCalled();
+});
+
+it('suppresses exact detached Reading context with prior explicit state without borrowing it into a valid legacy peer', async () => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie',Status:'Queue'};
+    const file=h.note('Detached',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const old=h.m.texts.get(file.path)!, marked=old.replace('Type: movie','Type: movie\nindy-layout: explicit');
+    const peer=h.open(file,false);
+    await vi.waitFor(()=>expect(peer.section.querySelector('.library-facts')).not.toBeNull());
+    const facts=peer.section.querySelector('.library-facts');
+    h.m.texts.set(file.path,marked);
+    const read=h.open(file,false), bad=marked.replace('indy-layout: explicit','indy-layout:');
+    read.hostReadingSource(bad,false);
+    h.publishSource(file,bad,{...fm,'indy-layout':null});
+    const detached=read.hostDetachedDraw();
+    await tick();
+    expect(detached.querySelector('table')).not.toBeNull();
+    expect(detached.querySelector('.library-facts')).toBeNull();
+    expect(peer.section.querySelector('.library-facts')).toBe(facts);
+    expect(peer.rerender).not.toHaveBeenCalled();
+    read.hostReadingSource(marked,false);
+    h.publishSource(file,marked,{...fm,'indy-layout':'explicit'});
+    await tick();
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('.library-facts')).toBe(facts);
+});
+
+it('does not treat a hidden parked source subtree postprocessor as actual Reading legacy admission', async () => {
+    const h = await setup('Library/TV', true), fm = {Type:'movie',Status:'Queue','indy-layout':'explicit'};
+    const file=h.note('Parked',fm,body+'\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |','Library/Movies');
+    const marked=h.m.texts.get(file.path)!, old=marked.replace('indy-layout: explicit\n','');
+    const read=h.open(file,false), native=read.section.querySelector('table');
+    const parked=read.hostParkedDraw(old);
+    // Exercise actual production section processor under the parked root.
+    expect(parked.hidden).toBe(true);
+    await tick();
+    expect(parked.querySelector('table,.library-facts')).not.toBeNull();
+    expect(read.section.querySelector('table')).toBe(native);
+    read.hostReadingSource(marked,false,false);
+    h.publishSource(file,marked,fm);
+    await new Promise(r=>setTimeout(r,100));
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(read.section.querySelector('table')).toBe(native);
+});
+
+it.each(['indy-layout:', 'indy-layout: explicit\nindy-layout: legacy', 'indy-layout: [explicit'])('does not infer a legacy draw from ambiguous source %s', async declaration => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie', Status: 'Queue', 'indy-layout':'explicit'};
+    const file = h.note('Ambiguous', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const marked = h.m.texts.get(file.path)!;
+    const read = h.open(file,false), ambiguous = marked.replace('indy-layout: explicit', declaration);
+    read.hostReadingSource(ambiguous); // cache remains explicitly marked while host redraws
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+    const native = read.section.querySelector('table');
+    expect(native).not.toBeNull();
+    h.publishSource(file,ambiguous,{Type:'movie'});
+    // A later property cache rebuild is not a re-render.
+    read.hostReadingSource(marked,false);
+    h.publishSource(file,marked,fm);
+    await tick();
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(read.section.querySelector('table')).toBe(native);
+});
+
+it('keeps dirty legacy evidence through an ambiguous cache/source update, then settles confirmed marked bytes once', async () => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie', Status: 'Queue','indy-layout':'explicit'};
+    const file = h.note('Dirty', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const marked = h.m.texts.get(file.path)!, bad = marked.replace('indy-layout: explicit','indy-layout:');
+    const read = h.open(file,false), old = marked.replace('indy-layout: explicit\n','');
+    read.hostReadingSource(old); // existing confirmed cache arms exact convergence
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    const facts = read.section.querySelector('.library-facts');
+    read.hostReadingSource(bad,false);
+    h.publishSource(file,bad,{Type:'movie','indy-layout':null});
+    await new Promise(r => setTimeout(r,80));
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(read.section.querySelector('.library-facts')).toBe(facts);
+    read.hostReadingSource(marked,false);
+    h.publishSource(file,marked,fm);
+    await vi.waitFor(() => expect(read.rerender).toHaveBeenCalledOnce());
+    expect(read.section.querySelector('table')).not.toBeNull();
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+});
+
+it.each(['source mode','close','navigate','rename'] as const)('cancels dirty evidence and pending repaint on exact-owner %s', async action => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie',Status:'Queue','indy-layout':'explicit'};
+    const file = h.note('Dirty owner', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const marked = h.m.texts.get(file.path)!, legacy = marked.replace('indy-layout: explicit\n','');
+    const read = h.open(file,false), peer = h.open(file,false);
+    const peerTable = peer.section.querySelector('table');
+    expect(peerTable).not.toBeNull();
+    read.hostReadingSource(legacy);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    if (action === 'source mode') Object.assign(read.view,{getMode: () => 'source'});
+    if (action === 'close') read.close();
+    if (action === 'navigate') read.view.file = h.note('Elsewhere',fm,'Unrelated','Library/Movies');
+    if (action === 'rename') file.path = 'Library/Movies/Renamed.md';
+    h.m.emit('layout-change');
+    read.hostReadingSource(marked,false,false);
+    if (action !== 'rename') h.publishSource(file,marked,fm);
+    await new Promise(r => setTimeout(r,100));
+    expect(read.rerender).not.toHaveBeenCalled();
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+    if (action === 'source mode') {
+        Object.assign(read.view,{getMode: () => 'preview'});
+        read.hostReadingSource(marked);
+        h.publishSource(file,marked,fm);
+        await tick();
+        expect(read.rerender).not.toHaveBeenCalled();
+    }
+});
+
+it('does not supersede an authoritative pending reverse when its actual legacy section arrives', async () => {
+    const h = await setup('Library/TV', true), fm = {Type: 'movie',Status:'Queue','indy-layout':'explicit'};
+    const file = h.note('Reverse authority', fm, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const marked = h.m.texts.get(file.path)!, old = marked.replace('indy-layout: explicit\n','');
+    const read = h.open(file,false), peer = h.open(file,false);
+    const peerTable = peer.section.querySelector('table');
+    const reverse = read.saveLayout(false,true);
+    expect(read.rerender).not.toHaveBeenCalled();
+    reverse();
+    read.hostReadingSource(old);
+    await vi.waitFor(() => expect(read.rerender).toHaveBeenCalledOnce());
+    expect(read.section.querySelector('.library-facts')).not.toBeNull();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+    const second = read.saveLayout(true,true);
+    second();
+    read.section.appendChild(document.createElement('span'));
+    await vi.waitFor(() => expect(read.rerender).toHaveBeenCalledTimes(2));
+    expect(read.section.querySelector('table')).not.toBeNull();
+    h.publishSource(file,marked,fm);
+    await tick();
+    expect(read.rerender).toHaveBeenCalledTimes(2);
+    expect(peer.rerender).not.toHaveBeenCalled();
+    expect(peer.section.querySelector('table')).toBe(peerTable);
+});
 
 it('restores a retained Reading table and native title when the saved marker changes, not on an unchanged marker', async () => {
     const h = await setup('Library/TV', true);
