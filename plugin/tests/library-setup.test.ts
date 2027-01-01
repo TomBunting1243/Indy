@@ -48,7 +48,7 @@ afterEach(() => {
     }
 });
 
-function setup(first = false, missing?: 'movie', quick = false, modalOnly = false, handbook = false, scopes?: Scope[]) {
+function setup(first = false, missing?: 'movie', quick = false, modalOnly = false, handbook = false, scopes?: Scope[], configured = false) {
     const f = createMockApp();
     if (scopes) Object.assign(f.app, {keymap: {
         pushScope: (scope: Scope) => scopes.push(scope),
@@ -69,7 +69,9 @@ function setup(first = false, missing?: 'movie', quick = false, modalOnly = fals
         Object.assign(f.app, {setting});
     }
     const release = vi.fn(), saveMediaFolders = vi.fn().mockResolvedValue({kind: 'saved'});
-    const dispose = mountLibrarySetup(document.body, {app: f.app, readMediaFolders: vi.fn(), saveMediaFolders, mediaCommands: mediaCommands as unknown as import('../src/media-commands').MediaCommandController}, () => true, release, missing, first, handbook);
+    const readMediaFolders = vi.fn();
+    if (configured) readMediaFolders.mockResolvedValue({version: 1, paths: {movie: 'Library/Movies'}});
+    const dispose = mountLibrarySetup(document.body, {app: f.app, readMediaFolders, saveMediaFolders, mediaCommands: mediaCommands as unknown as import('../src/media-commands').MediaCommandController}, () => true, release, missing, first, handbook);
     fixtures.push(dispose);
     return {...f, setting, mediaCommands, release, saveMediaFolders, dispose, dialog: document.querySelector<HTMLDialogElement>('.library-setup')!};
 }
@@ -789,6 +791,77 @@ it.each([true, false])('offers all standard paths before any write, first=%s', a
     expect(f.setting.close).not.toHaveBeenCalled();
     expect(createStandardFolders).not.toHaveBeenCalled();
     expect(f.release).toHaveBeenCalledOnce();
+});
+
+function pendingFolderPreview() {
+    type Preview = Awaited<ReturnType<typeof previewStandardFolders>>;
+    let resolve!: (preview: Preview) => void;
+    const promise = new Promise<Preview>(done => {resolve = done;});
+    vi.mocked(previewStandardFolders).mockReturnValue(promise);
+    const preview = {choices: MEDIA_LIBRARIES.flatMap(({medium, path}) => medium ? [{medium, path: path.slice(0, path.lastIndexOf('/'))}] : []), createParent: true};
+    return {resolve, promise, preview};
+}
+
+const folderEntries = [
+    {entry: 'first enable', first: true, configured: false},
+    {entry: 'direct fresh setup', first: false, configured: false},
+    {entry: 'direct configured setup', first: false, configured: true},
+];
+
+function pendingFolderEntry(first: boolean, configured: boolean) {
+    const pending = pendingFolderPreview();
+    const pref = preferences();
+    vi.mocked(setupPreference).mockReturnValue(pref);
+    const f = setup(first, undefined, true, false, false, undefined, configured);
+    if (first) click('Skip to setup');
+    expect(f.dialog.classList.contains('library-showing-guide')).toBe(false);
+    expect(f.dialog.classList.contains('is-guided-setup')).toBe(first);
+    expect(f.dialog.querySelector('.library-setup-surface > [role=status]')?.textContent).toBe('Checking folders…');
+    expect(find('Set up 4 collections')).toBeUndefined();
+    expect(document.activeElement).toBe(f.dialog.querySelector('h2'));
+    expectNoSetupChanges(f, pref);
+    return {pending, pref, f};
+}
+
+it.each(folderEntries.filter(x => !x.configured))('keeps the existing shell during preview and grows only an admitted chooser: $entry', async ({first, configured}) => {
+    const {pending, pref, f} = pendingFolderEntry(first, configured);
+    pending.resolve(pending.preview);
+    await vi.waitFor(() => expect(find('Set up 4 collections')).toBeDefined());
+    expect(f.dialog.classList.contains('is-guided-setup')).toBe(true);
+    expect(f.dialog.querySelector('.library-setup-surface > [role=status]')).toBeNull();
+    expect(document.activeElement).toBe(f.dialog.querySelector('h2'));
+    expectNoSetupChanges(f, pref);
+    click('Not now');
+    expect(f.release).toHaveBeenCalledOnce();
+});
+
+it.each(folderEntries)('returns to ordinary management when preview cannot be admitted: $entry', async ({first, configured}) => {
+    const {pending, pref, f} = pendingFolderEntry(first, configured);
+    const [host] = vi.mocked(previewStandardFolders).mock.calls[0];
+    expect(await host.readMediaFolders()).toEqual(configured ? {version: 1, paths: {movie: 'Library/Movies'}} : undefined);
+    pending.resolve(null);
+    await vi.waitFor(() => expect(find('Start a library')).toBeDefined());
+    expect(f.dialog.classList.contains('is-guided-setup')).toBe(false);
+    expect(f.dialog.querySelector('.library-setup-surface > [role=status]')).toBeNull();
+    expect(find('Set up 4 collections')).toBeUndefined();
+    expectNoSetupChanges(f, pref);
+    click(first ? 'Not now' : 'Close');
+    expect(f.release).toHaveBeenCalledOnce();
+});
+
+it.each(folderEntries)('does not reopen the chooser if Escape cancels a pending preview: $entry', async ({first, configured}) => {
+    const {pending, pref, f} = pendingFolderEntry(first, configured);
+    const current = vi.mocked(previewStandardFolders).mock.calls[0][1];
+    expect(current()).toBe(true);
+    f.dialog.dispatchEvent(new Event('cancel', {cancelable: true}));
+    expect(f.release).toHaveBeenCalledOnce();
+    expect(f.dialog.isConnected).toBe(false);
+    expect(current()).toBe(false);
+    pending.resolve(configured ? null : pending.preview);
+    await pending.promise;
+    expect(find('Set up 4 collections')).toBeUndefined();
+    expect(f.dialog.querySelector('.library-collections')).toBeNull();
+    expectNoSetupChanges(f, pref);
 });
 
 it('saves the selected folders once and returns from metadata to management', async () => {
