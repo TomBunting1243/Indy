@@ -121,8 +121,8 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             .catch(() => genreMap);
 
         const scopedTargets = new WeakMap();
-        const scopedIndex = (files) => {
-            const index = libraryUtils.buildMovieLibraryIndex(files);
+        const scopedIndex = (files, displayFrontmatter) => {
+            const index = libraryUtils.buildMovieLibraryIndex(files, displayFrontmatter);
             for (const row of index.entries) {
                 scopedTargets.set(row, {path: row.file.path, ids: scoped.providerIds(row.frontmatter)});
             }
@@ -176,6 +176,55 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             return String(fm.Type || "").toLowerCase() === "movie" || Boolean(fm.tmdb_id || fm.TMDBId);
         };
         const libraryRows = () => libraryIndex().entries.filter(entry => scoped || playlistWriter || isMovieNote(entry));
+        // Only the local display may use read-verified frontmatter. Provider
+        // matching and every write still use their original scoped guards.
+        const displaySnapshots = new Map();
+        const trackedDisplay = new Set();
+        const pendingDisplay = new Set();
+        let readingDisplay = false;
+        const liveSheet = () => sheet && !closed && !sheet.retired && sheet.modalEl.isConnected;
+        const displayRows = () => {
+            const rows = new Map(libraryRows().map(row => [row.file, row]));
+            for (const [file, snapshot] of displaySnapshots) {
+                if (!scoped.displayCurrent(snapshot)) { displaySnapshots.delete(file); continue; }
+                if (snapshot.frontmatter) {
+                    const row = scopedIndex([file], new Map([[file, snapshot.frontmatter]])).entries[0];
+                    if (row) rows.set(file, row);
+                } else rows.delete(file);
+            }
+            return [...rows.values()];
+        };
+        const queueDisplay = (files) => {
+            if (!liveSheet() || !scoped?.readDisplay) return false;
+            for (const file of files) if (file) { trackedDisplay.add(file); pendingDisplay.add(file); }
+            if (readingDisplay || !pendingDisplay.size) return true;
+            readingDisplay = true;
+            queueMicrotask(async () => {
+                try {
+                    while (liveSheet() && pendingDisplay.size) {
+                        const batch = [...pendingDisplay];
+                        pendingDisplay.clear();
+                        const results = await Promise.all(batch.map(file => scoped.readDisplay(file)));
+                        if (!liveSheet()) break;
+                        let changed = false;
+                        for (let i = 0; i < batch.length; i++) {
+                            const file = batch[i], snapshot = results[i];
+                            // A newer cache event owns the next read. Do not
+                            // paint an earlier snapshot between Save and Undo.
+                            if (pendingDisplay.has(file) || snapshot === undefined) continue;
+                            if (snapshot === null) { displaySnapshots.delete(file); trackedDisplay.delete(file); changed = true; continue; }
+                            if (!scoped.displayCurrent(snapshot)) continue;
+                            const prior = displaySnapshots.get(file);
+                            displaySnapshots.set(file, snapshot);
+                            if (!prior || prior.path !== snapshot.path || JSON.stringify(prior.frontmatter) !== JSON.stringify(snapshot.frontmatter)) changed = true;
+                        }
+                        if (changed && liveSheet() && sheet.source === "local") sheet.picker.setRows(displayRows());
+                    }
+                } catch { /* The display is optional; a verified write and Undo remain final. */ }
+                finally { readingDisplay = false; pendingDisplay.clear(); }
+            });
+            return true;
+        };
         const providerMatcher = (index) => scoped.movieProviderMatcher(index.entries.map(row => ({
             row, ids: scopedTargets.get(row).ids
         })));
@@ -497,6 +546,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                 if (reviewed) releases.set(chosen, reviewed);
                 onlineAdds += 1;
             }
+            let writtenFiles = [];
             const job = {
                 addedTo: sheet, expectedSaves: 1, feedbackGroup,
                 searchRows: online && !preserveExistingStatus ? [movie] : undefined,
@@ -512,6 +562,7 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     : previewWriter ? writePreview(movie, status, completion, snapshotDetails)
                     : writeMovie(movie, status, completion, snapshotDetails, expectedPath),
                 done: ({ files, failures }) => {
+                    writtenFiles = files.slice();
                     if (files.length === 1 && !failures?.length) remember();
                     if (online) onlineAdds -= 1;
                     if (key) {
@@ -524,9 +575,16 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     manual?.done(files);
                     if (!sheet) return;
                     if (sheet.modalEl.isConnected) {
-                        if (sheet.source === "local") sheet.picker.setRows(libraryRows());
-                        else sheet.picker.refresh();
+                        const reconciling = writtenFiles.length && queueDisplay(writtenFiles);
+                        if (sheet.source === "local") {
+                            if (!reconciling) sheet.picker.setRows(displayRows());
+                        } else sheet.picker.refresh();
                     }
+                },
+                undone: () => {
+                    if (!liveSheet()) return;
+                    const reconciling = writtenFiles.length && queueDisplay(writtenFiles);
+                    if (!reconciling && sheet.source === "local") sheet.picker.setRows(displayRows());
                 }
             };
             if (key) pendingMovies.add(key);
@@ -1370,10 +1428,10 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
                     facets: ["genre", "decade", "director", "status", "grade", "playlist"],
                     flags: ["favorite", "watched", "oscar"],
                     placeholder: () => {
-                        const count = libraryRows().length;
+                        const count = displayRows().length;
                         return `Search ${count.toLocaleString()} ${count === 1 ? "movie" : "movies"}`;
                     },
-                    rows: libraryRows,
+                    rows: displayRows,
                     preview,
                     previewControls: paneControls,
                     item: (movie) => item(movie, true),
@@ -1405,6 +1463,20 @@ async function movieAddLens(tp, options = {}, openMovieCreation) {
             }
         });
         sheet.modalEl.addClass("library-add-sheet");
+        if (scoped?.observeDisplay) {
+            const release = scoped.observeDisplay(file => {
+                if (liveSheet() && trackedDisplay.has(file)) queueDisplay([file]);
+            });
+            const close = sheet.onClose;
+            sheet.onClose = () => {
+                closed = true;
+                release();
+                pendingDisplay.clear();
+                trackedDisplay.clear();
+                displaySnapshots.clear();
+                close.call(sheet);
+            };
+        }
         if (playlist) playlist.attach(sheet, { keyOf, existing: existingTitleRow, resolve: resolveLink, source: "tmdb", toast: services.queue.toast });
         else if (options.pasted) window.setTimeout(() => onPaste(options.pasted, sheet), 60);
         // Warm the next medium's first screen while this one is in use.

@@ -58,14 +58,16 @@ function toDisplayText(value) {
         .join(", ");
 }
 
-function buildMovieLibraryIndex(app, files = getMovieLibraryFiles(app)) {
+function buildMovieLibraryIndex(app, files = getMovieLibraryFiles(app), displayFrontmatter) {
     const entries = [];
     const byTmdbId = new Map();
     const byImdbId = new Map();
     const byTitle = new Map();
 
     for (const file of files) {
-        const fm = app.metadataCache.getFileCache(file)?.frontmatter || {};
+        // The local sheet may project a read-verified file while Obsidian's
+        // metadata cache is catching up. Writer/matcher callers omit this map.
+        const fm = displayFrontmatter?.get(file) ?? app.metadataCache.getFileCache(file)?.frontmatter ?? {};
         const tmdbId = String(fm.tmdb_id || fm.TMDBId || fm["TMDB ID"] || fm["TMDB Id"] || "").trim();
         const imdbId = String(fm.imdb_id || fm.IMDBId || fm["IMDB ID"] || "").trim();
         const title = String(fm.Title || file.basename.replace(/\s*\(\d{4}\)\s*$/, "") || "").trim().toLowerCase();
