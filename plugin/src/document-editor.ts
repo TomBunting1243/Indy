@@ -498,7 +498,7 @@ export class DocumentEditor extends MobileTaskModal {
         const port = this.contentEl, doc = port.ownerDocument, win = doc.defaultView;
         if (!win || !doc.body.classList.contains('is-mobile')) return;
         const {signal} = this.handlers!;
-        const caret = field instanceof win.HTMLTextAreaElement ? this.writingCaret(field, signal) : undefined;
+        const caret = field.instanceOf(HTMLTextAreaElement) ? this.writingCaret(field, signal) : undefined;
         let frame = 0;
         const reveal = () => {
             frame = 0;

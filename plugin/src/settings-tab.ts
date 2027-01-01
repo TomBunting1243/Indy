@@ -856,18 +856,18 @@ export class SettingsPanel {
         group.addSetting(setting => {
             setting.setName("Credits");
             setting.settingEl.addClass("library-provider-credits");
-            const credits = parent.ownerDocument.createDocumentFragment();
-            const tmdb = parent.ownerDocument.createElement("div");
-            tmdb.className = "library-tmdb-credit";
+            const win = parent.ownerDocument.defaultView!;
+            const credits = win.createFragment();
+            const tmdb = win.createDiv({cls: "library-tmdb-credit"});
             const external = {target: "_blank", rel: "noopener noreferrer"};
             tmdb.createEl("a", {attr: {...external, href: "https://www.themoviedb.org/"}})
                 .createSpan({cls: "library-tmdb-logo", attr: {role: "img", "aria-label": "TMDB"}});
             tmdb.createSpan({text: "This product uses the TMDB API but is not endorsed or certified by TMDB."});
-            const books = parent.ownerDocument.createElement("div");
+            const books = win.createDiv();
             books.createEl("a", {attr: {...external, href: "https://openlibrary.org/"}, text: "Book data and covers from Open Library."});
-            const games = parent.ownerDocument.createElement("div");
+            const games = win.createDiv();
             games.createEl("a", {attr: {...external, href: "https://www.igdb.com/"}, text: "Game data provided by IGDB."});
-            const google = parent.ownerDocument.createElement("div");
+            const google = win.createDiv();
             google.createEl("a",{attr:{...external,href:"https://books.google.com/"},text:"Optional book data from Google Books."});
             credits.append(tmdb, books, games, google);
             setting.setDesc(credits);

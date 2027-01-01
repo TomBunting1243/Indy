@@ -1,7 +1,6 @@
-import {createRequire} from 'node:module';
+import books from '../vendor/add-media/bookSearchProvider.js';
 import {describe, it, expect, vi} from 'vitest';
 
-const books = createRequire(import.meta.url)('../vendor/add-media/bookSearchProvider.js');
 
 describe('book provider bridge', () => {
     it('projects a single work without borrowing edition metadata', async () => {

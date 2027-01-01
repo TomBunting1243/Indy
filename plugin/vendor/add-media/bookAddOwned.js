@@ -1,7 +1,8 @@
 "use strict";
 
-const {pinnedGoogleBook,bookIdentityConflict,bookProviderIdentities} = require("../../src/book-provider-identities.ts");
-const { applyBookMove, duplicateReviewError } = require("./book-metadata");
+import {pinnedGoogleBook,bookIdentityConflict,bookProviderIdentities} from "../../src/book-provider-identities.ts";
+import bookMetadata from "./book-metadata.js";
+const { applyBookMove, duplicateReviewError } = bookMetadata;
 const sameFile = (app, { file, path }) => file && file.path === path && app.vault.getFileByPath(path) === file;
 const messageOf = (error) => error instanceof Error ? error.message : String(error);
 
@@ -212,6 +213,7 @@ async function writeOwnedBooks(app, tp, targets, destination, { today, helpers, 
     return { files, failures, undo, savedKind: created > 0 && created === targets.length ? "add" : undefined, hasPartialWrites: Boolean(undo && !files.length) };
 }
 
-module.exports = writeOwnedBooks;
-module.exports.matchScopedBook = matchScopedBook;
-module.exports.nextScopedQueuePosition = nextScopedQueuePosition;
+writeOwnedBooks.matchScopedBook = matchScopedBook;
+writeOwnedBooks.nextScopedQueuePosition = nextScopedQueuePosition;
+export {matchScopedBook, nextScopedQueuePosition};
+export default writeOwnedBooks;

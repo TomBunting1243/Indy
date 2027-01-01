@@ -60,7 +60,7 @@ export function linkMovieGenres(host: HTMLElement, file: TFile, opener?: MovieGe
     for (const node of [...host.childNodes]) {
         if (node.nodeType !== 3) continue;
         const parts = (node.textContent ?? '').split(',');
-        const content = host.ownerDocument.createElement('span');
+        const content = host.ownerDocument.defaultView!.createSpan();
         for (const [index, part] of parts.entries()) {
             if (index) content.append(',');
             const label = part.trim();

@@ -160,7 +160,7 @@ function fitPageLabel(input:HTMLInputElement,label:string){
   const right=box.right-px(style.borderRightWidth)-px(style.paddingRight);
   const width=(clear?.width?Math.min(right,clear.left):right)-left;
   if(width<=0)return;
-  const context=doc.createElement('canvas').getContext('2d');
+  const context=win.createEl('canvas').getContext('2d');
   if(!context)return;
   const hint=win.getComputedStyle(input,'::placeholder');
   context.font=hint.font||[hint.fontStyle,hint.fontWeight,hint.fontSize,hint.fontFamily].join(' ');

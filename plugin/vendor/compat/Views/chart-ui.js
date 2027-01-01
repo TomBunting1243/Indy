@@ -57,7 +57,7 @@ const css = `
 }
 `;
 
-function install(doc = document) {
+function install(doc = typeof activeDocument === "undefined" ? document : activeDocument) {
   let style = doc.getElementById(STYLE_ID);
   if (style?.dataset.version === VERSION) return;
   if (!style) {
@@ -69,18 +69,6 @@ function install(doc = document) {
   style.textContent = css;
 }
 
-// Canvas cannot resolve var() or hsl(...calc(...)) strings itself. Resolve the
-// actual CSS color, never an unrelated legacy --interactive-accent-rgb token.
-function color(element, token, fallback) {
-  const doc = element.ownerDocument;
-  const probe = doc.createElement("span");
-  probe.className = "jc-color-probe";
-  probe.style.color = `var(${token}, ${fallback})`;
-  element.appendChild(probe);
-  const value = doc.defaultView.getComputedStyle(probe).color;
-  probe.remove();
-  return value || fallback;
-}
 function alpha(value, opacity) {
   const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/u.exec(value);
   return rgb ? `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${opacity})` : value;
@@ -128,7 +116,8 @@ function theme(element) {
   return palette;
 }
 
-function configure(config, palette, { width = 640, recolor = false } = {}) {
+function configure(config, palette, { width = 640, recolor = false,
+  devicePixelRatio = typeof activeWindow === "undefined" ? (typeof window === "undefined" ? 1 : window.devicePixelRatio) : activeWindow.devicePixelRatio } = {}) {
   const options = config.options || {};
   const plugins = options.plugins || {};
   const font = { family: palette.font, size: 11 };
@@ -157,7 +146,7 @@ function configure(config, palette, { width = 640, recolor = false } = {}) {
     options: {
       ...options,
       responsive: true, maintainAspectRatio: false, animation: false,
-      devicePixelRatio: Math.min(globalThis.devicePixelRatio || 1, 2), resizeDelay: 80,
+      devicePixelRatio: Math.min(devicePixelRatio || 1, 2), resizeDelay: 80,
       color: palette.muted, font,
       layout: { ...options.layout, padding: { top: 8, right: 3, bottom: 0, left: 0, ...options.layout?.padding } },
       plugins: {
@@ -172,7 +161,9 @@ function configure(config, palette, { width = 640, recolor = false } = {}) {
 function render(config, host, renderer, settings) {
   install(host.ownerDocument);
   host.classList.add("jc-canvas");
-  const result = renderer(configure(config, theme(host), { width: host.clientWidth, ...settings }), host);
+  const result = renderer(configure(config, theme(host), {
+    width: host.clientWidth, ...settings, devicePixelRatio: host.ownerDocument.defaultView?.devicePixelRatio ?? 1
+  }), host);
   const canvas = host.querySelector("canvas");
   if (canvas) {
     canvas.setAttribute("role", "img");

@@ -232,7 +232,7 @@ body.is-mobile .modal.library-setup-metadata {
   /* Keep the taller set of facts in the grid when switching to manual entry. */
   & .metadata-facts { display: grid; }
   & :is(.metadata-manual, .metadata-match) { grid-area: 1 / 1; margin: 0; min-width: 0; }
-  & .metadata-match > div { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  & .metadata-match > div { display: flex; flex-wrap: wrap; gap: normal 8px; }
   & .metadata-match > div + div { margin-top: 4px; }
   & .metadata-match dt { color: var(--setup-muted); font-weight: 400; }
   & .metadata-match dd { margin: 0; }

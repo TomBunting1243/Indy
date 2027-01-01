@@ -94,8 +94,7 @@ export async function mountTvNoteBody(root: HTMLElement, input: TvNoteOptions & 
     const current = () => !signal.aborted && input.current() && file.path === path && file.stat?.mtime === stamp
         && app.vault.getFileByPath(path) === file;
     const options = {...input, current, fm: resolveFrontmatter(input.fm)};
-    const body = root.ownerDocument.createElement('div');
-    body.className = 'library-tv-body library-kit fd';
+    const body = root.ownerDocument.defaultView!.createDiv({cls: 'library-tv-body library-kit fd'});
     signal.addEventListener('abort', () => body.remove(), {once: true});
     scope.register(() => owner.abort());
     if (!current()) return;

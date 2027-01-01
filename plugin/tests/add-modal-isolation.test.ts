@@ -11,7 +11,7 @@ async function open() {
     const h = api.createMockApp();
     const compat = new TemplaterCompat(h.app, api as unknown as typeof Obsidian, () => ({format: () => ''}));
     const tp = await compat.create('mediaAddLens');
-    const ui = tp.user.mediaModalUIV2 as unknown as typeof import('../vendor/add-media/mediaModalUIV2.js');
+    const ui = tp.user.mediaModalUIV2 as unknown as typeof import('../vendor/add-media/mediaModalUIV2.js').default;
     return {compat, ui};
 }
 

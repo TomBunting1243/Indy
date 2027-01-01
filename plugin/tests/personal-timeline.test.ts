@@ -41,7 +41,8 @@ async function timeline(width = 900, duplicates = false, limit = 40, singleTitle
             rows: (medium: string) => medium === (movies ? 'movie' : 'game') ? titles : [], on: () => () => {}},
         readMediaFolderRevision: () => ({revision: 1}), watchMediaFolderRevision: () => () => {}
     } as unknown as LibraryPlugin;
-    const host = document.body.createDiv('library-personal-timeline').createDiv('history-content');
+    const body = document.body.createDiv('library-personal-timeline').createDiv('history-body history-timeline-body fd');
+    const host = body.createDiv('history-content');
     Object.defineProperty(host, 'clientWidth', {get: () => width});
     let resize = () => {};
     vi.stubGlobal('ResizeObserver', class {
@@ -309,3 +310,35 @@ it.each(['settled', 'covered', 'interrupted', 'stale', 'detached', 'changed orig
         expect(document.activeElement).toBe(scenario === 'settled' ? returned : document.body);
         expect(read).toHaveBeenCalledTimes(1);
     });
+
+it('keeps the sheet grid owner in sync with selection, resize, empty and invalidated layouts', async () => {
+    const {host, rows, resize, expire, life} = await timeline();
+    const body = host.parentElement!;
+    const check = (split: boolean) => {
+        expect(body.classList.contains('has-split-history')).toBe(split);
+        expect(host.classList.contains('is-split')).toBe(split);
+    };
+    check(true);
+    rows()[1].click();
+    check(true);
+    resize(899);
+    check(false);
+    resize(900);
+    check(true);
+    const field = host.querySelectorAll('select')[1];
+    field.value = 'movie';
+    field.dispatchEvent(new Event('change'));
+    check(false);
+    field.value = 'game';
+    field.dispatchEvent(new Event('change'));
+    check(true);
+    expire();
+    host.querySelector<HTMLButtonElement>('.history-open')!.click();
+    check(false);
+    expect(host.querySelector('.activity-preview')).toBeNull();
+    life.abort();
+    body.remove();
+    resize(900);
+    expect(body.isConnected).toBe(false);
+    check(false);
+});

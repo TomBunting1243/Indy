@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import books from '../vendor/add-media/bookSearchProvider.js';
 import {expect, it, vi} from 'vitest';
 import {parse} from 'yaml';
 import {TheaterCreator} from '../src/theater-create';
@@ -6,7 +7,7 @@ import {createMockApp, TFolder} from './obsidian-mock';
 
 const load = createRequire(import.meta.url);
 const theater = load('../vendor/add-media/MovieTheaterUtils.js');
-const books = load('../vendor/add-media/bookSearchProvider.js');
+
 const client = 'FolioLibrary/1.0 (Obsidian)';
 
 it('creates a typed venue with reusable data and no external controls, then resolves it from saved bytes', async () => {
@@ -67,4 +68,26 @@ it('requires the requested edition key before accepting edition dates and covers
     expect(books.editionRow(edition, '/books/OL14M')).toBeNull();
     expect(books.editionRow(edition, edition.key)).toMatchObject({key: edition.key, firstPublished: false,
         publishedDate: '2004-03-02', cover: 'https://covers.openlibrary.org/b/id/43-M.jpg'});
+});
+
+it('keeps the shared theater rate-limit wait on the host workspace window and cancels that same timer on disposal', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popup = frame.contentWindow!;
+    const schedule = vi.spyOn(popup, 'setTimeout').mockReturnValue(917);
+    const cancel = vi.spyOn(popup, 'clearTimeout').mockImplementation(() => {});
+    const controller = new AbortController();
+    const services = theater({workspace: {containerEl: popup.document.body}}, {obsidian: {
+        requestUrl: vi.fn(async () => ({status: 200, json: [{type: 'cinema', name: 'Sample Cinema', lat: '1', lon: '2'}]})),
+    }}, controller.signal);
+    try {
+        expect(await services.searchTheaters('Sample')).toHaveLength(1);
+        const pending = services.searchTheaters('Different query');
+        const rejection = expect(pending).rejects.toThrow('Theater search closed.');
+        expect(schedule).toHaveBeenCalledWith(expect.any(Function), expect.any(Number));
+        controller.abort();
+        await rejection;
+        expect(cancel).toHaveBeenCalledWith(917);
+    } finally {
+        controller.abort(); schedule.mockRestore(); cancel.mockRestore(); frame.remove();
+    }
 });

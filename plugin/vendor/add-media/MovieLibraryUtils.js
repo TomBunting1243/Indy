@@ -1,4 +1,4 @@
-const {statusMirrors} = require("../../src/status-change-core.ts");
+import {statusMirrors} from "../../src/status-change-core.ts";
 const MOVIE_PATH = "Library/Movies";
 const ROOT_DASHBOARD_PATH = `${MOVIE_PATH}/Movies.md`;
 const DASHBOARDS_PATH = `${MOVIE_PATH}/Dashboards`;
@@ -644,4 +644,4 @@ movieLibraryUtils.bindReplacement = (app, active, scope) => {
 // Keep the static helpers usable for pure operations only.
 Object.assign(movieLibraryUtils, libraryApi(null));
 
-module.exports = movieLibraryUtils;
+export default movieLibraryUtils;

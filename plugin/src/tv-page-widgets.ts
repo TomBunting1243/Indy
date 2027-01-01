@@ -244,7 +244,10 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
             else stamp.addClass('library-guide-extra');
             const time = stamp.createEl('time', {text: 'Watched ' + displayDate(ep.watchedDate, false), attr: {datetime: ep.watchedDate.slice(0, 10)}});
             if (season) time.createSpan({cls: 'library-guide-extra', text: ' ' + ep.watchedDate.slice(0, 4)});
-        } else if (upNext) line.createSpan({cls: 'library-guide-extra library-ep-next', text: 'Up next'});
+        } else if (upNext) {
+            line.createSpan({cls: 'library-guide-extra library-ep-next', text: 'Up next'});
+            row.addClass('has-up-next');
+        }
     }
     if (season) guideIcon(row);
     const words = ep.reviewText?.trim();
@@ -285,7 +288,10 @@ export function episodeRow(parent: HTMLElement, app: App, ep: Readonly<Episode>,
 
         if (aired && reviewNote) {
             const edit = button('library-ep-review', 'Review…', 'notebook-pen', 'Review…');
-            if (words) edit.createSpan({cls: 'library-guide-extra', text: 'Edit review…'});
+            if (words) {
+                edit.createSpan({cls: 'library-guide-extra', text: 'Edit review…'});
+                edit.addClass('has-review-text');
+            }
             edit.addEventListener('click', review);
         }
         if (favorite) {
@@ -556,6 +562,7 @@ function paintSeasonProgress(card: HTMLElement, deps: TvPageDeps, entry: SeasonP
     }
     if (actions.rate) {
         const pill = button('grade', grade ? 'Grade,' : 'Grade', null, grade ? displayGrade(grade) : 'Grade');
+        if (grade) pill.addClass('has-season-grade');
         pill.setAttr('aria-haspopup', 'menu');
         pill.addEventListener('click', () => {
             const menu = new Menu();
@@ -597,6 +604,7 @@ function seasonMenu(card: HTMLElement, season: TFile, seasons: SeasonActions): v
     };
     if (seasons.dates) {
         const more = tvButton(card, 'library-card-more', number ? `Season ${number} actions` : 'Season actions', 'more-horizontal');
+        card.addClass('has-season-menu');
         more.setAttr('aria-haspopup', 'menu');
         more.addEventListener('click', () => {const r = more.getBoundingClientRect(); menu({x: r.left, y: r.bottom + 4});});
     }

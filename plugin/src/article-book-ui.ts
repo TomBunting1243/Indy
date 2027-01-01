@@ -82,7 +82,7 @@ function readingEdit(root: HTMLElement, input: HTMLTextAreaElement, original: st
     function offer() {
         if (!owns()) {close(); return;}
         if (pending || recovery) return;
-        const draft = doc.createElement('div');
+        const draft = doc.defaultView!.createDiv();
         recovery = draft;
         draft.className = 'library-ab-draft';
         draft.setAttribute('role', 'group');
@@ -177,7 +177,7 @@ export function mountArticleBookUi(root: HTMLElement, file: TFile, scope: Compon
         let search: SearchComponent | undefined;
         if (fragment) root.addClass('library-book-highlight');
         else {
-            const heading = root.createEl('h2', {text: 'Highlights'}), segments = heading.createSpan({cls: 'library-ab-segments'});
+            const heading = root.createEl('h2', {cls: 'library-ab-segmented-heading', text: 'Highlights'}), segments = heading.createSpan({cls: 'library-ab-segments'});
             for (const value of ['notes', 'all'] as const) {
                 const button = segments.createEl('button', {text: `${value === 'notes' ? 'Notes' : 'All'} ${(value === 'notes' ? source.notes.length : source.all.length + source.unmatchedNotes.length).toLocaleString('en-US')}`, attr: {type: 'button', 'aria-pressed': String(mode === value)}});
                 button.addEventListener('click', () => {

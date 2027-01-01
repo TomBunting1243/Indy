@@ -26,12 +26,12 @@ beforeEach(() => {
     };
 });
 afterEach(() => {cleanup(); vi.useRealTimers();});
-function setup(group = 'director', cover = '') {
+function setup(group = 'director', cover = '', loadPreview = async (row: Row) => ({overview: row.title})) {
     const host = document.body.createDiv(), selected = new Set<Row>();
     const picker = mountPicker(host, {app: createMockApp().app, schema, id: 'order-test', title: 'Results', rows,
         lens: {text: '', tokens: [], sort: 'title', group}, separateSaveAction: true,
         item: row => ({key: row.title, title: row.title, year: '', meta: '', metaShort: '', cover, icon: '', badge: '', badgeTone: ''}),
-        preview: async row => ({overview: row.title}), onPick: row => {selected.add(row);}, isSelected: row => selected.has(row)});
+        preview: loadPreview, onPick: row => {selected.add(row);}, isSelected: row => selected.has(row)});
     const results = host.querySelector<HTMLElement>('.jp-results')!;
     const active = () => results.querySelector('.is-active .jp-name')?.textContent;
     const preview = () => {vi.advanceTimersByTime(150); return host.querySelector('.jp-peek-title')?.textContent;};
@@ -210,4 +210,50 @@ it.each(['compact', 'desktop', 'provider', 'grid'] as const)('reserves release y
             expect(picked).toHaveBeenLastCalledWith(films[i]);
         }
     } finally { picker.destroy(); host.remove(); }
+});
+
+
+it('keeps both empty-result owners in sync through a pending preview, refresh, view switch and restore', async () => {
+    let finish!: (value: {overview: string}) => void;
+    const pending = new Promise<{overview:string}>(resolve => {finish = resolve;});
+    const loadPreview = vi.fn(async (row: Row) => ({overview: row.title})).mockImplementationOnce(() => pending);
+    const {picker, results, preview} = setup('', '', loadPreview);
+    const main = results.parentElement!, aside = main.querySelector('.jp-aside')!;
+    const check = (empty: boolean) => {
+        expect(main.classList.contains('has-result-state')).toBe(empty);
+        expect(results.classList.contains('has-result-state')).toBe(empty);
+        expect(!!results.querySelector(':scope > .jp-state')).toBe(empty);
+        expect(!!results.querySelector('[role=listbox]')).toBe(!empty);
+    };
+    check(false);
+    expect(preview()).toBe('Alpha');
+    expect(loadPreview).toHaveBeenCalledOnce();
+    picker.setLens({text:'Missing'}, {focus:false});
+    check(true);
+    expect(aside.childElementCount).toBe(0);
+    finish({overview:'Old result'});
+    await pending;
+    await Promise.resolve();
+    check(true);
+    expect(aside.childElementCount).toBe(0);
+    picker.refresh();
+    check(true);
+    picker.root.querySelectorAll<HTMLButtonElement>('.jp-seg button')[1].click();
+    check(true);
+    picker.setRows([]);
+    check(true);
+    picker.setLens({text:''}, {focus:false});
+    check(true);
+    picker.setRows(rows);
+    check(false);
+    expect(results.querySelector('.jp-grid')).toBeTruthy();
+    expect(preview()).toBe('Alpha');
+    await Promise.resolve();
+    expect(aside.textContent).not.toContain('Old result');
+    picker.setLens({text:'Missing'}, {focus:false});
+    check(true);
+    picker.destroy();
+    picker.setRows(rows);
+    expect(picker.root.isConnected).toBe(false);
+    expect(document.body.querySelector('.has-result-state')).toBeNull();
 });

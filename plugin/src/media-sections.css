@@ -84,7 +84,7 @@
       border-radius: var(--guide-radius);
       box-shadow: none;
       & .library-guide-arrow svg { width: 13px; height: 13px; }
-      &:is(.library-ep-grade:not(.is-empty), .library-season-grade:has(.library-visually-hidden), .library-ep-review:has(.library-guide-extra)) {
+      &:is(.library-ep-grade:not(.is-empty), .library-season-grade.has-season-grade, .library-ep-review.has-review-text) {
         color: var(--text-normal);
         font-weight: var(--fv-weight-semibold);
       }
@@ -110,7 +110,7 @@
     border-radius: 0;
     &::before { content: none; }
     & + .library-season-card { border-top: 1px solid var(--lib-line); }
-    &:not(:has(.library-card-more)) { grid-template-columns: var(--guide-cover) minmax(0, 1fr) auto; }
+    &:not(.has-season-menu) { grid-template-columns: var(--guide-cover) minmax(0, 1fr) auto; }
     &:not(:has(.library-season-action)) { padding-bottom: var(--fv-space-3); }
     & .library-season-poster {
       grid-area: 1 / 1 / 3;
@@ -244,7 +244,7 @@
     &.is-watched .library-ep-watched { display: block; }
     &:not(.is-watched) .library-ep-watched, &.is-watched .library-ep-next { display: none; }
     & .library-ep-next { display: block; font-weight: var(--fv-weight-semibold); color: var(--guide-link); }
-    &:has(.library-ep-next) .library-ep-check:not(.is-on), & .library-ep-grade.is-prompt { color: var(--guide-link); }
+    &.has-up-next .library-ep-check:not(.is-on), & .library-ep-grade.is-prompt { color: var(--guide-link); }
     & > .library-guide-arrow { grid-area: 1 / 3 / 3; }
     & .library-ep-summary {
       grid-area: 3 / 1 / auto / 4;
@@ -261,7 +261,7 @@
       gap: 0;
       margin: 0;
       & .library-ep-marks:not(:empty) { display: contents; }
-      & .library-ep-review:has(.library-guide-extra) .library-ep-action-text { display: none; }
+      & .library-ep-review.has-review-text .library-ep-action-text { display: none; }
       & button.library-ep-grade { min-width: 64px; }
       & span.library-ep-check { grid-area: auto; }
     }
@@ -283,7 +283,7 @@
       & .library-ep-review { margin-inline-end: auto; }
     }
     @container tv-list (max-width: 288px) {
-      column-gap: var(--fv-space-2);
+      gap: 0 var(--fv-space-2);
       & .library-ep-review svg { display: none; }
       & .library-ep-tail { gap: 0; }
     }

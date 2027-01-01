@@ -1,8 +1,9 @@
-const { creditQuery, automaticCreditChoice } = require("./credit-match");
+import creditMatch from "./credit-match.js";
+const { creditQuery, automaticCreditChoice } = creditMatch;
 
 // Each edit owns its own snapshot, even if the user returns to the same text.
 // The picker still owns the normal title search and explicitly chosen filters.
-module.exports = function creditSearch({source, win, isLive, onChange, choose, clearChoice, applyAuthor}) {
+export default function creditSearch({source, win, isLive, onChange, choose, clearChoice, applyAuthor}) {
     const book = source.kind === "book", game = source.kind === "game";
     let timer, revision = 0, destroyed = false, interrupted = false, snapshot;
     function current(id) {

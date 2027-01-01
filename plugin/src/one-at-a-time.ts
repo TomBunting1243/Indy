@@ -152,7 +152,7 @@ const preparation = (value: unknown): SheetPreparation | null => value !== null 
 // Each history entry needs its own host identity. A retained entry must
 // never repaint a dismissed queue when Undo is run from Recent changes.
 function receiptHost(doc: Document): ToastHost {
-    const containerEl = doc.createElement('div');
+    const containerEl = doc.defaultView!.createDiv();
     containerEl.className = 'notice library-one-receipt';
     containerEl.setAttribute('role', 'status');
     const messageEl = containerEl.createDiv({cls: 'notice-message'});

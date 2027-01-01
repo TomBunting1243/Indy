@@ -295,6 +295,7 @@ export function renderConnections(root: HTMLElement, file: TFile, kind: Connecti
         if (empty) {
             root.style.removeProperty('min-height');
             if (firstPin) {
+                heading.addClass('has-first-pin');
                 heading.createEl('button', {cls: 'library-connections-pin', text: 'Pin a title…', attr: {type: 'button'}})
                     .addEventListener('click', pin);
                 if (!state.hidden.length) root.createDiv({cls: 'library-connections-empty setting-item-description',

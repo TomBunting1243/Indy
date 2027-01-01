@@ -8,9 +8,7 @@ function thumbnail(parent: HTMLElement, key: keyof typeof guideThumbnails, cls: 
         fallback();
         return;
     }
-    const image = parent.ownerDocument.createElement('img');
-    image.alt = '';
-    image.className = cls;
+    const image = parent.ownerDocument.defaultView!.createEl('img', {cls, attr: {alt: ''}});
     image.addEventListener('error', () => {
         // A replay may already have replaced this example.
         if (image.parentNode !== parent) return;

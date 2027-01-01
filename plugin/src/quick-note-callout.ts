@@ -65,7 +65,7 @@ export function mountQuickNote(el: HTMLElement, host: HTMLElement, file: TFile, 
         part = new Component(); part.load(); owner.addChild(part);
         // A late renderer must never append to the current revision. Native
         // siblings remain visible until this specific replacement is ready.
-        const pending = host.ownerDocument.createElement('div');
+        const pending = host.ownerDocument.defaultView!.createDiv();
         void renderQuickNote(pending, text, app, file.path, part).then(() => {
             if (mine !== generation || host.parentElement !== el) return;
             if (!hasQuickNoteContent(pending, text)) {reset(); return;}

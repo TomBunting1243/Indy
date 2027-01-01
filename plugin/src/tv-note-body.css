@@ -134,7 +134,7 @@
   }
   & .tvb-credits {
     & > div { display: grid; align-items: center; grid-template-columns: minmax(72px, 24%) minmax(0, 1fr); min-height: 36px; }
-    & dd { grid-column: 2; display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--fd-space-3); }
+    & dd { grid-column: 2; display: flex; align-items: baseline; flex-wrap: wrap; gap: normal var(--fd-space-3); }
     & small { margin-inline-start: auto; }
   }
   @container tv-body (min-width: 561px) {

@@ -77,8 +77,7 @@ export function mountSetupGuide(parent: HTMLElement, signal: AbortSignal, tools?
     const doc = parent.ownerDocument;
     const Controller = doc.defaultView?.AbortController ?? AbortController;
     const dialog = parent.closest('dialog');
-    const safety = doc.createElement('span');
-    safety.addClass('ls-workflow__safe');
+    const safety = doc.defaultView!.createSpan({cls: 'ls-workflow__safe'});
     const safetyText = 'Sample art. Your vault stays unchanged';
     safety.setText(safetyText);
     dialogTitle?.after(safety);

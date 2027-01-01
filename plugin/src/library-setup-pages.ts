@@ -149,7 +149,7 @@ export function mountSetupPages(panel: HTMLElement, app: App, signal: AbortSigna
             return;
         }
         const signal = controls.signal;
-        const chooser = panel.ownerDocument.createElement('div');
+        const chooser = panel.ownerDocument.defaultView!.createDiv();
         chooser.addClass('library-setup-choices');
         const chooserStage = chooser.createDiv('ls-stage ls-add-chooser');
         const destinations = chooserStage.createDiv('ls-stage-work');
@@ -173,7 +173,7 @@ export function mountSetupPages(panel: HTMLElement, app: App, signal: AbortSigna
                 if (event.pointerType === 'mouse' && mouse?.matches) showHelp(medium);
             }, {signal});
         }
-        const chooserFoot = panel.ownerDocument.createElement('div');
+        const chooserFoot = panel.ownerDocument.defaultView!.createDiv();
         chooserFoot.addClass('library-setup-foot');
         const resultsTitle = ctx.title?.textContent ?? '';
         const dialog = panel.closest('dialog');

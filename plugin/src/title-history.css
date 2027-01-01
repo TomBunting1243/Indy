@@ -60,14 +60,14 @@
     width: 1px;
     height: 1px;
     overflow: hidden;
-    clip-path: inset(50%);
+    opacity: 0; pointer-events: none;
 }
 .library-saved-views .history-nav button:first-child:not(:only-child) { margin-inline-end: auto; }
 .library-saved-views .history-body input.saved-filter { min-height: 44px; width: 100%; }
 .library-saved-views .history-body input.saved-filter::placeholder { color: var(--history-muted); opacity: 1; }
 /* In a wide keyboard viewport the status shares the filter row.
    Leave enough scroll range even when Clear filter is the only result. */
-.library-saved-views.library-mobile-sheet.library-sheet-compact > .modal-content:has(.saved-filter) {
+.library-saved-views.library-mobile-sheet.library-sheet-compact > .modal-content.has-saved-filter {
     container: saved-filter / size;
     & > .history-body {
         grid-template-columns: minmax(0, 1fr) fit-content(35%);
@@ -236,7 +236,7 @@ body:not(.is-mobile) .modal.library-personal-timeline:not(.library-mobile-sheet)
     min-height: 0;
     overflow-y: auto;
 }
-.library-personal-timeline .history-body:has(.history-content.is-split) {
+.library-personal-timeline .history-body.history-timeline-body.has-split-history {
     height: 100%;
     grid-template-rows: auto minmax(88px, 1fr);
 }
@@ -290,4 +290,4 @@ body:not(.is-mobile) .modal.library-personal-timeline:not(.library-mobile-sheet)
 
 .library-title-history .history-nav .history-identity { min-width: 0; flex: 1 1 0; }
 .library-title-history .history-nav .history-identity :is(.history-path, .history-summary) { margin-block-start: var(--fd-space-1); }
-.library-title-history .history-body:has(.history-identity) .history-events { margin-block-start: 0; }
+.library-title-history .history-body.has-history-identity .history-events { margin-block-start: 0; }

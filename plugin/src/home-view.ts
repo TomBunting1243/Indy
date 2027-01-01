@@ -190,6 +190,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const total = HOME_MEDIA.reduce((sum, medium) => sum + rows[medium].length, 0);
     const thisYear = all.filter(entry => entry.date.startsWith(`${today.getFullYear()}-`) && entry.date <= dayKey(today)).length;
     const header = box.createDiv({cls: 'fp-card fp-hub lhm-hub'});
+    box.addClass('is-home-index');
     const top = header.createDiv({cls: 'fp-hub-top'});
     const titles = top.createDiv({cls: 'fp-copy'});
     const title = titles.createDiv({cls: 'fp-hub-title', text: 'Indy'});
@@ -232,6 +233,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     view.addEventListener('keydown', moveCount);
     if (deps.openTimeline) {
         const timeline = actions.createEl('button', {cls: 'lhm-timeline', attr: {type: 'button'}});
+        actions.addClass('has-timeline-action');
         glyph(timeline, 'calendar-days');
         timeline.appendText('Timeline');
         timeline.addEventListener('click', () => {
@@ -331,7 +333,12 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     continued?.addClass('lhm-continue');
     if (continued && openWaiting && waiting.length) attentionRow(continued.createDiv({cls: 'library-attention'}), waitingLabel(waiting.length), () => openWaiting(waiting));
     const checkedDays = deps.tvAiring?.checkedDays(today);
-    const checked = (card: HTMLElement) => { if (checkedDays != null && checkedDays >= 3) card.createDiv({cls: 'lhm-checked', text: `Checked ${checkedDays} days ago`}); };
+    const checked = (card: HTMLElement, list: HTMLElement) => {
+        if (checkedDays != null && checkedDays >= 3) {
+            card.createDiv({cls: 'lhm-checked', text: `Checked ${checkedDays} days ago`});
+            list.addClass('has-checked-caption');
+        }
+    };
     const fold = (head: HTMLElement, list: HTMLElement, total: number, limit: number) => {
         const items = [...list.children];
         items.forEach((item, i) => item.toggleClass('is-hidden', i >= limit));
@@ -343,7 +350,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         const list = card.createDiv({cls: 'lhm-list'});
         for (const {row, news, date} of fresh) listRow(list, {row, medium: 'tv'}, `Latest aired ${displayDate(date, date.slice(0, 4) !== String(today.getFullYear()))}`, news.kind === 'episodes' ? `${news.n} new` : `Season ${news.season} is out`, 'is-blue');
         fold(head, list, fresh.length, 5);
-        checked(card);
+        checked(card, list);
     }
     /* Book notes with a recent highlight date can be moved to Continue in one tap. */
     const highlighted = deps.startReading ? recentHighlights(rows.book, today) : [];
@@ -377,7 +384,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
     const year = section(box, `${today.getFullYear()} so far`, thisYear, loading);
     year.card.addClass('lhm-year');
     if (thisYear) year.head.createEl('button', {cls: 'lhm-clear', text: `Your ${today.getFullYear()}`, attr: {type: 'button'}}).addEventListener('click', event => {void openLibraryPage(app, today.getFullYear(), event);});
-    const stats = year.card.createDiv({cls: 'lhm-stats'});
+    const stats = year.card.createDiv({cls: 'lhm-stats lhm-year-stats'});
     const statWords: Record<Medium, string> = {movie: 'Movies watched', tv: 'Shows finished', book: 'Books finished', game: 'Games finished'};
     for (const stat of yearStats(all, today)) {
         const tile = stats.createDiv({cls: 'lhm-stat'});
@@ -404,6 +411,8 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         tile.createDiv({cls: 'lhm-stat-label', text: 'Hours of film'});
         tile.createDiv({cls: 'lhm-stat-compare', text: partial ? 'Loading…' : `${Math.round(hours / Math.max(1, dayOfYear(today)) * 7 * 10) / 10} a week`});
     }
+
+    stats.dataset.statCount = String(stats.children.length);
 
     const bars = monthBars(all, today), peak = Math.max(1, ...bars.map(bar => bar.total));
     const twelve = bars.reduce((sum, bar) => sum + bar.total, 0);
@@ -447,6 +456,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         if (selected) picked.set(root, selected); else picked.delete(root);
         if (chooser) chooser.value = selected;
         for (const [columnKey, el] of columns) el.setAttribute('aria-pressed', String(columnKey === selected));
+        plot.toggleClass('has-committed-month', columns.has(selected));
         showPicked(); drawFinished();
     };
     chooser?.addEventListener('change', () => {
@@ -476,6 +486,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         column.addEventListener('click', () => { if (Date.now() >= suppressClickUntil) pick(bar.key); });
         columns.set(bar.key, column);
     }
+    plot.toggleClass('has-committed-month', columns.has(selected));
     // The key names each colour (identity is never colour alone); a medium with no finishes in the twelve months stays out.
     const key = chart.createDiv({cls: 'lhm-key', attr: {'aria-hidden': 'true'}});
     for (const medium of HOME_MEDIA) if (bars.some(bar => bar.counts[medium])) { const item = key.createSpan({cls: 'lhm-key-item'}); item.createSpan({cls: `lhm-key-dot is-${medium}`}); item.createSpan({text: MEDIA[medium].noun[1].replace(/^./u, c => c.toUpperCase())}); }
@@ -554,7 +565,7 @@ export function renderHome(root: HTMLElement, file: TFile, deps: HomeDeps): () =
         const list = soon.card.createDiv({cls: 'lhm-list'});
         for (const entry of upcoming) listRow(list, entry, `${entry.label ?? MEDIUM_NOUN[entry.medium]} · ${dueIn(entry.date, today)}`, displayDate(entry.date, entry.date.slice(0, 4) !== String(today.getFullYear())));
         fold(soon.head, list, upcoming.length, 8);
-        checked(soon.card);
+        checked(soon.card, list);
     }
 
     const strip = continued?.querySelector<HTMLElement>('.lhm-continue-signals');
@@ -686,6 +697,8 @@ export function homeParts(box: HTMLElement, deps: Pick<HomeDeps, 'app' | 'cover'
                     if (options.continueSignals) {
                         const signals = posterSignals(fmOf(entry.row), entry.medium, {status: false});
                         paintPosterSignals(cover, {...signals, downloaded: false});
+                        const row = cover.querySelector<HTMLElement>(':scope > .library-cover-signals');
+                        row?.toggleClass('has-muted-status', Boolean(row.querySelector(':scope > .library-status-muted')));
                     } else paintPosterSignals(cover, posterSignals(fmOf(entry.row), entry.medium, {status: !quietStatus}));
                 }
             };

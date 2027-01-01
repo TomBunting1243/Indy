@@ -6,8 +6,10 @@ const ui = vendor as unknown as {
     retainLibraryUI(): () => void;
     createSearchInput(root: HTMLElement, options: {autoFocus: boolean}): HTMLInputElement;
     openFormModal(app: unknown, tp: unknown, options: object): Promise<unknown>;
+    openChoiceModal(app: unknown, tp: unknown, options: object): Promise<unknown>;
     openRefinementSheet(root: HTMLElement, options: object): {panel: HTMLElement; close(): void};
     createResultsToolbar(root: HTMLElement, options: object): {countEl: HTMLElement};
+    adoptLegacyResultsSurface(root: HTMLElement, modal: object, options: object): {viewButton: HTMLButtonElement};
     ResultSurfaceController: new (options: object) => {updateCount(count: number): void; destroy(): void};
 };
 let release: () => void;
@@ -106,4 +108,111 @@ it('reserves a full search target in compact choices with and without the landsc
     }
     root.classList.remove('jack-compact-helper', 'is-short-helper');
     expect(sizing()).toEqual(original);
+});
+
+it('uses the popout window for search and refinement focus, and does not focus a retired target', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popup = frame.contentWindow as Window & typeof globalThis;
+    installObsidianDom(popup);
+    const callbacks: Array<{run: () => void; delay?: number; id: number}> = [];
+    const schedule = vi.spyOn(popup as Window, 'setTimeout').mockImplementation((run, delay) => {
+        const id = callbacks.length + 1001;
+        callbacks.push({run: run as () => void, delay, id});
+        return id;
+    });
+    const cancel = vi.spyOn(popup, 'clearTimeout').mockImplementation(() => {});
+    try {
+        const root = popup.document.body.createDiv('jack-interface');
+        const input = ui.createSearchInput(root, {autoFocus: true});
+        const focus = vi.spyOn(input, 'focus');
+        const search = callbacks.at(-1)!;
+        expect(search.delay).toBe(20);
+        input.remove();
+        search.run();
+        expect(focus).not.toHaveBeenCalled();
+        const current = ui.createSearchInput(root, {autoFocus: true});
+        const currentFocus = vi.spyOn(current, 'focus');
+        callbacks.at(-1)!.run();
+        expect(currentFocus).toHaveBeenCalledOnce();
+        const {panel, close} = ui.openRefinementSheet(root, {});
+        const button = panel.querySelector<HTMLButtonElement>('button')!;
+        const closeFocus = vi.spyOn(button, 'focus');
+        const opening = callbacks.at(-1)!;
+        expect(opening.delay).toBe(20);
+        close();
+        expect(cancel).toHaveBeenCalledWith(opening.id);
+        opening.run(); // A frame/timer already delivered must still be harmless.
+        expect(closeFocus).not.toHaveBeenCalled();
+    } finally {
+        schedule.mockRestore(); cancel.mockRestore(); frame.remove();
+    }
+});
+
+it('restores the exact choice search generation on its popout frame, not a newer query from an old callback', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popup = frame.contentWindow as Window & typeof globalThis;
+    installObsidianDom(popup);
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(popup, 'requestAnimationFrame').mockImplementation(run => {frames.push(run); return frames.length;});
+    const schedule = vi.spyOn(popup as Window, 'setTimeout').mockReturnValue(11);
+    class Modal {
+        modalEl = popup.document.body.createDiv('modal');
+        contentEl = this.modalEl.createDiv('modal-content');
+        open() {this.onOpen();}
+        close() {this.onClose(); this.modalEl.remove();}
+        onOpen() {}
+        onClose() {}
+    }
+    try {
+        const result = ui.openChoiceModal({}, {obsidian: {Modal, Platform: {isMobile: false}}},
+            {items: Array.from({length: 10}, (_, n) => 'Example ' + n), refine: false, includeView: false});
+        const search = () => popup.document.querySelector<HTMLInputElement>('.jack-ui-search')!;
+        const change = (value: string) => {const field = search(); field.value = value; field.dispatchEvent(new popup.Event('input'));};
+        change('Ex');
+        const stale = frames.at(-1)!;
+        change('Example');
+        const current = frames.at(-1)!, input = search();
+        const focus = vi.spyOn(input, 'focus'), range = vi.spyOn(input, 'setSelectionRange');
+        stale(0);
+        expect(focus).not.toHaveBeenCalled();
+        current(0);
+        expect(focus).toHaveBeenCalledOnce();
+        expect(range).toHaveBeenCalledWith(7, 7);
+        [...popup.document.querySelectorAll('button')].find(button => button.textContent === 'Cancel')!.click();
+        expect(await result).toBeNull();
+    } finally {
+        raf.mockRestore(); schedule.mockRestore(); frame.remove();
+    }
+});
+
+it('queues legacy layout on its list owner and ignores a removed list at frame delivery', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popup = frame.contentWindow as Window & typeof globalThis;
+    installObsidianDom(popup);
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(popup, 'requestAnimationFrame').mockImplementation(run => {frames.push(run); return frames.length;});
+    const schedule = vi.spyOn(popup as Window, 'setTimeout').mockReturnValue(11);
+    try {
+        const root = popup.document.body.createDiv('modal').createDiv('modal-content');
+        const listEl = root.createDiv('jack-ui-list');
+        listEl.createDiv('jack-ui-result');
+        const modal = {viewMode: 'list', filtered: [{}], listEl, updateResults: vi.fn()};
+        const {viewButton} = ui.adoptLegacyResultsSurface(root, modal, {listEl, surfaceId: 'qa-frame-owner'});
+        const prior = frames.length;
+        viewButton.click();
+        expect(frames.length).toBeGreaterThan(prior);
+        expect(listEl.dataset.jackResultsView).toBe('grid');
+        const retired = frames.at(-1)!;
+        listEl.remove();
+        listEl.dataset.jackResultsView = 'retired';
+        retired(0);
+        expect(listEl.dataset.jackResultsView).toBe('retired');
+        root.append(listEl);
+        viewButton.click();
+        listEl.dataset.jackResultsView = 'pending';
+        frames.at(-1)!(0);
+        expect(listEl.dataset.jackResultsView).toBe('list');
+    } finally {
+        raf.mockRestore(); schedule.mockRestore(); frame.remove();
+    }
 });

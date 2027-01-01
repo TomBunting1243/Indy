@@ -463,3 +463,28 @@ it('renders five distinct local covers and four distinct local stills with safe 
     stale.dispatchEvent(new Event('error'));
     expect(parent.childElementCount).toBe(0);
 });
+
+
+it('keeps image fallback artwork in a popout with real SVG namespaces and attributes', () => {
+    const frame = document.body.createEl('iframe');
+    const realm = frame.contentWindow as Window & typeof globalThis;
+    installObsidianDom(realm);
+    const target = realm.document.body.createDiv();
+    try {
+        drawGuideStill(target, 'game', 'right');
+        const image = target.querySelector('img')!;
+        expect(image.ownerDocument).toBe(realm.document);
+        expect(image.alt).toBe('');
+        image.dispatchEvent(new realm.Event('error'));
+        const svg = target.querySelector('svg')!;
+        expect(image.isConnected).toBe(false);
+        expect(svg.ownerDocument).toBe(realm.document);
+        expect(svg.namespaceURI).toBe('http://www.w3.org/2000/svg');
+        expect(svg.getAttribute('viewBox')).toBe('410 24 440 264');
+        expect(svg.querySelectorAll('path,rect,circle,g').length).toBeGreaterThan(0);
+        for (const child of svg.querySelectorAll('*')) {
+            expect(child.ownerDocument).toBe(realm.document);
+            expect(child.namespaceURI).toBe('http://www.w3.org/2000/svg');
+        }
+    } finally {frame.remove();}
+});

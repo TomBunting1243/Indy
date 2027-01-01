@@ -32,13 +32,17 @@ function setup(medium: 'book' | 'game' = 'book') {
     mock.setActive(file);
     const target = {medium, file: file as unknown as TFile, path: file.path};
     const rows = [{file, title: 'Title'}];
+    let changed: ((paths: string[]) => void) | undefined;
     const plugin = {app: mock.app, index: {
-        rows: (kind: string) => kind === medium ? rows : [], on: () => () => {}
+        rows: (kind: string) => kind === medium ? rows : [], on: (_event: string, listener: (paths: string[]) => void) => {
+            changed = listener;
+            return () => {changed = undefined;};
+        }
     }} as unknown as LibraryPlugin;
     const read = vi.fn(async () => [{date: '2026-01-03', label: 'Finished'}]);
     const capture = vi.spyOn(history, 'captureHistory').mockReturnValue({active: () => true, invalidate: vi.fn(), read});
     const open = () => openTitleHistory(plugin, () => true, false, target);
-    return {mock, rows, target, open, read, capture};
+    return {mock, rows, target, open, read, capture, change: () => changed?.([file.path])};
 }
 
 it('opens the exact active title with Done and no redundant routes', async () => {
@@ -252,5 +256,71 @@ it('keeps a single focused Done as the mobile host replaces, repurposes and remo
     await check(false);
     done.click();
     expect(sheet.isConnected).toBe(false);
+    dispose();
+});
+
+it('marks only an attached active-title identity and clears it on invalidation and close', async () => {
+    const {open, capture, read, change} = setup();
+    let active = true;
+    capture.mockReturnValue({active: () => active, invalidate: vi.fn(), read});
+    const dispose = open();
+    const root = document.querySelector<HTMLElement>('.history-body')!;
+    expect(root.classList.contains('has-history-identity')).toBe(false);
+    expect(root.querySelector('.history-identity')).toBeNull();
+    await vi.waitFor(() => expect(root.querySelector('.history-events')).toBeTruthy());
+    expect(root.classList.contains('has-history-identity')).toBe(true);
+    expect(root.querySelector('.history-identity')).toBeTruthy();
+    active = false;
+    change();
+    expect(root.classList.contains('has-history-identity')).toBe(false);
+    expect(root.querySelector('.history-identity')).toBeNull();
+    expect(root.querySelector('.history-events')).toBeNull();
+    dispose();
+    expect(document.querySelector('.history-body')).toBeNull();
+    expect(document.querySelector('.has-history-identity')).toBeNull();
+});
+
+it('does not mark an identity when the active file changes during a pending read', async () => {
+    const {open, read, mock} = setup();
+    let finish!: () => void;
+    read.mockImplementation(() => new Promise(resolve => {
+        finish = () => resolve([{date:'2026-01-03', label:'Finished'}]);
+    }));
+    const dispose = open();
+    const root = document.querySelector<HTMLElement>('.history-body')!;
+    mock.setActive(null);
+    finish();
+    await vi.waitFor(() => expect(root.querySelector('.history-events')).toBeTruthy());
+    expect(root.classList.contains('has-history-identity')).toBe(false);
+    expect(root.querySelector('.history-identity')).toBeNull();
+    expect(root.querySelector('.history-content .history-title')).toBeTruthy();
+    dispose();
+});
+
+it('owns the split grid in the actual Timeline sheet and detaches it on Done', async () => {
+    installObsidianDom();
+    const mock = createMockApp(), {raw} = mock;
+    Object.assign(raw.vault, {getFolderByPath: () => mock.root});
+    Object.assign(raw.metadataCache, {on: raw.vault.on, offref: raw.vault.offref});
+    const file = mock.addFile('Games/A.md', '');
+    const rows = [{file,title:'A', year:2024,frontmatter:{Status:'In Progress'}}];
+    vi.spyOn(history, 'captureHistory').mockReturnValue({
+        active: () => true, invalidate: vi.fn(), read: async () => [{date:'2026-01-03', label:'Played'}]
+    });
+    const plugin = {app:raw, index:{isReady:true, scopedFolderPath: () => undefined,
+        rows: (medium:string) => medium === 'game' ? rows : [], on: () => () => undefined},
+        readMediaFolderRevision:() => ({revision:1}), watchMediaFolderRevision:()=>()=>undefined
+    } as unknown as LibraryPlugin;
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    const dispose = openTitleHistory(plugin, () => true, true);
+    const root = document.querySelector<HTMLElement>('.history-body')!;
+    expect(root.classList.contains('history-timeline-body')).toBe(true);
+    expect(root.classList.contains('has-split-history')).toBe(false);
+    await vi.waitFor(() => expect(root.querySelector('.activity-entry')).toBeTruthy());
+    expect(root.classList.contains('has-split-history')).toBe(true);
+    expect(root.querySelector('.history-content.is-split')).toBeTruthy();
+    [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Done')!.click();
+    expect(root.isConnected).toBe(false);
+    expect(document.querySelector('.has-split-history')).toBeNull();
     dispose();
 });

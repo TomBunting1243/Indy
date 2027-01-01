@@ -54,11 +54,9 @@ export function bindWatchServices(app: Store, input: HTMLInputElement, signal?: 
     if (!win || signal?.aborted || !input.parentElement) return () => {};
     input.title = 'Names are remembered in this vault on this device after you save.';
     input.setAttribute('aria-description', input.title);
-    const EventCtor = win.Event;
-    const group = doc.createElement('div');
-    group.className = 'library-watch-services';
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Recent services and formats');
+    const ownerWindow = win;
+    const EventCtor = ownerWindow.Event;
+    const group = ownerWindow.createDiv({cls: 'library-watch-services', attr: {role: 'group', 'aria-label': 'Recent services and formats'}});
     group.onkeydown = event => {
         // Native buttons activate on Enter or Space. Don't also confirm the enclosing sheet.
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
@@ -72,8 +70,8 @@ export function bindWatchServices(app: Store, input: HTMLInputElement, signal?: 
         group.replaceChildren();
         group.hidden = !matches.length;
         matches.forEach((name, index) => {
-            const row = doc.createElement('div');
-            const fill = doc.createElement('button'), forget = doc.createElement('button');
+            const row = ownerWindow.createDiv();
+            const fill = ownerWindow.createEl('button'), forget = ownerWindow.createEl('button');
             fill.type = forget.type = 'button';
             fill.textContent = name;
             fill.title = 'Use this name. You can edit it before saving.';

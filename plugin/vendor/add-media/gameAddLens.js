@@ -1,5 +1,11 @@
-const wishlistChoices = require("./wishlist-choices");
-const { searchProblem, addProblem } = require("./JackMediaServices");
+import wishlistChoices from "./wishlist-choices.js";
+import mediaServices from "./JackMediaServices.js";
+import { displayStatus } from "../../src/display-format.ts";
+import gameMovePostimage from "./game-move-postimage.js";
+import playlistMethods from "./playlist-session.js";
+import addDetails from "./add-details.js";
+
+const { searchProblem, addProblem } = mediaServices;
 /*
  * gameAddLens — the parallel (preview) Add Game sheet.
  *
@@ -11,10 +17,10 @@ const { searchProblem, addProblem } = require("./JackMediaServices");
  *
  *   await tp.user.gameAddLens(tp, { targetStatus: "Backlog" })
  */
-const { displayStatus } = require("../../src/display-format.ts");
-const gameMovePostimage = require("./game-move-postimage");
-const { playlistSession, existingTitle } = require("./playlist-session");
-const { score100, previewIndex } = require("./add-details");
+
+
+const { playlistSession, existingTitle } = playlistMethods;
+const { score100, previewIndex } = addDetails;
 
 // JackLens dequotes search terms. Keep the printed words for Title and
 // for the input rewritten after a chip, removing only recognized filters.
@@ -701,11 +707,11 @@ async function gameAddLens(tp, options = {}, openScopedCreation) {
         if (playlist) playlist.attach(sheet, { keyOf, existing: existing, resolve: resolveLink, source: "igdb", toast: services.queue.toast });
         else if (options.pasted) window.setTimeout(() => onPaste(options.pasted, sheet), 60);
         return sheet;
-    } catch (error) {
+    } catch {
         console.error("Library: Add game failed");
         new tp.obsidian.Notice("Couldn’t open Add game. Check the Games folder in Indy settings.");
         return null;
     }
 }
 
-module.exports = gameAddLens;
+export default gameAddLens;

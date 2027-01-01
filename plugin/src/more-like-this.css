@@ -80,7 +80,7 @@
 }
 .library-more-like.is-expanded .library-more-like-year { grid-area: year; align-self: start; font-size: var(--fd-type-13); font-variant-numeric: tabular-nums; }
 .library-more-like.is-expanded .library-more-like-year:empty { display: none; }
-.library-more-like.is-expanded .library-more-like-name:has(+ .library-more-like-year:empty) { grid-row: 1 / 3; align-self: center; }
+.library-more-like.is-expanded .library-more-like-card .library-more-like-name.is-yearless { grid-row: 1 / 3; align-self: center; }
 .library-more-like.is-expanded .library-more-like-action { display: block; grid-area: action; color: var(--text-accent); font-size: var(--fd-type-13); white-space: nowrap; }
 .library-more-like.is-expanded button.library-more-like-card:hover { background: var(--background-modifier-hover); }
 .library-more-like.is-expanded button.library-more-like-card:focus-visible,
@@ -90,8 +90,8 @@ body.library-keyboard .library-more-like.is-expanded button.library-more-like-ca
 @container more-like (max-width: 340px) {
     .library-more-like.is-expanded button.library-more-like-card {
         grid-template-areas: 'cover title title' 'cover year action';
-        column-gap: var(--fd-space-2);
+        gap: var(--fd-space-1) var(--fd-space-2);
     }
-    .library-more-like.is-expanded .library-more-like-name:has(+ .library-more-like-year:empty) { grid-row: 1; align-self: end; }
+    .library-more-like.is-expanded .library-more-like-card .library-more-like-name.is-yearless { grid-row: 1; align-self: end; }
     .library-more-like.is-expanded .library-more-like-action { align-self: start; }
 }

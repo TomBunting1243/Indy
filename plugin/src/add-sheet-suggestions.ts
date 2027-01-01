@@ -49,7 +49,7 @@ function bindSearch(sheet: Sheet) {
     // The search label already has a unique id per mounted source.
     const searchName = input.getAttribute('aria-labelledby')!;
     list.id = searchName + '-suggestions';
-    const listName = input.ownerDocument.createElement('span');
+    const listName = win.createSpan();
     listName.id = list.id + '-name';
     listName.hidden = true;
     listName.textContent = 'Search and filter suggestions';

@@ -1,8 +1,8 @@
-const { tmdbCreditPeople, tmdbCreditTitles } = require("../../src/add-credit-catalog.ts");
+import { tmdbCreditPeople, tmdbCreditTitles } from "../../src/add-credit-catalog.ts";
 
 // Resolve the configured provider when searching for people. Recheck
 // the sheet and folder before handing a late response to the ordinary picker.
-module.exports = function tmdbCreditSource(kind, tp, scoped, current, annotate) {
+export default function tmdbCreditSource(kind, tp, scoped, current, annotate) {
     const check = () => {
         scoped.check();
         const sheet = current();

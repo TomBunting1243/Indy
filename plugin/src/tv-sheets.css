@@ -1,6 +1,6 @@
 
 
-.library-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.library-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;white-space:nowrap}
 
 /* The Add sheet keeps one size. Desktop: Completed fields live in the details pane. Phone: an in-sheet step. */
 .library-add-sheet .jp-step .jp-head{display:grid;grid-template-columns:32px minmax(0,1fr) 40px;align-items:center;gap:8px;padding:14px 16px 6px}
@@ -18,7 +18,7 @@
 .is-mobile .modal.library-add-sheet:has(.jp-step) .modal-header{display:none}
 .is-mobile .modal.library-add-sheet .jp-step>.jp-head{display:flex;align-items:center;gap:8px;padding:16px 68px 6px 16px}
 .is-mobile .library-add-sheet .jp-step .jp-back{flex:none;justify-content:center;width:44px;height:44px;margin:0;padding:0;border:var(--raised-mask-border-width,0) solid transparent;border-radius:var(--folio-radius-pill);background:var(--raised-background,var(--background-primary));background-clip:padding-box;box-shadow:var(--raised-shadow,none);color:var(--text-normal)}
-.is-mobile .library-add-sheet .jp-step .jp-back>span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.is-mobile .library-add-sheet .jp-step .jp-back>span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 /* A step's fields scroll under a short fade above the footer, the finish sheets' cue that there's more. */
 .library-add-sheet .jp-step>.jp-foot{position:relative}
 .library-add-sheet .jp-step>.jp-foot::before{content:'';position:absolute;left:0;right:0;bottom:100%;height:20px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--modal-background,var(--background-primary)))}
@@ -339,7 +339,7 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
     align-items: center;
   }
   & .jp.is-compact .jp-back { flex: none; width: 44px; padding: 0; justify-content: center; }
-  & .jp.is-compact .jp-back > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  & .jp.is-compact .jp-back > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
   & .jp.is-compact .jp-title { font-size: var(--fv-type-title-3); }
   & .jp.is-compact .jp-count { font-size: var(--fv-type-subhead); }
   & .jp.is-compact .jp-form-section { padding-inline: var(--fv-space-3); }
@@ -514,7 +514,7 @@ body.is-mobile .modal.library-ui.library-finish-modal.library-mobile-sheet > .li
 .library-sheet-ep-item.is-open{background:var(--background-primary);box-shadow:0 0 0 1px var(--background-modifier-border)}
 .library-sheet-ep-item.is-open .library-sheet-ep-row:hover{background:none}
 .library-sheet-ep-row{cursor:default}
-.library-sheet-ep-row .library-sheet-ep-name{all:unset;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-normal);cursor:pointer;border-radius:var(--folio-radius-s)}
+.library-sheet-ep-row .library-sheet-ep-name{appearance:none;text-rendering:inherit;user-select:inherit;justify-content:normal;align-items:normal;opacity:1;background:none;border:0;box-shadow:none;box-sizing:content-box;display:inline;min-height:auto;width:auto;height:auto;padding:0;margin:0;font:inherit;text-align:inherit;outline:none;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-normal);cursor:pointer;border-radius:var(--folio-radius-s)}
 .library-sheet-ep-row .library-sheet-ep-name:disabled{cursor:default;color:var(--text-faint)}
 .library-sheet-ep-trail{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .library-sheet-ep-grade{font-size:var(--folio-type-12);font-weight:var(--font-semibold,600);color:var(--text-normal);padding:1px 6px;border-radius:var(--folio-radius-s);background:var(--background-modifier-hover)}
@@ -1163,7 +1163,7 @@ body.is-mobile .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance]
   & .jp-credit { font-size: var(--folio-type-15); }
   & :is(.jp-record,.jp-peek-sub,.jp-own-history) { font-size: var(--folio-type-14); line-height: 1.35; }
   /* Put the separator in the gap, outside the row whenever its fact wraps. */
-  & .jp-movie-meta { display: flex; flex-wrap: wrap; column-gap: 1em; overflow: hidden; }
+  & .jp-movie-meta { display: flex; flex-wrap: wrap; gap: normal 1em; overflow: hidden; }
   & .jp-movie-meta > .jp-fact-unit { position: relative; min-width: 0; }
   & .jp-movie-meta > .jp-fact-unit + .jp-fact-unit::before {
     content: "·"; position: absolute; inset-inline-start: -1em; width: 1em; text-align: center;
@@ -1188,7 +1188,7 @@ body.is-mobile .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance]
   }
   & .jp-peek-links a.external-link {
     flex: none; background-image: none; padding-inline-end: 0;
-    color: var(--la-ink, var(--link-color)); text-decoration: underline solid;
+    color: var(--la-ink, var(--link-color)); text-decoration: underline;
   }
   & .jp-source-group a[aria-label^="Search "] { color: var(--detail-quiet); text-decoration: underline dotted; }
   & .jp-peek-actions { margin-top: 4px; }
@@ -1200,7 +1200,7 @@ body.is-mobile .modal.jp-modal.jp-sheet.library-add-sheet[data-folio-appearance]
   border-bottom: 1px solid var(--la-rule); padding-bottom: 8px;
 }
 .modal.jp-sheet:has(.jp[data-media-kind]) .jp :is(.jp-peek-controls,.jp-step-body) .library-finish-group.is-review {
-  & .setting-item-info { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin: 0 0 5px; }
+  & .setting-item-info { position: static; width: auto; height: auto; overflow: visible; margin: 0 0 5px; }
   & .setting-item-name { font-size: var(--folio-type-13); color: var(--text-normal); font-weight: var(--font-medium,500); }
   & textarea { min-height: 4.2em; font-size: var(--folio-type-15); line-height: 1.4; }
   & textarea.is-short { min-height: 2.8em; }

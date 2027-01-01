@@ -668,6 +668,8 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
         const context: PickerEmptyContext = {lens: liveLens(), total: state.rows.length, clear: () => setLens({tokens: [], text: parse(input.value, schema).text}), clearSearch: () => setLens({tokens: [], text: ''})};
         const spec = config.empty?.(context) || {icon: 'search', title: 'No matches'};
         const box = results.createDiv({cls: 'jp-state'});
+        main.addClass('has-result-state');
+        results.addClass('has-result-state');
         icon(box.createDiv({cls: 'jp-state-icon'}), spec.icon || 'search');
         box.createDiv({cls: 'jp-state-title', text: spec.title});
         if (spec.actions?.length) {
@@ -678,6 +680,8 @@ export function mountPicker<R extends object>(parent: HTMLElement, config: Picke
     const renderResults = ({keepScroll = false} = {}) => {
         const scrollTop = results.scrollTop;
         observer?.disconnect();
+        main.removeClass('has-result-state');
+        results.removeClass('has-result-state');
         results.empty();
         state.flat = [];
         state.rendered = 0;

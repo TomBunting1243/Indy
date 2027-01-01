@@ -83,6 +83,7 @@ import {registerLibraryMediaCommands} from './library-media-commands';
 export type LibraryGlobal = {version: string; api: {v1: ReturnType<typeof createApi>['published']}};
 declare global {
     var JackLibrary: LibraryGlobal | undefined;
+    interface Window { JackLibrary?: LibraryGlobal; }
 }
 
 export default class LibraryPlugin extends Plugin {
@@ -411,6 +412,9 @@ export default class LibraryPlugin extends Plugin {
             autoHeaderExtension
         });
         const instance: LibraryGlobal = {version: this.manifest.version, api: {v1: bridge.published}};
+        // The public API belongs to this workspace's main window, not the
+        // currently focused popout. Keep the exact same owner through unload.
+        const publicationWindow = this.app.workspace.containerEl.ownerDocument.defaultView ?? window;
         this.thumbnails.warm();
         this.register(() => {
             this.disposed = true;
@@ -430,12 +434,12 @@ export default class LibraryPlugin extends Plugin {
             this.index.dispose();
             this.runner.clear();
             modules.clear();
-            if (globalThis.JackLibrary === instance) delete globalThis.JackLibrary;
+            if (publicationWindow.JackLibrary === instance) delete publicationWindow.JackLibrary;
         });
         this.priorRuntime = previousRuntime(this.app);
         this.enableRequested = false;
         this.startupAbsence = undefined;
-        this.readyPromise = startReadiness(this, {current, start, measure, bridge, modules, instance, needsLibrary});
+        this.readyPromise = startReadiness(this, {current, start, measure, bridge, modules, instance, publicationWindow, needsLibrary});
         void this.readyPromise.then(ok => {
             if (ok && current()) {
                 hubsVerified = true;

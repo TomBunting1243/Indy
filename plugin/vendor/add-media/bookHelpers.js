@@ -62,7 +62,7 @@ function coverToSrc(coverPath, app) {
     const normalized = coverPath.replace(/^\//, "");
     try {
         return app.vault.adapter.getResourcePath(normalized);
-    } catch (error) {
+    } catch {
         return "";
     }
 }

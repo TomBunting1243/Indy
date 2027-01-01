@@ -406,12 +406,21 @@ export function renderPersonalTimeline(
         stop = undefined;
         if (returning && position.resume === returning) dropTimelineResult(position, true);
     };
+    // The sheet owns the grid containing this timeline. Mirror the actual
+    // split state there only for its direct, explicitly marked layout owner.
+    const layout = host.parentElement;
+    const setSplitLayout = (value: boolean) => {
+        host.classList.toggle('is-split', value);
+        if (layout?.matches('.history-timeline-body') && host.parentElement === layout) {
+            layout.classList.toggle('has-split-history', value);
+        }
+    };
     const showing = () => !ended && !signal.aborted && visible();
     const fail = (message?: string) => {
         if (!showing()) return;
         ended = true;
         release();
-        host.classList.remove('is-split');
+        setSplitLayout(false);
         host.empty();
         const text = returning?.conflictingDates
             ? 'The episode dates disagree. Check the season and episode notes before reopening Timeline.'
@@ -459,7 +468,7 @@ export function renderPersonalTimeline(
         preview.empty();
         if (current) mark(current.action, false);
         current = choice;
-        host.classList.toggle('is-split', split && !!choice);
+        setSplitLayout(split && !!choice);
         if (!split || !choice) return;
         const {title, entry, action, titleIndex} = choice;
         if (!title.offer.active()) return fail();

@@ -115,6 +115,23 @@ export function installObsidianDom(realm: Window & typeof globalThis = window): 
         if (opts.prepend) this.prepend(el); else this.append(el);
         callback?.(el); return el;
     };
+    // Obsidian's SVG helper uses the same owner realm and the SVG namespace,
+    // including when the parent is already an SVG element.
+    const createSvg = function(this: Node, tag: string, options: Options = {}, callback?: (el: SVGElement) => void): SVGElement {
+        const opts = typeof options === 'string' ? {cls: options} : options;
+        const el = (this.ownerDocument ?? realm.document).createElementNS('http://www.w3.org/2000/svg', tag);
+        if (opts.cls) el.classList.add(...(Array.isArray(opts.cls) ? opts.cls : opts.cls.split(/\s+/u)).filter(Boolean));
+        for (const [name, value] of Object.entries(opts.attr ?? {})) el.setAttribute(name, String(value));
+        if (opts.prepend) this.insertBefore(el, this.firstChild); else this.appendChild(el);
+        callback?.(el);
+        return el;
+    };
+    Object.defineProperty(realm.Node.prototype, 'createSvg', {value: createSvg, configurable: true, writable: true});
+    Object.assign(realm, {createSvg: (tag: string, options?: Options, callback?: (el: SVGElement) => void) => {
+        const el = createSvg.call(realm.document.createDocumentFragment(), tag, options, callback);
+        el.remove();
+        return el;
+    }});
     const methods: Record<string, Function> = {
         createEl: create,
         createDiv: function(this: HTMLElement, opts?: Options, cb?: (el: HTMLElement) => void) { return create.call(this, 'div', opts, cb); },

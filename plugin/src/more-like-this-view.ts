@@ -185,7 +185,7 @@ export function mountMoreLikeThis(host: HTMLElement, file: TFile, deps: MoreLike
             }
             if (item.row) paintPosterSignals(cover, posterSignals(item.row.frontmatter, medium));
             else {const plus = cover.createSpan({cls: 'library-more-like-add'}); setIcon(plus, 'plus'); plus.createSpan({cls: 'library-visually-hidden', text: `Add ${item.title}`});}
-            button.createSpan({cls: 'library-more-like-name', text: item.title});
+            button.createSpan({cls: 'library-more-like-name' + (item.year === '' ? ' is-yearless' : ''), text: item.title});
             button.createSpan({cls: 'library-more-like-year', text: item.year});
             button.createSpan({cls: 'library-more-like-action', text: item.row ? 'Open note' : 'Add…'});
             const target = item.row?.file, targetPath = target?.path;

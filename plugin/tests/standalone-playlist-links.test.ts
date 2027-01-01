@@ -4,6 +4,19 @@ import {describe, expect, it} from 'vitest';
 import {parseLibraryProtocol} from '../src/library-protocol';
 import {withItemsOrder} from '../src/playlist-model';
 import movieClasses from '../vendor/add-media/MovieGeneratorClasses.js';
+import scripts from '../vendor/add-media/index.js';
+import {bundledAddScripts, scopedTvAddLens as bundledScopedTv} from '../src/bundled-add-media';
+import {load} from './playlist-add-script-fixture';
+import movieAddLens from '../vendor/add-media/movieAddLens.js';
+import gameAddLens from '../vendor/add-media/gameAddLens.js';
+import bookAddLens from '../vendor/add-media/bookAddLens.js';
+import scopedTvAddLens from '../vendor/add-media/scopedTvAddLens.js';
+import mediaModalUIV2 from '../vendor/add-media/mediaModalUIV2.js';
+import bookSearchProvider from '../vendor/add-media/bookSearchProvider.js';
+import JackPicker from '../vendor/add-media/JackPicker.js';
+import {attachQuickDates} from '../src/quick-dates';
+import {finishIdentity} from '../src/finish-identity';
+import {scrollLibraryElement} from '../src/motion-runtime';
 
 describe('standalone playlist links', () => {
     it('still opens quick links in previously generated playlist rows', () => {
@@ -42,9 +55,35 @@ describe('standalone playlist links', () => {
                 .toMatchObject(finish);
         }
     });
+    it('preserves the original mutable script registry and direct default identity through the bundle and test loaders', () => {
+        expect(scripts).toBe(bundledAddScripts);
+        expect(Object.keys(scripts).sort()).toEqual([
+            'JackPicker', 'MovieGeneratorClasses', 'MovieLibraryUtils', 'MovieReviewUtils', 'MovieTheaterUtils',
+            'MovieUtils', 'bookAddLens', 'bookHelpers', 'bookIdentity', 'bookSearchProvider', 'gameAddLens',
+            'gameLibraryUtils', 'libraryNoteShape', 'mediaAddLens', 'mediaModalUIV2', 'mediaNoteCreationSchema',
+            'movieAddLens', 'tvAddShowByStatus', 'tvSeasonFolderNotes', 'JackLens', 'MediaLensSchemas',
+        ].sort());
+        expect(Object.isExtensible(scripts)).toBe(true);
+        for (const [name, value] of Object.entries({movieAddLens, gameAddLens, bookAddLens, JackPicker, mediaModalUIV2, bookSearchProvider})) {
+            expect(scripts[name]).toBe(value);
+            expect(load(name)).toBe(value);
+        }
+        expect(bundledScopedTv).toBe(scopedTvAddLens);
+        expect(load('scopedTvAddLens')).toBe(scopedTvAddLens);
+        // The production bundle still augments the callable and helper objects.
+        expect(scripts.movieAddLens).toHaveProperty('attachQuickDates', attachQuickDates);
+        expect(scripts.movieAddLens).toHaveProperty('finishIdentity', finishIdentity);
+        expect(scripts.mediaModalUIV2).toHaveProperty('scrollLibraryElement', scrollLibraryElement);
+        expect(typeof bookSearchProvider).toBe('function');
+        expect(bookSearchProvider).toHaveProperty('editionRow', expect.any(Function));
+        expect(bookSearchProvider).toHaveProperty('enrichEdition', expect.any(Function));
+    });
+
     it('keeps retired playlist writers and remote snapshot helpers out of the runtime registry', () => {
         const registry = readFileSync('vendor/add-media/index.js', 'utf8');
         expect(registry).not.toMatch(/MediaSyncUtils|EditorialGroupUtils/);
+        expect(bundledAddScripts).not.toHaveProperty('MediaSyncUtils');
+        expect(bundledAddScripts).not.toHaveProperty('EditorialGroupUtils');
         expect(readFileSync('vendor/add-media/MovieGeneratorClasses.js', 'utf8'))
             .not.toMatch(/movie_actions|obsidian:\/\/|createNewMoviePlaylistNote/);
     });
