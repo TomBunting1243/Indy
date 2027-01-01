@@ -79,6 +79,11 @@ function ensureStyles(contentEl) {
             color: var(--text-normal);
             background: var(--background-primary);
         }
+        .jack-interface.jack-ui-base { width:100%; overflow:hidden; display:flex; flex-direction:column; }
+        .jack-interface.jack-ui-mobile-padding { padding:8px 12px 0; }
+        .jack-interface.jack-ui-compact-legacy { height:100%; max-height:100%; padding:8px 12px 0; }
+        .jack-interface.jack-ui-clip-x { overflow-x:hidden; }
+        .jack-interface .jack-ui-legacy-control-hidden { display:none; }
         .jack-interface :is(button, input, select, textarea) { font: inherit; }
         .jack-interface button:not(.jack-ui-button):not(.jack-ui-step) { min-height:32px; }
         .jack-interface :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { min-height:32px; }
@@ -162,6 +167,10 @@ function ensureStyles(contentEl) {
             display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, var(--jack-ui-card-min)), 1fr));
             align-content:start; grid-auto-rows:max-content; gap:var(--jack-ui-space-3); min-width:0;
         }
+        .jack-ui-choice-results-grid { padding:10px; }
+        .jack-ui-choice-results-group { grid-column:1 / -1; }
+        .jack-ui-results-bounds { width:100%; max-width:100%; min-width:0; }
+        .jack-ui-results-bounds.jack-ui-card-grid { gap:var(--jack-ui-space-3); }
         .jack-ui-card-grid > .jack-ui-result { height:auto !important; min-height:max-content; overflow:hidden; overflow-wrap:anywhere; }
         .jack-ui-card-grid > .jack-ui-result > * { min-width:0; }
         .jack-interface[data-card-width="compact"] { --jack-ui-card-min:160px; }
@@ -252,6 +261,9 @@ function ensureStyles(contentEl) {
         .jack-ui-option-check { width:20px; flex:0 0 20px; color:var(--interactive-accent); text-align:center; font-weight:800; }
         .jack-ui-sheet-footer { display:flex; justify-content:space-between; gap:8px; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); border-top:var(--jack-ui-border); }
         .jack-ui-progress-sentinel { grid-column:1 / -1; min-height:48px; display:flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:.8rem; }
+        .jack-ui-progress-sentinel.jack-ui-progress-wide { width:100%; }
+        .jack-ui-progress-hidden { display:none !important; }
+        .jack-ui-compact-artwork { font-size:10px; font-weight:700; color:var(--text-faint); }
         .jack-ui-card-grid[data-card-columns="1"] { grid-template-columns:minmax(0, min(100%, var(--jack-ui-card-min))) !important; justify-content:center; }
         .jack-ui-card-grid[data-card-columns="2"] { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
 
@@ -822,8 +834,12 @@ function ensureMobileNavigationNow(contentEl) {
     const surface = String(contentEl.dataset.surface || "Interface").replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
     heading?.classList.add("jack-ui-legacy-heading");
     const computed = contentEl.ownerDocument.defaultView?.getComputedStyle?.(contentEl);
-    if (Number.parseFloat(computed?.paddingLeft || "0") < 8) contentEl.style.padding = "8px 12px 0";
-    contentEl.style.overflowX = "hidden";
+    if (Number.parseFloat(computed?.paddingLeft || "0") < 8) {
+        contentEl.style.removeProperty("padding");
+        contentEl.classList.add("jack-ui-mobile-padding");
+    }
+    contentEl.style.removeProperty("overflow-x");
+    contentEl.classList.add("jack-ui-clip-x");
     const navigation = createMobileNavigation(contentEl, {
         title: heading?.textContent?.trim() || surface,
         leadingLabel: "Cancel",
@@ -917,20 +933,20 @@ function applyModalScaffold(contentEl, options = {}) {
     }
 
     contentEl.empty();
-    contentEl.classList.add("jack-interface");
+    contentEl.classList.add("jack-interface", "jack-ui-base");
+    contentEl.classList.remove("jack-ui-mobile-padding", "jack-ui-compact-legacy", "jack-ui-clip-x");
     contentEl.classList.remove("is-low-result-count");
     delete contentEl.dataset.surfaceState;
     delete contentEl.dataset.modalSize;
     delete contentEl.dataset.hasResults;
     contentEl.dataset.surface = surface;
     contentEl.style.padding = padding;
-    contentEl.style.width = "100%";
+    contentEl.style.removeProperty("width");
     contentEl.style.height = fillHeight ? maxHeight : "auto";
     contentEl.style.maxHeight = maxHeight;
     contentEl.style.minHeight = fillHeight ? "min(560px, 72dvh)" : "0";
-    contentEl.style.overflow = "hidden";
-    contentEl.style.display = "flex";
-    contentEl.style.flexDirection = "column";
+    // The scaffold owns these static layout rules; clear prior inline overrides.
+    for (const property of ["overflow", "display", "flex-direction"]) contentEl.style.removeProperty(property);
     installInterfaceKeyboard(contentEl);
     scheduleMobileNavigation(contentEl);
     return contentEl;
@@ -1027,7 +1043,7 @@ function createButton(contentEl, options = {}) {
     // A visible label already explains these controls; keep the richer name
     // for assistive technology and leave icon-only host tooltips alone.
     if (ariaLabel) {
-        if (text && !iconOnly) button.style.setProperty("--no-tooltip", "true");
+        if (text && !iconOnly) button.setCssProps({"--no-tooltip": "true"});
         else button.title = ariaLabel;
     }
     button.disabled = disabled;
@@ -1439,8 +1455,8 @@ function createListRefinement(options = {}) {
             });
             if (rendered < total) {
                 const more = createButton(container, { text: `Show ${Math.min(40, total - rendered)} more · ${rendered} of ${total}` });
-                more.classList.add("jack-ui-progress-sentinel");
-                more.style.width = "100%";
+                if (!more.closest("[data-library-add-ui]")) ensureStyles(more);
+                more.classList.add("jack-ui-progress-sentinel", "jack-ui-progress-wide");
                 more.onclick = () => { state.renderLimit += 40; api.onChange?.(); };
             }
         }
@@ -1565,10 +1581,10 @@ async function openChoiceModal(app, tp, options = {}) {
                 else this.contentEl.dataset.hasResults = output.length ? "true" : "false";
                 this.view = this.resultsState.viewMode;
                 const list = createListContainer(this.contentEl, { minHeight: items.length > 8 ? "280px" : "0" });
-                if (this.view === "grid") { list.classList.add("jack-ui-card-grid"); setCardWidth(this.contentEl, this.cardWidth); list.style.padding = "10px"; }
+                if (this.view === "grid") { list.classList.add("jack-ui-card-grid", "jack-ui-choice-results-grid"); setCardWidth(this.contentEl, this.cardWidth); }
                 applyResultsLayout(list, this.contentEl, this.resultsState);
                 [...groups.entries()].forEach(([name, groupItems]) => {
-                    if (this.group !== "None") { const header = list.createDiv({ cls: "jack-ui-group-header", text: `${name} · ${groupItems.length}` }); if (this.view === "grid") header.style.gridColumn = "1 / -1"; }
+                    if (this.group !== "None") { const header = list.createDiv({ cls: "jack-ui-group-header", text: `${name} · ${groupItems.length}` }); if (this.view === "grid") header.classList.add("jack-ui-choice-results-group"); }
                     groupItems.forEach((item) => {
                         const row = list.createDiv({ cls: "jack-ui-result", attr: { role: "button", tabindex: "0", style: `cursor:pointer;${this.view === "grid" ? "border:var(--jack-ui-border);border-radius:11px;" : ""}` } });
                         row.createDiv({ text: titleOf(item), attr: { style: "font-weight:650;line-height:1.3;" } });
@@ -1922,14 +1938,14 @@ class ResultSurfaceController {
             if (!item.hasAttribute("tabindex")) item.setAttribute("tabindex", "0");
         });
         items.forEach((item, index) => {
-            if (index < this.state.renderLimit) item.style.removeProperty("display");
-            else item.style.setProperty("display", "none", "important");
+            item.style.removeProperty("display");
+            item.classList.toggle("jack-ui-progress-hidden", index >= this.state.renderLimit);
         });
         children.filter((element) => element.classList.contains("jack-ui-group-header") || element.classList.contains("group-header")).forEach((header) => {
             let sibling = header.nextElementSibling;
             let visible = false;
             while (sibling && !sibling.classList.contains("jack-ui-group-header") && !sibling.classList.contains("group-header")) {
-                if (sibling.style.display !== "none") { visible = true; break; }
+                if (!sibling.classList.contains("jack-ui-progress-hidden") && sibling.style.display !== "none") { visible = true; break; }
                 sibling = sibling.nextElementSibling;
             }
             header.style.display = visible ? "" : "none";
@@ -1964,6 +1980,8 @@ class ResultSurfaceController {
 }
 
 function applyResultsLayout(container, contentEl, state = {}) {
+    // The exported helper can also decorate a list outside an adopted modal.
+    if (!container.closest("[data-library-add-ui]")) ensureStyles(container);
     const surfaceState = contentEl.dataset.surfaceState;
     if (surfaceState === "idle" || surfaceState === "empty") {
         container.classList.remove("jack-ui-card-grid");
@@ -1979,16 +1997,15 @@ function applyResultsLayout(container, contentEl, state = {}) {
     const compact = isCompactMobile(contentEl);
     if (compact) container.dataset.cardColumns = String(Number(state.cardColumns || 2));
     else delete container.dataset.cardColumns;
-    container.style.width = "100%";
-    container.style.maxWidth = "100%";
-    container.style.minWidth = "0";
+    // Retire legacy inline bounds in favor of the current layout's owned class.
+    for (const property of ["width", "max-width", "min-width", "gap"]) container.style.removeProperty(property);
+    container.classList.add("jack-ui-results-bounds");
     setCardWidth(contentEl, state.cardWidth || "comfortable");
     if (grid) {
         const columns = compact
             ? `repeat(${Number(state.cardColumns || 2)}, minmax(0, 1fr))`
             : "repeat(auto-fill, minmax(min(100%, var(--jack-ui-card-min)), 1fr))";
         container.style.setProperty("grid-template-columns", columns, "important");
-        container.style.setProperty("gap", "var(--jack-ui-space-3)");
     } else {
         container.style.removeProperty("grid-template-columns");
         container.style.removeProperty("gap");
@@ -2058,11 +2075,11 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
     const compact = isCompactMobile(contentEl);
     if (compact) {
         ensureMobileNavigationNow(contentEl);
-        contentEl.style.height = "100%";
-        contentEl.style.maxHeight = "100%";
-        contentEl.style.padding = "8px 12px 0";
+        for (const property of ["height", "max-height", "padding"]) contentEl.style.removeProperty(property);
+        contentEl.classList.add("jack-ui-compact-legacy");
     }
-    contentEl.style.overflowX = "hidden";
+    contentEl.style.removeProperty("overflow-x");
+    contentEl.classList.add("jack-ui-clip-x");
     const legacyHeading = contentEl.querySelector(":scope > h1, :scope > h2");
     legacyHeading?.classList.add("jack-ui-legacy-heading");
     const searchInput = contentEl.querySelector("input[type='search'], input[type='text']");
@@ -2070,7 +2087,7 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
     if (searchRow) {
         searchRow.classList.add("jack-ui-search-row");
         searchInput.classList.add("jack-ui-search");
-        searchInput.style.minWidth = "0";
+        searchInput.style.removeProperty("min-width");
         const actionHost = [...searchRow.children].find((element) => element !== searchInput && element.querySelector?.("button"));
         const sourceButtons = actionHost ? [...actionHost.querySelectorAll(":scope > button")] : [];
         if (sourceButtons.length > 1 && !actionHost.querySelector(".jack-ui-more-controls")) {
@@ -2111,15 +2128,15 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
             bindings.set(key, select);
         }
         const wrapper = select.parentElement;
-        if (wrapper) wrapper.style.display = "none";
+        if (wrapper) { wrapper.style.removeProperty("display"); wrapper.classList.add("jack-ui-legacy-control-hidden"); }
     });
 
     const glyphButtons = [...contentEl.querySelectorAll("button")].filter((button) => ["≡", "⊞"].includes(button.textContent.trim()));
     const textViewButtons = [...contentEl.querySelectorAll("button")].filter((button) => ["List", "Cards"].includes(button.textContent.trim()));
     const legacyViewButton = glyphButtons[0] || textViewButtons[0] || null;
-    if (legacyViewButton) legacyViewButton.style.display = "none";
+    if (legacyViewButton) { legacyViewButton.style.removeProperty("display"); legacyViewButton.classList.add("jack-ui-legacy-control-hidden"); }
     const directionButton = [...contentEl.querySelectorAll("button")].find((button) => ["↑", "↓"].includes(button.textContent.trim()) && !button.closest(".jack-ui-list"));
-    if (directionButton) directionButton.style.display = "none";
+    if (directionButton) { directionButton.style.removeProperty("display"); directionButton.classList.add("jack-ui-legacy-control-hidden"); }
 
     const capitalizedView = ["List", "Cards"].includes(modal.viewMode);
     const normalizedView = modal.viewMode === "Cards" ? "grid" : modal.viewMode === "List" ? "list" : (modal.viewMode || "list");
@@ -2214,7 +2231,6 @@ function adoptLegacyResultsSurface(contentEl, modal, options = {}) {
         sentinel.type = "button";
         sentinel.className = "jack-ui-button jack-ui-progress-sentinel";
         sentinel.textContent = `Show ${Math.min(pageSize, items.length - shown)} more · ${shown} of ${items.length}`;
-        sentinel.style.gridColumn = "1 / -1";
         sentinel.addEventListener("click", () => { progressiveState[limitKey] += pageSize; applyProgressiveWindow(); });
         listEl.appendChild(sentinel);
         const Observer = listEl.ownerDocument.defaultView?.IntersectionObserver;
@@ -2401,7 +2417,11 @@ function renderArtwork(container, options = {}) {
     const fallback = container.ownerDocument.createElement("div");
     fallback.className = compact ? "cover-fallback" : "no-image";
     fallback.textContent = compact ? (fallbackText || "—") : fallbackText;
-    if (compact) fallback.style.cssText = "font-size:10px;font-weight:700;color:var(--text-faint);";
+    if (compact) {
+        // renderArtwork can be used without an adopted modal. Scope the sheet to this own node.
+        ensureStyles(fallback);
+        fallback.classList.add("jack-ui-compact-artwork");
+    }
     container.prepend(fallback);
     const src = artworkSource(app, value);
     if (!src) return { image: null, fallback };

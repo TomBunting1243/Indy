@@ -839,8 +839,9 @@ function JackPicker(options = undefined) {
                 win.clearTimeout(pressTimer);
                 if (cancelGesture === cancel) cancelGesture = null;
                 if (wrap) {
-                    el.style.transition = "transform .18s ease";
-                    el.style.transform = "";
+                    el.addClass("jp-swipe-returning");
+                    el.removeClass("jp-swipe-offset");
+                    el.style.removeProperty("--jp-swipe-offset");
                     wrap.removeClass("is-right", "is-left", "is-armed");
                 }
                 const id = pointerId;
@@ -856,7 +857,7 @@ function JackPicker(options = undefined) {
                 cancelGesture = cancel;
                 touchId = undefined;
                 startX = event.clientX; startY = event.clientY; axis = ""; dx = 0; pointerId = event.pointerId;
-                el.style.transition = "";
+                el.removeClass("jp-swipe-returning");
                 if (config.onLongPress && event.pointerType !== "mouse") {
                     pressTimer = win.setTimeout(() => {
                         if (axis || cancelGesture !== cancel || !currentRow(el, row)) return;
@@ -879,7 +880,8 @@ function JackPicker(options = undefined) {
                 const side = mx > 0 ? "right" : "left";
                 const action = config.swipe?.[side];
                 dx = action ? Math.max(-132, Math.min(132, mx)) : mx / 4;
-                el.style.transform = `translateX(${dx}px)`;
+                el.style.setProperty("--jp-swipe-offset", `${dx}px`);
+                el.addClass("jp-swipe-offset");
                 wrap.toggleClass("is-right", dx > 0);
                 wrap.toggleClass("is-left", dx < 0);
                 wrap.toggleClass("is-armed", Boolean(action) && Math.abs(dx) > 88);

@@ -74,7 +74,7 @@ function install(doc = document) {
 function color(element, token, fallback) {
   const doc = element.ownerDocument;
   const probe = doc.createElement("span");
-  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+  probe.className = "jc-color-probe";
   probe.style.color = `var(${token}, ${fallback})`;
   element.appendChild(probe);
   const value = doc.defaultView.getComputedStyle(probe).color;
@@ -106,7 +106,7 @@ function resolvePalette(element) {
   const doc = element.ownerDocument;
   const probes = PALETTE_TOKENS.map(([, token, fallback]) => {
     const probe = doc.createElement("span");
-    probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+    probe.className = "jc-color-probe";
     probe.style.color = `var(${token}, ${fallback})`;
     element.appendChild(probe);
     return probe;

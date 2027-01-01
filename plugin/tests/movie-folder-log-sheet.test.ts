@@ -656,8 +656,14 @@ describe.each(['desktop', 'mobile'] as const)('selected-folder Movie Log dialog 
         const sheet = await raisedFolderSheet(f);
         expect(sheet.modal.classList.contains('library-mobile-sheet')).toBe(device === 'mobile');
         expect(get('.modal-title').textContent).toBe(heading);
-        expect(sheet.notes.style.getPropertyValue('--no-tooltip')).toBe('true');
-        expect(sheet.close.style.getPropertyValue('--no-tooltip')).toBe('');
+        const style = document.createElement('style');
+        style.textContent = readFileSync('src/tv-sheets.css', 'utf8');
+        document.head.append(style);
+        try {
+            expect(sheet.notes.style.getPropertyValue('--no-tooltip')).toBe('');
+            expect(getComputedStyle(sheet.notes).getPropertyValue('--no-tooltip').trim()).toBe('true');
+            expect(getComputedStyle(sheet.close).getPropertyValue('--no-tooltip').trim()).toBe('');
+        } finally {style.remove();}
         expect(sheet.dialog.hasAttribute('aria-label')).toBe(false);
         expect(document.getElementById(sheet.dialog.getAttribute('aria-labelledby')!)).toBe(get('.modal-title'));
         change(sheet.notes, 'Unsaved viewing');

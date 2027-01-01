@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {chartUi} from '../src/chunks/bases-chart-ui';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {LibraryBaseEntry} from '../src/bases-model';
 import {aggregateChart, renderChart, type ChartOptions} from '../src/bases-chart';
@@ -93,4 +95,39 @@ it('clears disclosure on paging and leaves formula labels neutral', () => {
     expect(buttons()).toHaveLength(1);
     buttons()[0].click();
     expect(anchors()[0].textContent).toBe('100 (2025)');
+});
+
+it('reads the batched chart palette with stylesheet-owned invisible probes and removes every probe', () => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(readFileSync('src/compat/ui.css', 'utf8'));
+    const rule = [...sheet.cssRules].find(r => (r as CSSStyleRule).selectorText === '.jc-color-probe') as CSSStyleRule;
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = rule.cssText;
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.setProperty('--interactive-accent', '#123456');
+    const original = window.getComputedStyle.bind(window);
+    const probes: Array<{position: string; visibility: string; pointer: string; inline: string; color: string; computedColor: string}> = [];
+    const read = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const computed = original(element, pseudo);
+        if (element instanceof HTMLElement && element.matches(rule.selectorText)) {
+            probes.push({position: computed.position, visibility: computed.visibility, pointer: computed.pointerEvents,
+                inline: element.style.position + element.style.visibility + element.style.pointerEvents, color: element.style.color, computedColor: computed.color});
+        }
+        return computed;
+    });
+    try {
+        const palette = chartUi.theme(host);
+        expect(probes).toHaveLength(6);
+        expect(probes.every(p => p.position === 'absolute' && p.visibility === 'hidden' && p.pointer === 'none' && !p.inline)).toBe(true);
+        expect(probes[0].color).toContain('--interactive-accent');
+        // JSDOM may return an unresolved CSS variable rather than the browser's RGB value.
+        expect(palette.accent).toBe(probes[0].computedColor);
+        expect(host.querySelector('.jc-color-probe')).toBeNull();
+        chartUi.theme(host);
+        expect(probes).toHaveLength(6); // same batched palette cache
+    } finally {
+        read.mockRestore();
+        style.remove();
+        host.remove();
+    }
 });

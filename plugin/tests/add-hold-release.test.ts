@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {afterEach, expect, it, vi} from 'vitest';
 import JackPicker from '../vendor/add-media/JackPicker.js';
 import {JackLens, defineSchema} from '../src/lens';
@@ -129,4 +130,35 @@ it('preserves swipe and suppresses its old row click without opening a preview',
     expect(f.swipe).toHaveBeenCalledOnce();
     expect(f.pick).not.toHaveBeenCalled();
     expect(f.find('.jp-peek')).toBeNull();
+});
+
+it('uses CSS-owned swipe displacement and return timing without leaving a stale offset on the row', () => {
+    const f = setup(), row = f.origin.closest<HTMLElement>('.jp-row')!;
+    const css = new CSSStyleSheet();
+    css.replaceSync(readFileSync('src/compat/picker.css', 'utf8'));
+    const rule = (selector: string) => [...css.cssRules].find(r => (r as CSSStyleRule).selectorText === selector) as CSSStyleRule;
+    const offset = rule('.jp-swipe > .jp-row.jp-swipe-offset');
+    const returning = rule('.jp-swipe > .jp-row.jp-swipe-returning');
+    expect(offset.style.transform).toBe('translateX(var(--jp-swipe-offset))');
+    expect(returning.style.transition).toMatch(/^transform (?:0?\.18s) ease$/u);
+    pointer(f.origin, 'pointermove', 7, 350);
+    expect(row.matches(offset.selectorText)).toBe(true);
+    expect(row.style.getPropertyValue('--jp-swipe-offset')).toBe('132px');
+    expect(row.style.transform).toBe('');
+    expect(row.style.transition).toBe('');
+    pointer(f.origin, 'pointercancel', 7, 350);
+    expect(row.matches(offset.selectorText)).toBe(false);
+    expect(row.style.getPropertyValue('--jp-swipe-offset')).toBe('');
+    expect(row.matches(returning.selectorText)).toBe(true);
+    expect(f.swipe).not.toHaveBeenCalled();
+    pointer(f.origin, 'pointerdown', 8);
+    expect(row.matches(returning.selectorText)).toBe(false);
+    pointer(f.origin, 'pointermove', 8, 65);
+    expect(row.matches(offset.selectorText)).toBe(true);
+    expect(row.style.getPropertyValue('--jp-swipe-offset')).toBe('-33px');
+    pointer(f.origin, 'pointerup', 8, 65);
+    expect(row.matches(offset.selectorText)).toBe(false);
+    expect(row.style.getPropertyValue('--jp-swipe-offset')).toBe('');
+    expect(row.matches(returning.selectorText)).toBe(true);
+    expect(f.swipe).not.toHaveBeenCalled();
 });
