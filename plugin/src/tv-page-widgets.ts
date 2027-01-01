@@ -122,6 +122,16 @@ export function standIn(path: string, el: HTMLElement): void {
     for (const ref of set) if (ref.deref() === el) return;
     set.add(new WeakRef(el));
 }
+/** Retire just one pane's implicit guide without treating the data as failed. */
+export function releaseStandIns(path: string, pane: HTMLElement): void {
+    const refs = hidden.get(path);
+    if (!refs) return;
+    for (const ref of refs) {
+        const el = ref.deref();
+        if (!el || pane.contains(el)) {el?.removeClass('library-section-hidden'); refs.delete(ref);}
+    }
+    if (!refs.size) hidden.delete(path);
+}
 function fail(path: string, root: HTMLElement): void {
     failed.add(path);
     for (const ref of hidden.get(path) ?? []) ref.deref()?.removeClass('library-section-hidden');
@@ -431,11 +441,12 @@ function updateEpisodeFilter(list: HTMLElement, episodes: readonly Episode[], fo
 }
 
 /** Under the season's "Episodes" heading. `estimate` reserves the list's height so the page doesn't move as it draws. */
-export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: TvPageDeps, estimate: number, empty?: () => void): Promise<void> {
+export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: TvPageDeps, estimate: number, empty?: () => void, admitted?: () => boolean): Promise<void> {
     root.addClass('library-ep-rows', 'library-ui');
     if (estimate) {root.setCssProps({'--library-reserve': `${episodeListEstimate(estimate)}px`}); root.addClass('is-reserving');}
     try {
         const episodes = await deps.episodes(season);
+        if (admitted?.() === false) return;
         if (!episodes.length) {empty?.(); fail(season.path, root); return;}
         const now = today(), access = (ep: Readonly<Episode>) => deps.actions?.(ep.note ?? season) ?? null;
         const actions = episodes.map(access);
@@ -508,7 +519,7 @@ export async function mountEpisodeList(root: HTMLElement, season: TFile, deps: T
         }, {episodes: new Map(), folders, guide: season});
         root.removeClass('is-reserving');
         arrive(root);
-    } catch {fail(season.path, root);}
+    } catch {if (admitted?.() !== false) fail(season.path, root);}
 }
 
 
@@ -604,11 +615,12 @@ function seasonMenu(card: HTMLElement, season: TFile, seasons: SeasonActions): v
     longPress(card, menu);
 }
 /** Under the show's "Seasons" heading: one card per season, cover first, with your progress through it. */
-export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPageDeps, estimate: number, posters: ReadonlyMap<string, string> = new Map(), years: ReadonlyMap<string, string> = new Map(), empty?: () => void): Promise<void> {
+export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPageDeps, estimate: number, posters: ReadonlyMap<string, string> = new Map(), years: ReadonlyMap<string, string> = new Map(), empty?: () => void, admitted?: () => boolean): Promise<void> {
     root.addClass('library-season-grid', 'library-ui');
     if (estimate) {root.setCssProps({'--library-reserve': `${seasonGridEstimate(root.clientWidth || 640, estimate, deps.isMobile())}px`}); root.addClass('is-reserving');}
     try {
         const progress = await deps.progress(show);
+        if (admitted?.() === false) return;
         if (!progress.seasons.length) {empty?.(); fail(show.path, root); return;}
         const paths = new Set<string>(), episodes = new Map<string, string>(), folders = new Set<TFolder>();
         for (const entry of progress.seasons) {
@@ -650,5 +662,5 @@ export async function mountSeasonGrid(root: HTMLElement, show: TFile, deps: TvPa
         }, {episodes, folders});
         root.removeClass('is-reserving');
         arrive(root);
-    } catch {fail(show.path, root);}
+    } catch {if (admitted?.() !== false) fail(show.path, root);}
 }

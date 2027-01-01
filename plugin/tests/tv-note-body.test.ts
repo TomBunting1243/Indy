@@ -107,6 +107,41 @@ describe('generated TV note body', () => {
         expect(document.querySelector('.library-note-body')).toBeNull();
     });
 
+    it.each([false, true])('guards the pending automatic TV footer when the owning Reading source opts in before metadata (%s)', async optsIn => {
+        const {m, fields, options, episode, rows} = fixture();
+        const containerEl = document.body.createDiv(), reading = containerEl.createDiv({cls: 'markdown-reading-view'});
+        const main = reading.createDiv({cls: 'markdown-preview-sizer'}), footer = main.createDiv({cls: 'mod-footer'});
+        const original = '---\nType: tv-episode\n' + stringifyYaml(fields(episode)) + '---\n\n> [!summary]\n> Secret';
+        let source = original;
+        const view = Object.assign(new MarkdownView({} as WorkspaceLeaf), {file: episode, containerEl,
+            getMode: () => 'preview', getViewData: () => source});
+        const subscribe = m.raw.vault.on;
+        Object.assign(m.raw.workspace, {on: subscribe, getLeavesOfType: () => [{view}]});
+        Object.assign(m.raw.metadataCache, {on: subscribe});
+        let complete!: (episodes: Episode[]) => void;
+        const pending = vi.fn(() => new Promise<Episode[]>(resolve => {complete = resolve;}));
+        options.tv!.episodes = pending;
+        const release = vi.fn(), owner = new MediaNoteBodies({app: m.app, kind: () => 'tv-episode', tv: () => options.tv,
+            seasonOfEpisode: options.seasonOfEpisode!, showOf: options.showOf!, bind: () => release});
+        owner.load();
+        try {
+            await vi.waitFor(() => expect(pending).toHaveBeenCalledOnce());
+            expect(footer.querySelector('.library-note-body')).not.toBeNull();
+            expect(footer.querySelector('.library-tv-body')).toBeNull();
+            if (optsIn) source = original.replace('Type: tv-episode', 'Type: tv-episode\nindy-layout: explicit');
+            complete(rows); // no metadata or DOM event; final async current() sees actual source
+            if (optsIn) {
+                await vi.waitFor(() => expect(footer.querySelector('.library-note-body')).toBeNull());
+                expect(footer.querySelector('.library-tv-body')).toBeNull();
+                expect(release).toHaveBeenCalledOnce();
+            } else {
+                await vi.waitFor(() => expect(footer.querySelector('.library-tv-body')).not.toBeNull());
+                expect(release).not.toHaveBeenCalled();
+            }
+            expect(m.writes).toEqual([]);
+        } finally {owner.unload();}
+    });
+
     it.each(['Library/TV', 'My selected TV'])('enriches a synopsis-only note in %s from the exact current guide', async prefix => {
         const f = fixture('tv-episode', prefix), {root, m, options, section, click} = f;
         const getFiles = vi.spyOn(m.app.vault, 'getFiles'), getMarkdown = vi.spyOn(m.app.vault, 'getMarkdownFiles');

@@ -17,6 +17,7 @@ import {documentBlockId, placedDocumentBlocks, type DocumentBlockRange} from './
 import type {DocumentBlock} from './document-derived';
 import {documentBlockSnapshot, type ReadingAnchor} from './document-block-host';
 import {isResearchRunPath, renderLiteralFence} from './tracking-fence';
+import {explicitLayoutCached, explicitLayoutInEditor, explicitLayoutInView, explicitLayoutSource} from './explicit-layout';
 
 export interface NoteBodyDeps {
     app: App;
@@ -92,7 +93,7 @@ export class MediaNoteBodies extends Component {
             const file = state.field(editorInfoField, false)?.file;
             if (!file || state.field(editorLivePreviewField, false) !== true) return Decoration.none;
             const kind = this.kind(file);
-            if (!kind) return Decoration.none;
+            if (!kind || explicitLayoutInEditor(state, this.deps.app)) return Decoration.none;
             const widget = new NoteEnd(this, file, file.path, kind, state.doc);
             return Decoration.set([Decoration.widget({widget, block: true, side: 100}).range(state.doc.length)]);
         };
@@ -163,8 +164,8 @@ export class MediaNoteBodies extends Component {
             else if (slot.pending) slot.pending.add(file);
         }
     }
-    refresh(): void {
-        for (const slot of this.slots.values()) this.dirty.add(slot);
+    refresh(layoutOnly = false): void {
+        if (!layoutOnly) for (const slot of this.slots.values()) this.dirty.add(slot);
         this.schedule();
     }
     private schedule(slot?: Slot): void {
@@ -223,7 +224,11 @@ export class MediaNoteBodies extends Component {
         if (slot.frame !== undefined) root.ownerDocument.defaultView?.cancelAnimationFrame(slot.frame);
         this.slots.delete(root);
         this.dirty.delete(slot);
-        slot.scope?.unload();
+        const scope = slot.scope;
+        slot.scope = undefined;
+        slot.current = undefined;
+        slot.pending = undefined;
+        scope?.unload();
         if (slot.placement) {
             root.classList.remove('library-note-body');
             renderLiteralFence(root, slot.placement.source);
@@ -238,7 +243,7 @@ export class MediaNoteBodies extends Component {
             const file = view.file, path = file.path;
             this.open.add(path);
             const kind = this.kind(file);
-            if (!kind || typeof view.getViewData !== 'function') continue;
+            if (!kind || typeof view.getViewData !== 'function' || explicitLayoutInView(this.deps.app, view, file, view.containerEl.hasAttribute('data-indy-explicit-layout'))) continue;
             const reading = view.containerEl.querySelector<HTMLElement>('.markdown-reading-view');
             if (!reading) continue;
             found.add(view);
@@ -247,9 +252,18 @@ export class MediaNoteBodies extends Component {
                 this.drop(view);
                 const root = reading.ownerDocument.createElement('div');
                 const slot: Slot = {root, file, kind, path, dependencies: new Set(), guides: new Set(),
-                    source: () => view.getViewData(), valid: () => view.file === file && view.getMode() === 'preview'};
+                    source: () => view.getViewData(), valid: () => {
+                        if (this.reading.get(view)?.slot !== slot || view.file !== file || file.path !== path
+                            || this.deps.app.vault.getFileByPath(path) !== file || view.getMode() !== 'preview' || !view.containerEl.contains(reading)) return false;
+                        if (!explicitLayoutInView(this.deps.app, view, file, view.containerEl.hasAttribute('data-indy-explicit-layout'))) return true;
+                        // The exact loaded source can advance during an async
+                        // draw before Obsidian emits metadata or layout.
+                        this.schedule();
+                        return false;
+                    }};
                 const observer = new MutationObserver(records => {
-                    if (!records.some(r => !root.contains(r.target))) return;
+                    if (this.reading.get(view)?.slot !== slot || !records.some(r => !root.contains(r.target))) return;
+                    if (!slot.valid()) {this.drop(view); return;}
                     if (!root.parentElement || !reading.contains(root)) this.place(slot, reading);
                     // Reading virtualizes sections independently. A saved
                     // section may rejoin the pane after the metadata event.
@@ -309,7 +323,7 @@ export class MediaNoteBodies extends Component {
         const text = snapshot?.text ?? slot.source?.() ?? '';
         let fm: Record<string, unknown>;
         try {fm = splitMediaFrontmatter(text).fm;} catch {return;}
-        if (isTrackingFrontmatter(fm)) return;
+        if (isTrackingFrontmatter(fm) || !placement && explicitLayoutSource(text, explicitLayoutCached(app, file) || !!root.closest('[data-indy-explicit-layout]'))) return;
         const placed = (text.includes('view document-block') || text.includes('view media-stacks')) && this.kind(file, true) === kind
             ? placedDocumentBlocks(text, kind) : new Map<DocumentBlock, DocumentBlockRange>();
         const requested = placement && placed.get(placement.id as DocumentBlock);

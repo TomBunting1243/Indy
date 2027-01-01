@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {MarkdownPostProcessorContext} from 'obsidian';
 import {createMockApp, installObsidianDom} from './obsidian-mock';
-import {readySections} from '../src/ready-section';
+import {readySections, retireReadySection} from '../src/ready-section';
 import {renderTvSeason} from '../src/tv-render';
 import {LIBRARY_RUN} from '../src/library-run';
 import {pageRhythm, type PageRhythmDeps} from '../src/page-rhythm';
@@ -45,6 +45,52 @@ describe('section-owned startup completion', () => {
         readySections(second, s.readiness, undefined, 'second')(s.el, s.ctx);
         await vi.waitFor(() => {expect(first).toHaveBeenCalledOnce(); expect(second).toHaveBeenCalledOnce();});
         expect(s.children).toHaveLength(1);
+    });
+    it('retires only the retained section gate, reservation and stamp, then admits its new generation once', async () => {
+        const s = setup(), unrelated = document.body.createDiv(), saved = window.ResizeObserver;
+        const disconnect = vi.fn();
+        window.ResizeObserver = class {observe() {} disconnect = disconnect;} as unknown as typeof ResizeObserver;
+        s.el.innerHTML = '<table><tbody><tr><td>Native sentinel</td></tr></tbody></table>';
+        s.el.setCssProps = props => {for (const [key, value] of Object.entries(props)) s.el.style.setProperty(key, value);};
+        const sample = s.el.querySelector('table')!;
+        const old = vi.fn(), next = vi.fn(), other = vi.fn();
+        const restore = vi.fn(() => s.el.removeClass('library-section-hidden'));
+        const prepare = vi.fn(() => {s.el.addClass('library-section-hidden'); return restore;});
+        const heights = new Map([[s.ctx.sourcePath + '::section:' + window.innerWidth + ':0', 45]]);
+        try {
+            const retired = readySections(old, s.readiness, heights as never, 'test', prepare);
+            const ready = readySections(next, s.readiness, undefined, 'test');
+            retired(s.el, s.ctx);
+            retired(s.el, s.ctx);
+            readySections(other, s.readiness, undefined, 'test')(unrelated, s.ctx);
+            expect(s.el.getAttribute('data-library-run')).toBe(LIBRARY_RUN);
+            expect(s.el.hasClass('library-reserved')).toBe(true);
+            expect(s.children).toHaveLength(2);
+            expect(prepare).toHaveBeenCalledOnce();
+            retireReadySection(s.readiness, s.el);
+            retireReadySection(s.readiness, s.el);
+            expect(s.el.hasAttribute('data-library-run')).toBe(false);
+            expect(s.el.hasAttribute('data-library-section')).toBe(false);
+            expect(s.el.hasClass('library-reserved')).toBe(false);
+            expect(s.el.hasClass('library-section-hidden')).toBe(false);
+            expect(disconnect).toHaveBeenCalledOnce();
+            expect(restore).toHaveBeenCalledOnce();
+            expect(s.el.querySelector('table')).toBe(sample);
+            expect(unrelated.getAttribute('data-library-run')).toBe(LIBRARY_RUN);
+            ready(s.el, s.ctx);
+            ready(s.el, s.ctx);
+            s.el.addClass('library-section-hidden'); // now owned by the new render
+            await s.advance(true, true);
+            await vi.waitFor(() => {expect(next).toHaveBeenCalledOnce(); expect(other).toHaveBeenCalledOnce();});
+            await Promise.resolve();
+            expect(old).not.toHaveBeenCalled();
+            expect(restore).toHaveBeenCalledOnce();
+            expect(s.el.hasClass('library-section-hidden')).toBe(true);
+            expect(s.children).toHaveLength(3);
+            s.children[0].unload(); // host later retires its old child again
+            expect(s.el.getAttribute('data-library-run')).toBe(LIBRARY_RUN);
+            expect(s.el.querySelector('table')).toBe(sample);
+        } finally {for (const child of s.children.reverse()) child.unload(); window.ResizeObserver = saved;}
     });
     it.each(['section', 'plugin', 'failed'])('preserves Markdown after %s cancellation', async reason => {
         const s = setup(), mount = vi.fn(), process = readySections(mount, s.readiness, undefined, 'test'), before = s.el.innerHTML;

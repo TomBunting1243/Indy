@@ -1,3 +1,4 @@
+import {bindImplicitLayout, explicitLayoutSection} from './explicit-layout';
 import {connectionPlacement} from './connection-placement';
 import {isTrackingPath} from './tracking-fence';
 import {hasTrackingSource, isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
@@ -86,12 +87,13 @@ const LISTENED_KINDS = new Set(['movie', 'tv-show', 'game']);
 /** A heading rendered during enable waits for this instance, rather than depending on a whole-note refresh. */
 function listenedSection(el: HTMLElement, file: TFile, ctx: MarkdownPostProcessorContext, deps: NoteWidgetDeps, ready: () => Promise<ListenedDeps | null>): void {
     const root = el.createDiv({cls: 'library-listened'}), child = new MarkdownRenderChild(root);
-    let alive = true; child.register(() => {alive = false; root.remove();}); ctx.addChild(child);
+    child.register(() => root.remove()); ctx.addChild(child);
+    const current = bindImplicitLayout(deps.app, el, ctx, file, child);
     const drawn = holdHeight(root, `${file.path}::listened`, deps.heights, child);
     void ready().then(async listened => {
-        if (!alive || !listened || !LISTENED_KINDS.has(deps.kindOf(file))) {root.remove(); return null;}
+        if (!current() || !listened || !LISTENED_KINDS.has(deps.kindOf(file))) {child.unload(); return null;}
         const views = await loadChunk<typeof import('./chunks/library-views')>('library-views');
-        return alive ? views.mountListened(root, file, listened, () => alive) : null;
+        return current() ? views.mountListened(root, file, listened, current) : (child.unload(), null);
     }).then(mount => {if (mount) {child.register(() => mount.destroy()); drawn();}}).catch(() => root.remove());
 }
 function endsDetails(note: ReturnType<typeof noteLines>, last: number): boolean {
@@ -116,7 +118,7 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         if (isTrackingPath(ctx.sourcePath) || isTrackingFrontmatter(ctx.frontmatter ?? undefined)) return false;
         const file = deps.app.vault.getFileByPath(ctx.sourcePath);
         const info = ctx.getSectionInfo(el);
-        return !!file && !deps.plainMarkdown?.(file, ctx) && (!expected || expected === file) && !isTrackingNote(deps.app, file) && !(info && hasTrackingSource(info.text));
+        return !!file && !deps.plainMarkdown?.(file, ctx) && (!expected || expected === file) && !isTrackingNote(deps.app, file) && !(info && hasTrackingSource(info.text)) && !explicitLayoutSection(deps.app, el, ctx, info?.text);
     };
     // Only these read surfaces may enter from a selected folder outside Library. In
     // particular, a Book with authored Credits must never acquire person-note creation.
@@ -162,7 +164,10 @@ export function noteWidgets(deps: NoteWidgetDeps) {
         const host = createDiv({cls: 'library-title-wiki-host'});
         if (anchor === el) el.appendChild(host); else anchor.before(host);
         const child = new MarkdownRenderChild(host); ctx.addChild(child);
-        mountTitleWikipedia(host, file, wiki, child, info.text, deps.heights);
+        child.register(() => host.remove());
+        const current = bindImplicitLayout(deps.app, el, ctx, file, child);
+        if (!current()) {child.unload(); return;}
+        mountTitleWikipedia(host, file, wiki, child, info.text, deps.heights, current);
         if (host.firstElementChild && !sectionContext(ctx)?.jack_preview_of) bindTitleWidget(deps.app, file, host, child);
         placeTitleWikipedia(host, file, child, deps.app.workspace.containerEl);
     };
@@ -249,11 +254,11 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                     const root = createDiv({cls: 'library-more-like library-ui'});
                     if (kind === 'tv-show') anchor.before(root); else anchor.append(root);
                     const child = new MarkdownRenderChild(root); ctx.addChild(child);
-                    let alive = true; child.register(() => {alive = false; root.remove();});
+                    child.register(() => root.remove());
+                    const current = bindImplicitLayout(deps.app, el, ctx, file, child);
                     const drawn = holdHeight(root, `${file.path}::more-like`, deps.heights, child);
                     void loadChunk<typeof import('./chunks/more-like-this')>('more-like-this').then(chunk => {
-                        if (!alive) return;
-                        if (!stillAdmitted()) {child.unload(); return;}
+                        if (!current() || !stillAdmitted()) {child.unload(); return;}
                         const mount = chunk.mountMoreLikeThis(root, file, {...moreLike, retained}); child.register(() => mount.destroy());
                         own(root, child, root);
                         drawn();
@@ -302,13 +307,13 @@ export function noteWidgets(deps: NoteWidgetDeps) {
                 ctx.addChild(child);
                 const drawn = holdHeight(root, `${file.path}::chart`, deps.heights, child);
                 // Missing data omits the generated chart only. The heading belongs to the note.
-                let alive = true;
-                child.register(() => {alive = false;});
-                await mountChartCard(root, file, deps.chart, cleanup => child.register(cleanup)).then(drew => {
-                    if (!drew) {root.remove(); return;}
-                    if (alive && root.parentElement === el && stillAdmitted()) own(root, child);
-                    drawn();
-                }, () => root.remove());
+                child.register(() => root.remove());
+                const admitted = bindImplicitLayout(deps.app, el, ctx, file, child);
+                const current = () => admitted() && stillAdmitted();
+                const drew = await mountChartCard(root, file, deps.chart, cleanup => child.register(cleanup), current).catch(() => false);
+                if (!drew || !current() || root.parentElement !== el) child.unload();
+                else {own(root, child); drawn();}
+                if (!stillAdmitted()) return;
             }
             // A one-column list has no figures column. Keep its original table.
             if (table && sectionAt(note, info.lineStart) === 'Box Office' && table.rows[0]?.cells.length === 1) return;

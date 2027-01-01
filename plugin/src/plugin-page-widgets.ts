@@ -1,5 +1,6 @@
+import {explicitLayoutSection} from './explicit-layout';
 import {vaultCharts} from './chart-source';
-import {sectionProperties} from './ready-section';
+import {retireReadySection, sectionProperties} from './ready-section';
 import {interactivePageKind} from './interactive-page-kind';
 import {isTrackingPath} from './tracking-fence';
 import {isTrackingFrontmatter} from './tracking-write-retired';
@@ -69,12 +70,17 @@ export function registerPageWidgets(plugin: LibraryPlugin, context: PageWidgetsC
     // The shared section queue stamps and reserves its host immediately. Keep
     // unverified notes outside that queue until their folder and type agree.
     const owned = (processor: obsidian.MarkdownPostProcessor): obsidian.MarkdownPostProcessor => (el, ctx) => {
-        if (isTrackingFrontmatter(ctx.frontmatter)) return;
+        const explicit = () => {
+            if (!explicitLayoutSection(plugin.app, el, ctx)) return false;
+            retireReadySection(sectionReadiness, el);
+            return true;
+        };
+        if (isTrackingFrontmatter(ctx.frontmatter) || isTrackingPath(ctx.sourcePath) || explicit()) return;
         if (!isLibraryNotePath(ctx.sourcePath)) return processor(el, ctx);
         const file = plugin.app.vault.getFileByPath(ctx.sourcePath);
         if (!file || plainMarkdown()) return;
         const draw = () => {
-            if (!sectionReadiness.active() || file.path !== ctx.sourcePath || plainMarkdown()) return;
+            if (!sectionReadiness.active() || file.path !== ctx.sourcePath || plainMarkdown() || explicit()) return;
             if (!admitted(file, sectionProperties(ctx.getSectionInfo(el)?.text ?? '') ?? null)) return;
             return processor(el, ctx);
         };

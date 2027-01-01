@@ -17,7 +17,7 @@ import {hasTrackingSource, isTrackingKind, isTrackingNote} from './tracking-writ
 import {loadChunk} from './module-loader';
 import {AutoHeader} from './auto-header';
 import {captureTitleDisplay, displayHeader} from './scoped-title-display';
-import {ViewPlugin} from '@codemirror/view';
+import {ViewPlugin, type ViewUpdate} from '@codemirror/view';
 import {mountPageHeader} from './page-header-entry';
 import {isPublicReferenceFile} from './reference-eligibility';
 import {mountReferenceHeader} from './reference-header';
@@ -28,6 +28,7 @@ import {openWatchTheater} from './plugin-deps';
 import type * as TheaterChunk from './theater';
 import {beforeMarkdownLoad, editorViewOf} from './host-seams';
 import type LibraryPlugin from './main';
+import {explicitLayoutCached, explicitLayoutInEditor, explicitLayoutInView, explicitLayoutSource, loadedLayoutSource} from './explicit-layout';
 
 export function watchTheaterChanges(plugin: Pick<LibraryPlugin, 'app' | 'register' | 'registerEvent' | 'readMediaFolderRevision'>, autoHeader: Pick<AutoHeader, 'invalidate'>) {
     // Derived Theater pages refresh only for relevant movie/place changes, once per event batch.
@@ -212,7 +213,8 @@ export function registerPageChrome(plugin: LibraryPlugin) {
         autoHeader.schedule();
         let loaded = false;
         return {
-            update: (update: {docChanged: boolean}) => {
+            update: (update: ViewUpdate) => {
+                if (explicitLayoutInEditor(update.startState, plugin.app) !== explicitLayoutInEditor(update.state, plugin.app)) autoHeader.schedule();
                 if (update.docChanged && !loaded) {
                     loaded = true;
                     autoHeader.schedule();
@@ -253,11 +255,73 @@ export function registerPageChrome(plugin: LibraryPlugin) {
         beforeMarkdownLoad((view, file) => {
             const tracking = isTrackingNote(plugin.app, file);
             autoHeader.beforeLoad(view, file);
-            const native = sourceMode(view) || plainMediaPage(plugin, file);
+            const native = sourceMode(view) || plainMediaPage(plugin, file) || explicitLayoutCached(plugin.app, file);
             veil.loading(view, file, !tracking && !native);
             classesBeforeLoad(plugin.app, view, file, eligible(file));
         })
     );
+    const layoutModes = new WeakMap<obsidian.MarkdownView, {file: obsidian.TFile; explicit: boolean}>();
+    const pending = new Map<obsidian.MarkdownView, {timer?: number; observer: MutationObserver; check(): boolean}>();
+    const cancelLayout = (view: obsidian.MarkdownView) => {
+        const wait = pending.get(view);
+        if (wait) {window.clearTimeout(wait.timer); wait.observer.disconnect(); pending.delete(view);}
+    };
+    const rememberLayout = () => {
+        const active = new Set<obsidian.MarkdownView>();
+        for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
+            if (!(view instanceof obsidian.MarkdownView) || !view.file) continue;
+            active.add(view);
+            if (layoutModes.get(view)?.file !== view.file) {
+                cancelLayout(view);
+                layoutModes.set(view, {file: view.file, explicit: explicitLayoutInView(plugin.app, view, view.file)});
+            } else pending.get(view)?.check();
+        }
+        for (const view of pending.keys()) if (!active.has(view)) cancelLayout(view);
+    };
+    plugin.register(() => {for (const view of pending.keys()) cancelLayout(view);});
+    plugin.registerEvent(plugin.app.workspace.on('layout-change', rememberLayout));
+    plugin.registerEvent(plugin.app.workspace.on('file-open', rememberLayout));
+    plugin.registerEvent(plugin.app.metadataCache.on('changed', (file, data) => {
+        const cached = explicitLayoutCached(plugin.app, file);
+        for (const {view} of plugin.app.workspace.getLeavesOfType('markdown')) {
+            if (!(view instanceof obsidian.MarkdownView) || view.file !== file) continue;
+            cancelLayout(view);
+            const previous = layoutModes.get(view);
+            const explicit = typeof data === 'string' ? explicitLayoutSource(data, cached || previous?.file === file && previous.explicit) : cached;
+            if (previous?.file !== file || view.getMode() !== 'preview') {
+                layoutModes.set(view, {file, explicit: explicitLayoutInView(plugin.app, view, file)});
+                continue;
+            }
+            if (previous.explicit === explicit) continue;
+            const path = file.path;
+            const check = (): boolean => {
+                if (pending.get(view) !== wait) return true;
+                if (plugin.disposed || view.file !== file || file.path !== path || plugin.app.vault.getFileByPath(path) !== file || view.getMode() !== 'preview') {cancelLayout(view); return true;}
+                // Don't consume a transition while this retained pane still has
+                // old bytes or is detached. A later native DOM/layout update can
+                // complete it even after the short initial retry window.
+                const text = loadedLayoutSource(view, file);
+                if (!view.containerEl.isConnected || !text || explicitLayoutSource(text, cached || previous.explicit) !== explicit) return false;
+                cancelLayout(view);
+                previous.explicit = explicit;
+                const preview = view.previewMode;
+                const scroll = preview?.getScroll?.();
+                autoHeader.updatePresentation(view, file);
+                // Reconcile automatic footer ownership after this exact
+                // retained pane converges, without dirtying other bodies.
+                plugin.refreshNoteBodies?.(true);
+                preview?.rerender(true);
+                if (scroll !== undefined && view.file === file && view.previewMode === preview) preview.applyScroll(scroll);
+                return true;
+            };
+            const wait = {observer: new MutationObserver(check), check, timer: undefined as number | undefined};
+            pending.set(view, wait);
+            wait.observer.observe(view.containerEl, {childList: true, subtree: true});
+            const poll = (tries: number) => {if (!check() && tries) wait.timer = window.setTimeout(() => poll(tries - 1), 50);};
+            poll(40);
+        }
+    }));
+    rememberLayout();
     const needsLibrary = (text: string, path: string) => {
         if (!text.includes('```library') && !ownsPage(path)) return false;
         // Refresh an already-open custom Movie at startup from its existing source, without scanning its folder.

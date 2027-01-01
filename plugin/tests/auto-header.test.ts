@@ -16,7 +16,7 @@ function setup(read?:()=>Promise<string>,{heights,state=()=>({source:false})}:{h
  vi.stubGlobal('createDiv',(options?:{cls?:string})=>{const e=document.createElement('div');if(options?.cls)e.className=options.cls;return e;});
  const mount=vi.fn(async(root:HTMLElement)=>{root.addClass('library-header');root.createEl('h1',{cls:'library-header-title',text:'Example'});});
  Object.assign(m.raw.metadataCache,{on:m.raw.vault.on,offref:m.raw.vault.offref});
- const header=new AutoHeader({app:m.app,eligible:()=>true,likely:()=>true,ready:()=>true,mount,heights});live.push(header);header.load();return {header,mount,source,sizer,cm,container,reading,view,file,emit:m.emit};
+ const header=new AutoHeader({app:m.app,eligible:()=>true,likely:()=>true,ready:()=>true,mount,heights});live.push(header);header.load();return {header,mount,source,sizer,cm,container,reading,view,file,m,emit:m.emit};
 }
 it('keeps only the unchanged playlist pane and releases the comparison when its mount retires',async()=>{
  const {header,mount,emit,file,sizer,cm}=setup();
@@ -254,4 +254,39 @@ describe('row 148: a note opening in Live Preview',()=>{
   expect(hostOf(cm)).toBeNull();
   expect(cm.classList.contains('library-awaiting-header')).toBe(false);
  });
+});
+
+it.each([true,false])('does not let an empty pre-load source mask the explicit marker (cache present: %s)', async cached => {
+ const text='---\nType: movie\nindy-layout: explicit\n---\n';
+ const found=setup(async()=>text),{header,mount,view,file,container,m}=found;
+ Object.assign(view,{getViewData:()=>''});
+ if(cached) Object.assign(m.raw.metadataCache,{getFileCache:()=>({frontmatter:{Type:'movie','indy-layout':'explicit'}})});
+ await header.refresh();await pause();
+ expect(mount).not.toHaveBeenCalled();
+ expect(container.querySelector('.library-auto-header,.library-has-header,.library-awaiting-header')).toBeNull();
+ if(cached){header.beforeLoad(view,file);expect(container.querySelector('.library-auto-header')).toBeNull();}
+});
+
+it('preserves the actual still-legacy pane when another pane of the same file saves explicit layout', async () => {
+ const found = setup(), {m,view,file,header,container,emit}=found;
+ const legacy='---\nType: movie\n---\n',marked='---\nType: movie\nindy-layout: explicit\n---\n';
+ let source=legacy;
+ Object.assign(view,{getViewData:()=>source});
+ const other=document.body.createDiv(),reading=other.createDiv({cls:'markdown-reading-view'}),sizer=reading.createDiv({cls:'markdown-preview-sizer'});sizer.createDiv({cls:'mod-header'});
+ const second=Object.assign(new MarkdownView({} as WorkspaceLeaf),{file,containerEl:other,getMode:()=> 'preview',getViewData:()=>legacy});
+ Object.assign(m.raw.workspace,{getLeavesOfType:()=>[{view},{view:second}]});
+ await header.refresh();await pause();
+ const retained=other.querySelector('.library-auto-header');expect(retained).not.toBeNull();
+ source=marked;emit('changed',file,marked);
+ await header.refresh();await pause();
+ expect(container.querySelector('.library-auto-header,.library-has-header')).toBeNull();
+ expect(other.querySelector('.library-auto-header')).toBe(retained);
+});
+it('does not inject a header from ambiguous YAML when the note was already explicitly laid out',async()=>{
+ const found=setup(),{m,view,file,container,header}=found;
+ const source='---\nType: movie\nindy-layout: explicit\nindy-layout: legacy\n---\n';
+ Object.assign(view,{getViewData:()=>source});
+ Object.assign(m.raw.metadataCache,{getFileCache:()=>({frontmatter:{Type:'movie','indy-layout':'explicit'}})});
+ await header.refresh();await pause();
+ expect(container.querySelector('.library-auto-header,.library-has-header')).toBeNull();
 });

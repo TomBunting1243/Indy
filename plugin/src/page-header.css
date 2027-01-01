@@ -307,7 +307,7 @@ button.library-reference-all{margin-top:8px;min-height:44px}
 
 .library-header-chip.is-status .lh-chip-date{color:color-mix(in srgb,var(--status-tint) 50%,var(--text-normal))}
 /* Polish 1: episode and video headers own their clean page title. */
-.library-page-title :is(.inline-title,.title-wrapper):not(.markdown-embed .inline-title,.markdown-embed .title-wrapper):not([data-library-plain] *):not(.markdown-source-view:not(.is-live-preview) *){display:none!important}
+.library-page-title :is(.inline-title,.title-wrapper):not(.markdown-embed .inline-title,.markdown-embed .title-wrapper):not([data-library-plain] *):not([data-indy-explicit-layout] *):not(.markdown-source-view:not(.is-live-preview) *){display:none!important}
 body.show-inline-title .library-page-title .library-has-header .library-header-title,
 body.show-inline-title .library-has-header .library-page-title .library-header-title,
 body.show-inline-title .library-page-title.library-has-header .library-header-title{display:-webkit-box}

@@ -1,6 +1,7 @@
+import {explicitLayoutCached, explicitLayoutEditorField, explicitLayoutSource} from './explicit-layout';
 import {isTrackingPath} from './tracking-fence';
 import {editorInfoField, editorLivePreviewField, type App, type TFile} from 'obsidian';
-import {StateEffect, type EditorState, type Range} from '@codemirror/state';
+import {StateEffect, type EditorState, type Range, type Text} from '@codemirror/state';
 import {syntaxTree} from '@codemirror/language';
 import {Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate, WidgetType} from '@codemirror/view';
 
@@ -67,6 +68,9 @@ export class LinkDecorationsView {
     private refreshPending = false;
     private enabled = false;
     private sourcePath = '';
+    private layoutDoc?: Text;
+    private layoutFile?: TFile;
+    private explicit = false;
 
     constructor(private view: EditorView, private options: LinkDecorationOptions) {
         this.unsubscribe = options.onIndexChanged(() => {
@@ -93,7 +97,17 @@ export class LinkDecorationsView {
 
     destroy(): void { this.destroyed = true; this.unsubscribe(); this.cache.clear(); }
 
-    private isEnabled(state: EditorState): boolean { return state.field(editorLivePreviewField, false) === true && this.options.enabled(state.field(editorInfoField, false)?.file); }
+    private isEnabled(state: EditorState): boolean {
+        const file = state.field(editorInfoField, false)?.file ?? undefined;
+        const known = state.field(explicitLayoutEditorField, false);
+        if (known && known.file === file) return !known.explicit && state.field(editorLivePreviewField, false) === true && this.options.enabled(file);
+        if (this.layoutDoc !== state.doc || this.layoutFile !== file) {
+            this.explicit = explicitLayoutSource(state.doc.toString(), !!file && (explicitLayoutCached(this.options.app, file) || this.layoutFile === file && this.explicit));
+            this.layoutDoc = state.doc;
+            this.layoutFile = file;
+        }
+        return !this.explicit && state.field(editorLivePreviewField, false) === true && this.options.enabled(state.field(editorInfoField, false)?.file);
+    }
     private path(state: EditorState): string { return state.field(editorInfoField, false)?.file?.path ?? ''; }
 
     private status(linkpath: string): LinkStatus | null {

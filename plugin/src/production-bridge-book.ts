@@ -20,7 +20,7 @@ import {MobileSuggestModal} from './mobile-sheet';
 import {bookUpdatePatch, searchQuery} from './book-update';
 import {pinnedGoogleBook} from './book-provider-identities';
 import {googleBookUpdatePatch, invalidGoogleBook, loadPinnedGoogleVolume, type GoogleUpdateSource} from './book-update-google';
-import {TvUpdateSheet, type UpdateSheetPlan} from './tv-sheets';
+import type {UpdateSheetPlan} from './tv-sheets';
 import {syncGeneratedFacts} from './generated-facts';
 import {playlistMembershipText, preserveMediaFrontmatter, splitMediaFrontmatter} from './media-frontmatter';
 import {bookFacts, bookIdentity, bookMatches, bookUpdateError, matchWorkEdition, resolveBook, type BookRecord, type BookSource} from './book-update-source';
@@ -467,6 +467,7 @@ export class BookProductionBridge implements ProductionBridge {
 
     private async updateInfo(file: TFile): Promise<void> {
         const {app, edits, openLibrary, bookFolder} = this.deps, path = file.path;
+        const active = ProductionEdits.sessionGuard(app);
         const scope = bookFolder ? captureBookFolderScope(app.vault, bookFolder.readSelection) : undefined;
         const book = scope && bookFolder ? await (await import('./book-folder-replacement')).openBookFolderNote(app, file, path, scope, bookFolder.alive) : undefined;
         const opening = book?.before ?? await app.vault.read(file);
@@ -531,6 +532,9 @@ export class BookProductionBridge implements ProductionBridge {
                 await edits.replace([{file, before, after, expectedIdentity: {file, path}, validate: verify}], label);
             }
         };
+        const {TvUpdateSheet} = await import('./tv-sheets');
+        book?.check();
+        if (!active() || file.path !== path || app.vault.getFileByPath(path) !== file || this.deps.kindOf(file) !== 'book') throw stale();
         new TvUpdateSheet(app, title, async () => {
             book?.check();
             const checking = ++generation;

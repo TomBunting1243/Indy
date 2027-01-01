@@ -128,7 +128,7 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
         if (plugin.runtimeReady) m.emit('changed', file, m.texts.get(file.path)!);
         return file as unknown as TFile;
     }
-    function open(file: TFile, live: boolean, raw = false) {
+    function open(file: TFile, live: boolean, raw = false, retainSections = false, withFooter = false) {
         const containerEl = document.body.createDiv({cls: 'workspace-leaf-content'}), content = containerEl.createDiv({cls: 'view-content'});
         const mode = content.createDiv({cls: raw ? 'markdown-source-view' : live ? 'markdown-source-view is-live-preview' : 'markdown-reading-view'});
         const page = live ? mode : mode.createDiv({cls: 'markdown-preview-view'});
@@ -136,7 +136,8 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
         const meta = (live ? sizer : sizer.createDiv({cls: 'mod-header'})).createDiv({cls: 'metadata-container'});
         const property = (key: string) => meta.createDiv({cls: 'metadata-property', text: key, attr: {'data-property-key': key}});
         const summary = property('Summary'), other = property('Other');
-        const text = m.texts.get(file.path)!, children: Component[] = [];
+        let text = m.texts.get(file.path)!, retained: string | undefined;
+        const children: Component[] = [];
         const view = Object.assign(new MarkdownView({} as WorkspaceLeaf), {file, containerEl, contentEl: content,
             getMode: () => live ? 'source' : 'preview', getState: () => ({source: raw}), getViewData: () => text});
         const leaf = {view} as unknown as WorkspaceLeaf;
@@ -162,16 +163,20 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
         m.emit('file-open', file);
         m.emit('layout-change');
         let scroll = 17.5;
-        const section = sizer.createDiv();
+        const section = sizer.createDiv(), retainedElements = new Map<string, HTMLElement>();
+        const footer = withFooter ? sizer.createDiv({cls: 'mod-footer'}) : null;
         const draw = () => {
-            for (const child of children.splice(0).reverse()) child.unload();
+            if (!retainSections) {
+                for (const child of children.splice(0).reverse()) child.unload();
+                section.empty();
+            }
             section.removeClass('library-section-hidden');
-            section.empty();
             const part = (source: string, html: string) => {
-                const element = section.createDiv(), lineStart = text.split('\n').indexOf(source);
+                const element = retainSections && retainedElements.get(source) || section.createDiv(), lineStart = text.split('\n').indexOf(source);
+                if (retainSections) retainedElements.set(source, element);
                 element.innerHTML = html;
                 const ctx = {docId: file.path, sourcePath: file.path, frontmatter: fields.get(file.path),
-                    getSectionInfo: () => ({text, lineStart, lineEnd: lineStart + 1}),
+                    getSectionInfo: () => ({text: retained ?? text, lineStart: retained ? retained.split('\n').indexOf(source) : lineStart, lineEnd: retained ? retained.split('\n').indexOf(source) + 1 : lineStart + 1}),
                     addChild: (child: Component) => {child.load(); children.push(child);}} as unknown as MarkdownPostProcessorContext;
                 for (const process of processors) void process(element, ctx);
             };
@@ -185,6 +190,17 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
                 '<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Year</td><td>2020</td></tr></tbody></table>');
         };
         const rerender = vi.fn(() => {scroll = 0; draw();});
+        // Model a saved property change and Obsidian retaining a Reading section.
+        const saveLayout = (explicit: boolean, stale = false, keepSection = false) => {
+            retained = keepSection ? text : undefined;
+            const fm = fields.get(file.path)!;
+            const next = explicit ? text.replace('---\n', '---\nindy-layout: explicit\n') : text.replace('indy-layout: explicit\n', '');
+            if (explicit) fm['indy-layout'] = 'explicit'; else delete fm['indy-layout'];
+            if (!stale) text = next;
+            m.texts.set(file.path, next);
+            m.emit('changed', file, next);
+            return () => {text = next;};
+        };
         if (!live) {
             Object.assign(view, {previewMode: {rerender, getScroll: () => scroll, applyScroll: (value: number) => {scroll = value;}}});
             draw();
@@ -196,7 +212,7 @@ async function setup(root = 'My TV', header = false, plain = false, restored = f
                 addChild: (child: Component) => {child.load(); children.push(child);}});
             return el;
         };
-        return {containerEl, mode, page, editor, view, sourceMode, summary, other, section, rerender, scroll: () => scroll, block,
+        return {containerEl, mode, page, editor, view, sourceMode, summary, other, section, footer, rerender, scroll: () => scroll, block, saveLayout, close,
             button: () => mode.querySelector('.library-spoiler-show')};
     }
     function settings() {
@@ -504,6 +520,212 @@ it.each([['movie', 'Library/Movies'], ['book', 'Library/Books'], ['game', 'Libra
         expect(read.section.querySelector('.library-facts')).not.toBeNull();
         expect(widget()).not.toBeNull();
     });
+
+it.each([['movie', 'Library/Movies'], ['book', 'Library/Books'], ['game', 'Library/Video Games']])(
+    'keeps explicit-mode %s native in both real plugin render paths without a fence', async (Type, folder) => {
+        const h = await setup('Library/TV', true);
+        const file = h.note('Orbit', {Type, Status: 'Queue', 'indy-layout': 'explicit'},
+            body + '\n---\n\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |\n\n## Notes\nPersonal writing.', folder);
+        const read = h.open(file, false), live = h.open(file, true);
+        const before = h.m.texts.get(file.path);
+        const native = () => {
+            expect(read.section.querySelector('table')?.textContent).toContain('2020');
+            expect(read.section.querySelector('.callout')?.textContent).toContain('Callout spoiler');
+            expect(read.section.querySelector('hr')).not.toBeNull();
+            for (const pane of [read, live]) {
+                expect(pane.containerEl.querySelector('.library-auto-header,.library-has-header,.library-facts,.library-section-hidden,.library-awaiting-header,.library-live-widget,[data-library-section]')).toBeNull();
+            }
+            expect(live.editor!.contentDOM.textContent).toContain('| Year | 2020 |');
+            expect(live.editor!.contentDOM.textContent).toContain('Personal writing.');
+            expect(h.m.texts.get(file.path)).toBe(before);
+        };
+        await tick();
+        native();
+        // Plain view can be toggled independently. Returning to normal display
+        // must not produce a footer or a header on an opted-in, fence-free note.
+        await h.external(true);
+        native();
+        await h.external(false);
+        native();
+    });
+
+it('restores a retained Reading table and native title when the saved marker changes, not on an unchanged marker', async () => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Orbit', {Type: 'movie', Status: 'Queue', cssclasses: ['library-page-title']},
+        body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const read = h.open(file, false);
+    const title = read.page.querySelector('.mod-header')!.createDiv({cls: 'inline-title', text: 'Orbit'});
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    read.saveLayout(true);
+    await vi.waitFor(() => expect(read.section.querySelector('table')?.textContent).toContain('2020'));
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+    expect(read.scroll()).toBe(17.5);
+    expect(hidden(title)).toBe(false);
+    expect(read.containerEl.querySelector('.library-auto-header,.library-facts,.library-section-hidden')).toBeNull();
+    h.m.emit('changed', file, h.m.texts.get(file.path));
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+    read.saveLayout(false);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    expect(read.rerender).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])('waits for retained Reading bytes after an early metadata event (repeat event: %s)', async repeat => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Orbit', {Type: 'movie', Status: 'Queue'}, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const read = h.open(file, false);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    const advance = read.saveLayout(true, true);
+    expect(read.rerender).not.toHaveBeenCalled();
+    // The metadata event did not consume the transition on old bytes.
+    advance();
+    if (repeat) h.m.emit('changed', file, h.m.texts.get(file.path));
+    await vi.waitFor(() => expect(read.section.querySelector('table')?.textContent).toContain('2020'));
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+    expect(read.scroll()).toBe(17.5);
+    expect(read.section.querySelector('.library-facts,.library-section-hidden')).toBeNull();
+    h.m.emit('changed', file, h.m.texts.get(file.path));
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+});
+
+it('does not lose an explicit transition when the Reading source arrives after the bounded retry window', async () => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Orbit', {Type: 'movie', Status: 'Queue'}, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const read = h.open(file,false);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    const advance = read.saveLayout(true, true);
+    await new Promise(r => setTimeout(r, 2200));
+    advance();
+    read.section.appendChild(document.createElement('span')); // native retained pane gets its later DOM update
+    await vi.waitFor(() => expect(read.section.querySelector('table')).not.toBeNull());
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+});
+
+it.each(['close', 'unload', 'reverse'])('disconnects a pending retained Reading observer on %s', async action => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Orbit', {Type: 'movie', Status: 'Queue'}, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const read = h.open(file,false);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    const observe = vi.spyOn(MutationObserver.prototype,'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype,'disconnect');
+    const advance = read.saveLayout(true,true);
+    const index = observe.mock.calls.findIndex(([target]) => target === read.containerEl);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const observer = observe.mock.contexts[index];
+    if (action === 'close') read.close();
+    if (action === 'unload') h.plugin.unload();
+    if (action === 'reverse') read.saveLayout(false);
+    expect(disconnect.mock.contexts).toContain(observer);
+    advance();
+    read.section.appendChild(document.createElement('span'));
+    await new Promise(r => setTimeout(r, 100));
+    expect(read.rerender).not.toHaveBeenCalled();
+});
+
+it('restores ordinary legacy section widgets even when its postprocessor retains the prior explicit frontmatter', async () => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Orbit', {Type: 'movie', Status: 'Queue', 'indy-layout':'explicit'}, body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const read = h.open(file,false);
+    await vi.waitFor(() => expect(read.section.querySelector('table')).not.toBeNull());
+    read.saveLayout(false, false, true);
+    await vi.waitFor(() => expect(read.section.querySelector('.library-facts')).not.toBeNull());
+    expect(read.rerender).toHaveBeenCalledTimes(1);
+    read.saveLayout(true, false, true);
+    await vi.waitFor(() => expect(read.section.querySelector('table')).not.toBeNull());
+    expect(read.section.querySelector('.library-facts')).toBeNull();
+    expect(read.rerender).toHaveBeenCalledTimes(2);
+});
+
+it('restores implicit Details on the exact retained Reading section across layout reversal without rebuilding its other pane', async () => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Retained', {Type: 'movie', Status: 'Queue'},
+        body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    // Some native Reading sections retain their element and existing render
+    // child, while replacing the rendered Markdown under that element.
+    const first = h.open(file, false, false, true), other = h.open(file, false);
+    await vi.waitFor(() => {
+        expect(first.section.querySelector('.library-facts')).not.toBeNull();
+        expect(other.section.querySelector('.library-facts')).not.toBeNull();
+    });
+    const parent = first.section.querySelector('.library-facts')!.parentElement!;
+    const otherFacts = other.section.querySelector('.library-facts');
+    expect(parent.hasAttribute('data-library-section')).toBe(true);
+    first.saveLayout(true);
+    await vi.waitFor(() => expect(first.section.querySelector('table')?.textContent).toContain('2020'));
+    expect(first.section.querySelector('table')!.parentElement).toBe(parent);
+    expect(first.section.querySelector('.library-facts')).toBeNull();
+    expect(parent.hasAttribute('data-library-section')).toBe(false);
+    expect(other.section.querySelector('.library-facts')).toBe(otherFacts);
+    first.saveLayout(false);
+    expect(first.rerender).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(first.section.querySelector('.library-facts')?.textContent ?? '').toContain('2020'));
+    expect(first.section.querySelector('.library-facts')!.parentElement).toBe(parent);
+    expect(first.section.querySelector('table')).toBeNull();
+    const restoredFacts = first.section.querySelector('.library-facts');
+    h.m.emit('changed', file, h.m.texts.get(file.path));
+    await tick();
+    expect(first.rerender).toHaveBeenCalledTimes(2);
+    expect(first.section.querySelector('.library-facts')).toBe(restoredFacts);
+    expect(other.section.querySelector('.library-facts')).toBe(otherFacts);
+    first.saveLayout(true);
+    await vi.waitFor(() => expect(first.section.querySelector('table')).not.toBeNull());
+    expect(first.section.querySelector('table')!.parentElement).toBe(parent);
+    expect(parent.hasAttribute('data-library-section')).toBe(false);
+    expect(first.rerender).toHaveBeenCalledTimes(3);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('retires only the late opted-in Reading footer and restores it once after a delayed reverse', async () => {
+    const h = await setup('Library/TV', true);
+    const file = h.note('Late footer', {Type: 'movie', Status: 'Completed', Rewatches: ['2026-12-05'], Year: 2020},
+        body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const first = h.open(file, false, false, true, true), other = h.open(file, false, false, false, true);
+    const source = h.m.texts.get(file.path);
+    const history = (pane: typeof first) => pane.footer!.querySelector('.library-title-body time');
+    await vi.waitFor(() => {
+        expect(history(first)).not.toBeNull();
+        expect(history(other)).not.toBeNull();
+    });
+    const firstRoot = first.footer!.querySelector('.library-note-body'), otherRoot = other.footer!.querySelector('.library-note-body');
+    const advance = first.saveLayout(true, true);
+    await tick(); // metadata arrives before the owning pane's source
+    expect(first.footer!.querySelector('.library-note-body')).toBe(firstRoot);
+    expect(other.footer!.querySelector('.library-note-body')).toBe(otherRoot);
+    expect(first.rerender).not.toHaveBeenCalled();
+    advance();
+    first.section.appendChild(document.createElement('span')); // native DOM advances later
+    await vi.waitFor(() => expect(first.footer!.querySelector('.library-note-body')).toBeNull());
+    expect(first.section.querySelector('table')).not.toBeNull();
+    expect(other.footer!.querySelector('.library-note-body')).toBe(otherRoot);
+    expect(history(other)).not.toBeNull();
+    const reverse = first.saveLayout(false, true);
+    await tick();
+    expect(first.footer!.querySelector('.library-note-body')).toBeNull();
+    reverse();
+    first.section.appendChild(document.createElement('span'));
+    await vi.waitFor(() => expect(history(first)).not.toBeNull());
+    const restored = first.footer!.querySelector('.library-note-body');
+    expect(restored).not.toBe(firstRoot);
+    expect(first.footer!.querySelectorAll('.library-note-body')).toHaveLength(1);
+    expect(other.footer!.querySelector('.library-note-body')).toBe(otherRoot);
+    expect(first.rerender).toHaveBeenCalledTimes(2);
+    expect(other.rerender).not.toHaveBeenCalled();
+    expect(h.m.texts.get(file.path)).toBe(source);
+    expect(h.m.writes).toEqual([]);
+});
+
+it('accepts the marker in Live Preview before the metadata cache confirms it, then restores native source', async () => {
+    const h = await setup('Library/TV', true), file = h.note('Orbit', {Type: 'movie', Status: 'Queue'},
+        body + '\n## Details\n\n| Field | Value |\n| --- | --- |\n| Year | 2020 |', 'Library/Movies');
+    const live = h.open(file, true), editor = live.editor!;
+    await vi.waitFor(() => expect(live.mode.querySelector('.library-auto-header')).not.toBeNull());
+    const before = editor.state.doc.toString();
+    editor.dispatch({changes: {from: 0, to: before.length, insert: before.replace('Type: movie', 'Type: movie\nindy-layout: explicit')}});
+    await vi.waitFor(() => expect(live.containerEl.querySelector('.library-auto-header,.library-has-header,.library-live-widget')).toBeNull());
+    expect(editor.contentDOM.textContent).toContain('| Year | 2020 |');
+    expect(h.m.texts.get(file.path)).toBe(before);
+    editor.dispatch({changes: {from: 0, to: editor.state.doc.length, insert: before}});
+    await vi.waitFor(() => expect(live.mode.querySelector('.library-auto-header')).not.toBeNull());
+});
 
 it('only suppresses blocks on selected media titles, including a legacy film without a Type', async () => {
     const h = await setup('My TV', true, true);
