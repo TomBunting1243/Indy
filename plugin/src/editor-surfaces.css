@@ -76,6 +76,8 @@
 .library-search .library-editor-suggest-meta{font-size:var(--folio-type-13);overflow-wrap:anywhere}
 .library-search .library-editor-suggest-cover:not(:has(img)){background:transparent;color:var(--text-muted)}
 .library-search .library-editor-suggest-title{line-height:1.35}
+/* Log Anything already displays the prompt and each result's accessible context. */
+.library-log-labelled-input,.library-log-labelled-option{--no-tooltip:true}
 /* The hairline consumes one pixel of the existing bottom padding, keeping result-row height. */
 .library-search .library-search-idle-last{border-bottom:1px solid var(--background-modifier-border);padding-bottom:5px}
 .is-mobile .library-search .library-search-idle-last{padding-bottom:7px}

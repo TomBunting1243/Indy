@@ -212,6 +212,8 @@
 .jp-list > .jp-swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--background-modifier-border); }
 .jp-list > .jp-swipe:last-child { border-bottom: 0; }
 .jp-swipe > .jp-row { position: relative; z-index: 1; border-bottom: 0; background: var(--background-primary); touch-action: pan-y; }
+.jp-swipe > .jp-row.jp-swipe-offset { transform: translateX(var(--jp-swipe-offset)); }
+.jp-swipe > .jp-row.jp-swipe-returning { transition: transform .18s ease; }
 .jp-swipe-bg { position: absolute; inset: 0; display: none; align-items: center; gap: 8px; padding: 0 22px; color: #fff; font-size: var(--font-ui-small, 13px); font-weight: var(--font-semibold, 600); background: var(--interactive-accent); }
 .jp-swipe-bg svg { width: 18px; height: 18px; }
 .jp-swipe-bg.is-left { justify-content: flex-end; }

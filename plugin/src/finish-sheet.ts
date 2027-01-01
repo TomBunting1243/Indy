@@ -47,7 +47,7 @@ export function finishModal(owner: {modalEl: HTMLElement; contentEl: HTMLElement
             const label = (field: HTMLElement) => {
                 field.setAttribute('aria-label', row.name);
                 // The Setting already displays this field's name.
-                field.style.setProperty('--no-tooltip', 'true');
+                field.addClass('library-finish-field-name-visible');
             };
             const build = (setting: Setting) => {
                 settings[row.key] = setting;

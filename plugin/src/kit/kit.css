@@ -67,6 +67,8 @@ body .fd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var
 
 /* ---------- Segmented control ---------- */
 body .fd-seg {
+  /* The group name is for assistive technology, not a hover label over every segment. */
+  --no-tooltip: true;
   --fd-seg-pad: 2px;
   position: relative;
   display: inline-grid;
@@ -258,6 +260,7 @@ body .fd-field input.fd-field__input {
   color: var(--fd-text);
   font-size: var(--fd-type-input);
 }
+body .fd-field input.fd-field__input--label-repeated { --no-tooltip: true; }
 body .fd-field input.fd-field__input:hover { box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover); }
 body .fd-field.is-bare input.fd-field__input { padding-left: var(--fd-space-3); }
 body .fd-field input.fd-field__input::placeholder { color: var(--fd-text-faint); }

@@ -47,6 +47,7 @@ body {
 .jui-glyph svg { inline-size: var(--icon-size, 16px); block-size: var(--icon-size, 16px); stroke-width: var(--icon-stroke, 2px); }
 
 /* Cards: chart-ui chrome. */
+.jc-color-probe { position: absolute; visibility: hidden; pointer-events: none; }
 .jui-card { min-inline-size: 0; padding: var(--jui-pad); border: 1px solid var(--jui-border); border-radius: var(--jui-radius); background: var(--background-primary); }
 .jui-card.is-flush { padding: 0; overflow: hidden; }
 .jui-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }

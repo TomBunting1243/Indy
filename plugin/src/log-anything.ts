@@ -133,7 +133,7 @@ export class LogAnythingModal extends LibrarySearchModal {
         this.modalEl.createSpan({text: 'Titles to log', attr: {id: this.listLabelId, hidden: ''}});
         this.modalEl.setAttribute('aria-labelledby', dialogLabelId);
         this.inputEl.setAttribute('aria-label', prompt);
-        this.inputEl.style.setProperty('--no-tooltip', 'true');
+        this.inputEl.addClass('library-log-labelled-input');
         this.setInstructions([{command: '↑↓', purpose: 'move'}, {command: '↵', purpose: 'log'}, {command: 'esc', purpose: 'close'}, ...(this.month ? [{command: '', purpose: this.month.context.label}] : [])]);
     }
     getSuggestions(query: string): LogItem[] {
@@ -166,7 +166,7 @@ export class LogAnythingModal extends LibrarySearchModal {
         el.setAttribute('role', 'option');
         el.setAttribute('aria-label', [title.trim(), meta?.textContent?.trim()].filter(Boolean).join(', '));
         el.setAttribute('aria-selected', 'false');
-        el.style.setProperty('--no-tooltip', 'true');
+        el.addClass('library-log-labelled-option');
     }
     onChooseSuggestion(value: LogItem): void {
         if (value.kind === 'all') return;

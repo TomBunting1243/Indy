@@ -1,7 +1,9 @@
+import {readFileSync} from 'node:fs';
 import {bindWishlist} from '../src/wishlist';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {Component} from 'obsidian';
+import {Component,Platform} from 'obsidian';
 import {mountPageHeader,type HeaderDeps} from '../src/page-header';
+import {hubDefinition} from '../src/library-nav';
 import {createMockApp,installObsidianDom} from './obsidian-mock';
 const menus=vi.hoisted(()=>[] as Array<{items:Array<{title:string;click?:()=>unknown}>}>);
 vi.mock('obsidian',async importOriginal=>{
@@ -11,6 +13,17 @@ vi.mock('obsidian',async importOriginal=>{
  return {...actual,Menu};
 });
 afterEach(()=>{document.body.replaceChildren();menus.length=0;vi.unstubAllGlobals();});
+function tooltipStyles() {
+ const rule=readFileSync('src/page-header.css','utf8').match(/\.library-header \.lh-no-pointer-tooltip\s*\{[^}]+\}/u)?.[0];
+ expect(rule).toBeTruthy();
+ document.body.createEl('style').textContent=rule!;
+}
+function noPointerTooltip(el:HTMLElement) {
+ expect(el.classList.contains('lh-no-pointer-tooltip')).toBe(true);
+ expect(el.style.getPropertyValue('--no-tooltip')).toBe('');
+ expect(getComputedStyle(el).getPropertyValue('--no-tooltip').trim()).toBe('true');
+}
+
 describe('Read again header',()=>{
  it.each([['Completed',true,'Read again…','reread'],['Completed',false,'Edit finish…','finish'],['Reading',true,'Update progress…','progress'],['Completed',null,'Log finished…','finish']] as const)('%s with reread support %s: %s',async(status,reread,label,mode)=>{
   installObsidianDom();Object.defineProperty(HTMLElement.prototype,'appendText',{configurable:true,value:function(this:HTMLElement,text:string){this.append(text);}});
@@ -38,15 +51,17 @@ describe('header Grade eligibility',()=>{
   const deps={app:mock.app,pages:async()=>pages,images:{display:()=>null},actions:{supports:()=>true,plexOnline:()=>null,setStatus}} as unknown as HeaderDeps;
   const root=document.body.createDiv(),scope=new Component();scope.load();
   const paint=async()=>{root.empty();await mountPageHeader(root,file as never,scope,deps);};await paint();
+  tooltipStyles();
   const grade=()=>root.querySelector<HTMLButtonElement>('.is-grade')!;
   expect(grade().hidden).toBe(true);
   expect(grade().getAttribute('aria-label')).toBe('Grade');
-  expect(grade().style.getPropertyValue('--no-tooltip')).toBe('true');
+  noPointerTooltip(grade());
   const statusChip=root.querySelector<HTMLButtonElement>('.is-status')!;
-  expect(statusChip.style.getPropertyValue('--no-tooltip')).toBe('true');
+  noPointerTooltip(statusChip);
   expect(statusChip.getAttribute('aria-label')).toBe('Status Backlog');
   const icon=root.querySelector<HTMLButtonElement>('.library-header-more')!;
-  expect(icon.style.getPropertyValue('--no-tooltip')).toBe('');
+  expect(icon.classList.contains('lh-no-pointer-tooltip')).toBe(false);
+  expect(getComputedStyle(icon).getPropertyValue('--no-tooltip').trim()).toBe('');
   expect(icon.getAttribute('aria-label')).toContain('More actions');
   root.querySelector<HTMLButtonElement>('.is-status')!.click();menus.at(-1)!.items.find(i=>i.title==='Finished')!.click?.();
   const spoken=()=>root.querySelector('.is-status')!.getAttribute('aria-label');
@@ -57,6 +72,26 @@ describe('header Grade eligibility',()=>{
   fm.Status='Completed';await paint();expect(grade().hidden).toBe(false);
   fm.Status='Backlog';await paint();expect(grade().hidden).toBe(true);scope.unload();
  });
+});
+
+it('keeps the mobile navigation landmark label without a pointer tooltip',async()=>{
+ installObsidianDom();tooltipStyles();
+ vi.stubGlobal('createSvg',()=>{const svg=document.createElement('svg');Object.assign(svg,{createSvg:()=>document.createElement('path')});return svg;});
+ const mock=createMockApp(),file=mock.addFile('Library/Books/Book.md','');
+ mock.addFile(hubDefinition('book').hubNote,'');
+ Object.assign(mock.app.workspace,{getLeavesOfType:()=>[]});
+ const fm={Type:'book',Status:'Backlog',Title:'Book',Author:[]};
+ const pages={kindOf:()=> 'book',fmOf:()=>fm,sourceOf:()=>file,year:()=>'',names:()=>[],coverCandidates:()=>[],formatDate:()=>''};
+ const deps={app:mock.app,pages:async()=>pages,images:{display:()=>null},actions:{supports:()=>true,plexOnline:()=>null}} as unknown as HeaderDeps;
+ const root=document.body.createDiv(),scope=new Component(),previous=Platform.isMobile;
+ Object.assign(Platform,{isMobile:true});scope.load();
+ try {
+  await mountPageHeader(root,file as never,scope,deps);
+  const nav=root.querySelector<HTMLElement>('nav.library-header-crumbs')!;
+  expect(nav.getAttribute('aria-label')).toBe('Indy navigation');
+  noPointerTooltip(nav);
+  expect(nav.querySelector('a.internal-link')?.textContent).toBe('Books');
+ } finally {Object.assign(Platform,{isMobile:previous});scope.unload();}
 });
 
 it('keeps an existing Book Wishlist visible and refuses a new stale assignment in the header',async()=>{

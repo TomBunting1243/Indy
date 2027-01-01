@@ -46,6 +46,7 @@
 .library-finish-group .setting-group-search{display:none}
 .library-finish-group .setting-item{min-height:48px;align-items:center}
 .library-finish-group .setting-item-info{flex:1 1 auto;margin:0}
+.library-finish-group .library-finish-field-name-visible{--no-tooltip:true}
 .library-finish-group .setting-item-control{flex:0 0 auto;justify-content:flex-end}
 .is-mobile .modal .library-finish-group .setting-item:not(.library-tv-review){flex-direction:row;align-items:center}
 .is-mobile .modal .library-finish-group .setting-item:not(.library-tv-review) .setting-item-info{align-self:center}

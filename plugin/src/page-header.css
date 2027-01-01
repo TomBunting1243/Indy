@@ -20,6 +20,8 @@
 .library-header-text{min-width:0;padding-bottom:2px}
 .library-header-crumbs{font-size:var(--folio-type-13);color:var(--text-muted);margin-bottom:2px;display:flex;gap:6px;flex-wrap:wrap}
 .library-header-crumbs .lh-sep{color:var(--text-faint)}
+/* Obsidian turns aria-label into pointer tooltips even on visible text/landmarks. */
+.library-header .lh-no-pointer-tooltip{--no-tooltip:true}
 .markdown-rendered .library-header-title,.library-header-title{margin:0;font-style:normal;font-family:var(--font-interface);font-variant:normal;font-size:var(--folio-type-20);font-weight:var(--font-bold,700);letter-spacing:-.022em;line-height:1.25;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--text-normal);border:0;padding:0}
 .library-header-year{font-weight:var(--font-normal,400);color:var(--text-muted)}
 .library-header-facts{margin-top:6px;font-size:var(--folio-type-15);color:var(--text-muted)}
