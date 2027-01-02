@@ -1013,6 +1013,9 @@ function JackPicker(options = undefined) {
 
         let observer = null;
         let container = null;
+        // Reveal the first real result set once per picker mount. Subsequent
+        // synchronous recomputes must not replay the list's entrance.
+        let presentedResults = false;
         const appendChunk = () => {
             const end = Math.min(state.flat.length, state.rendered + CHUNK);
             for (let i = state.rendered; i < end; i += 1) {
@@ -1149,6 +1152,10 @@ function JackPicker(options = undefined) {
                 role: "listbox", tabindex: "0", "aria-labelledby": resultsName.id,
                 "aria-multiselectable": String(config.multi !== false)
             } });
+            if (!presentedResults) {
+                container.addClass("jp-first-results");
+                presentedResults = true;
+            }
             container.addEventListener("focus", () => {
                 if (state.active < 0) setActive(Math.max(0, items.findIndex(row => config.isSelected?.(row))), false);
             });
