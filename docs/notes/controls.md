@@ -88,9 +88,9 @@ Keep a blank line between the callout and other quotations. Use `###` or smaller
 
 ## When the header is hidden
 
-For plain files, turn on **Settings → Indy → Notes and logging → Markdown only for new media notes** before adding titles. New notes keep their properties and ordinary Markdown and omit Indy and Bases blocks. Existing notes and indexes stay as they are. An automatic header can still appear above plain Markdown. You can open a title and run **Indy: Page actions…**. The folder, note type and recorded activity determine which actions appear.
+To save new title files without Indy or Bases blocks, turn on **Settings → Indy → Notes and logging → Markdown only for new media notes** before adding titles. Existing notes and indexes stay as they are. An automatic header can still appear above plain Markdown. You can open a title and run **Indy: Page actions…**. The folder, note type and recorded activity determine which actions appear.
 
-Under **Settings → Indy → Media pages**, choose what appears in Reading view and Live Preview. These switches leave the files unchanged.
+To change how notes appear in Reading view and Live Preview, use **Settings → Indy → Media pages**. These switches leave the files unchanged.
 
 - Turn on **Automatic headers and widgets** to see the header and controls on supported notes. Turn it off to hide them while keeping embedded views available.
 - **Interactive Indy blocks** controls embedded views, including Home and collection pages. Turn it off to see their code.

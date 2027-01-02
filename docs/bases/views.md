@@ -102,7 +102,7 @@ Missing categories and unrecognized bucket dates appear as **Unspecified**. A no
 
 ## Indy best of the year
 
-Filter to one year and the finished titles you want to compare. For example, add `note.Year == 2026` and `note.Status == "Completed"` to a movie Base. Use `note.Year` for the release year. To rank movies by the year you watched them, filter on `Date Completed` instead. The view uses every matching file and has no Indy options. It does not infer a year from the view name.
+Filter to one year and the finished titles you want to compare. For example, add `note.Year == 2026` and `note.Status == "Completed"` to a movie Base. Use `note.Year` for the release year. To rank movies by the year you watched them, filter on `Date Completed` instead. Each title has only one `Year Rank`, so a release-year Base and a viewing-year Base cannot store separate ranks for the same title. The view uses every matching file and has no Indy options. It does not infer a year from the view name.
 
 `Year Rank` sorts from lowest to highest. Ties use the higher letter grade, then the earlier finish, then the file path. Unranked titles appear under **Rank your year** or **Not ranked yet**, highest grade first and most recent finish first within a grade. [Rank and move titles](actions.md) to save the order.
 

@@ -6,9 +6,9 @@ On the collection index, choose **Search movies**, **Search TV shows**, **Search
 
 | Control | What it keeps |
 | --- | --- |
-| **Search** → **Save search** | The query and filters for this collection. Reopening the search uses the currently selected folder. Sort and grouping stay in the search screen. |
-| **Playlist** → **Create playlist…** | A snapshot of the current matches in result order. Later edits to the playlist leave the saved search alone. |
-| **In a note** → **Copy Markdown** | A live Indy widget or embedded Obsidian Base. **Show as** and **Show up to** apply only to this export. |
+| **Search** → **Save search** | The query and filters for this collection, saved on this device. No note is created. Reopening uses the currently selected folder. Sort and grouping stay in the search screen. |
+| **Playlist** → **Create playlist…** | An ordered playlist note and membership links in the matching title notes. Titles remain members even if they stop matching the search. |
+| **In a note** → **Copy Markdown** | A block you can paste into a note. An Indy block reruns the query; a Base keeps the exported folder and uses the filters it can translate. **Show as** and **Show up to** apply only to this export. |
 
 ## Saved items
 

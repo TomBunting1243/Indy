@@ -87,6 +87,18 @@ If a note uses lowercase `status`, Indy updates that spelling. If both `Status` 
 
 ## Read the shelves
 
+The default index sections use Indy code blocks, not native Bases. For example, the Movies queue looks like this in Source mode:
+
+````markdown
+## Queue
+
+```library
+view media-lens {"medium":"movie","hubStatus":"Queue"}
+```
+````
+
+You can also [embed an Obsidian Base](../bases/bases.md#embed-the-movie-queue-in-a-note) in the same index. A Base and an Indy block can display the same title notes.
+
 On a new TV, Books or Games index, **Continue** shows active titles. If none are active, the shelf disappears. Movies has no top shelf. Select the **Queue** count to jump to the full list in any collection.
 
 Older pages and saved [index templates](../customize/templates.md#index-pages) can show **Up next** in `Queue Position` order on Movies or when another collection has no active titles. The **Up next** view in Bases is independent of these page layouts.

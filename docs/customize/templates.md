@@ -60,7 +60,7 @@ To add the section to an existing index, open the corresponding layout in **Arra
 
 The default shelves show active titles only. Moving **Watching shelf**, for example, leaves the full **Watching** section in place. When no series is active, the shelf disappears. **Queue** remains a separate section on every index.
 
-All four default arrangements include **Queue**, **Backlog**, **Index**, **Upcoming**, **Favorites**, **Playlists** and **Search**. Rows marked **Existing section** move a heading only if the note already has it. **Search** corresponds to `## Lenses`. On TV, **Playlists** and **Finished playlists** correspond to `## Collections` and `## Finished collections`.
+All four default arrangements include rows for **Queue**, **Backlog**, **Index**, **Upcoming**, **Favorites**, **Playlists** and **Search**. Rows marked **Existing section** move a heading only if the note already has it. **Search** corresponds to `## Lenses`. TV uses `## Playlists` and `## Finished playlists` for its playlist headings.
 
 New default layouts omit **Find** and queue previews. An older saved layout can include **Find** or show **Up next** from Queue. To use the current defaults for future indexes, choose **Restore default**, then **Restore for new notes**. Existing pages keep their shelf behavior and any authored `## Find` section. **Choose existing notes…** offers the matching [collection index](../library/collections.md#read-the-shelves) for reordering.
 
