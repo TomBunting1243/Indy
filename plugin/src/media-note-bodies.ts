@@ -42,6 +42,7 @@ interface SharedSlot {
     pending?: Set<TFile>;
     current?: () => boolean;
     frame?: number;
+    awaitingSource?: boolean;
 }
 type Slot = SharedSlot & (
     {placement?: undefined; kind: string; source(): string}
@@ -223,6 +224,7 @@ export class MediaNoteBodies extends Component {
         if (slot.frame !== undefined) root.ownerDocument.defaultView?.cancelAnimationFrame(slot.frame);
         this.slots.delete(root);
         this.dirty.delete(slot);
+        slot.awaitingSource = false;
         slot.scope?.unload();
         if (slot.placement) {
             root.classList.remove('library-note-body');
@@ -247,10 +249,19 @@ export class MediaNoteBodies extends Component {
                 this.drop(view);
                 const root = reading.ownerDocument.createElement('div');
                 const slot: Slot = {root, file, kind, path, dependencies: new Set(), guides: new Set(),
-                    source: () => view.getViewData(), valid: () => view.file === file && view.getMode() === 'preview'};
+                    source: () => {
+                        const text = view.getViewData();
+                        // A newly split Reading pane can attach its footer before
+                        // it has loaded any source. Only that empty state waits.
+                        slot.awaitingSource = text === '';
+                        return text;
+                    }, valid: () => this.reading.get(view)?.slot === slot && view.file === file
+                        && file.path === path && this.deps.app.vault.getFileByPath(path) === file
+                        && view.getMode() === 'preview' && view.containerEl.contains(reading)};
                 const observer = new MutationObserver(records => {
-                    if (!records.some(r => !root.contains(r.target))) return;
-                    if (!root.parentElement || !reading.contains(root)) this.place(slot, reading);
+                    if (this.reading.get(view)?.slot !== slot || !records.some(r => !root.contains(r.target))) return;
+                    if (slot.awaitingSource && !slot.valid()) {this.drop(view); return;}
+                    if (!root.parentElement || !reading.contains(root) || slot.awaitingSource) this.place(slot, reading);
                     // Reading virtualizes sections independently. A saved
                     // section may rejoin the pane after the metadata event.
                     for (const child of this.slots.values()) {
@@ -274,9 +285,10 @@ export class MediaNoteBodies extends Component {
         // while the outer footer is outside Reading's virtual window.
         const sizer = reading.querySelector<HTMLElement>('.markdown-preview-sizer');
         const footer = sizer?.querySelector<HTMLElement>(':scope > .mod-footer');
-        if (!footer || slot.root.parentElement === footer) return;
-        footer.appendChild(slot.root);
+        if (!footer) return;
+        if (slot.root.parentElement !== footer) footer.appendChild(slot.root);
         if (!this.slots.has(slot.root)) this.attach(slot);
+        else if (slot.awaitingSource && slot.root.isConnected && slot.source?.()) this.schedule(slot);
     }
     private drop(view: MarkdownView): void {
         const entry = this.reading.get(view);
