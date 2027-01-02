@@ -1,3 +1,4 @@
+import {explicitLayoutEditorField, explicitLayoutInEditor, explicitLayoutSource} from './explicit-layout';
 import {documentSlots} from './review-order';
 import {bindMovieReview} from './review-history';
 import {connectionPlacement} from './connection-placement';
@@ -219,7 +220,9 @@ export function liveBlocks(text: string, kind: string, renderBlocks = true, path
     let at = 0;
     for (const line of lines) {starts.push(at); at += line.length + 1;}
     const out: LiveBlock[] = [];
-    const sourceFields = liveFrontmatter(text), likeFrontmatter = sourceFields ?? {}, showsLikes = qualifies(kind, likeFrontmatter);
+    const sourceFields = liveFrontmatter(text);
+    if (explicitLayoutSource(text)) return [];
+    const likeFrontmatter = sourceFields ?? {}, showsLikes = qualifies(kind, likeFrontmatter);
     const movieCast = kind === 'movie' ? movieCastSource(note, sourceFields) : undefined;
     const summary = fieldSummary(lines, kind, likeFrontmatter);
     if (summary && kind !== 'article') out.push({kind: 'field-summary', from: starts[summary.line], to: starts[summary.line], source: summary.text, count: 0});
@@ -548,14 +551,14 @@ class LiveWidget extends WidgetType {
         } else void this.render(body, scope, view).then(done, done);
         return wrap;
     }
-    private async mountListened(body: HTMLElement, scope: Component): Promise<boolean> {
+    private async mountListened(body: HTMLElement, scope: Component, admitted: () => boolean): Promise<boolean> {
         const listened = this.deps.listened?.();
         if (listened && LISTENED_KINDS.has(this.deps.kindOf(this.file))) {
             const root = body.createDiv({cls: 'library-listened'});
             let alive = true; scope.register(() => {alive = false;});
             const heights = new BlockHeights({load: () => ({[`${this.file.path}::listened`]: this.deps.height(`${this.file.path}::listened`)}), save: values => {for (const [key, height] of Object.entries(values)) this.deps.remember(key, height);}});
             const drawn = holdHeight(root, `${this.file.path}::listened`, heights, scope);
-            const mount = await loadChunk<typeof import('./chunks/library-views')>('library-views').then(m => alive ? m.mountListened(root, this.file, listened, () => alive) : null).catch(() => {root.remove(); return null;});
+            const mount = await loadChunk<typeof import('./chunks/library-views')>('library-views').then(m => alive && admitted() ? m.mountListened(root, this.file, listened, () => alive && admitted()) : null).catch(() => {root.remove(); return null;});
             if (mount) {scope.register(() => mount.destroy()); drawn(); return true;}
         }
         return false;
@@ -565,8 +568,10 @@ class LiveWidget extends WidgetType {
         const wrap = body.parentElement!, path = this.file.path;
         let mounted = true;
         scope.register(() => {mounted = false;});
+        const admitted = () => mounted && this.deps.enabled() && view.state.field(editorInfoField, false)?.file === this.file
+            && this.file.path === path && view.state.field(editorLivePreviewField, false) === true && !this.deps.plainMarkdown?.(this.file) && !explicitLayoutInEditor(view.state, this.deps.app);
         const own = (root: HTMLElement, shelf?: HTMLElement) => {
-            if (!mounted || !this.deps.enabled() || view.state.field(editorInfoField, false)?.file !== this.file || this.file.path !== path) return;
+            if (!admitted()) return;
             if (kind === 'episodes' || kind === 'seasons') {
                 const current = path.startsWith('Library/') ? this.deps.kindOf(this.file) : this.deps.scopedTvKind?.(this.file);
                 if (current !== (kind === 'episodes' ? 'tv-season' : 'tv-show')) return;
@@ -604,7 +609,7 @@ class LiveWidget extends WidgetType {
         if (kind === 'title-wiki') {
             if (this.deps.titleWikipedia) {
                 const heights = new BlockHeights({load: () => ({[`${this.file.path}::wikipedia`]: this.deps.height(`${this.file.path}::wikipedia`)}), save: values => {for (const [key, height] of Object.entries(values)) this.deps.remember(key, height);}});
-                mountTitleWikipedia(body, this.file, this.deps.titleWikipedia, scope, source, heights);
+                mountTitleWikipedia(body, this.file, this.deps.titleWikipedia, scope, source, heights, admitted);
                 if (body.firstElementChild) own(wrap);
             }
             return;
@@ -616,10 +621,10 @@ class LiveWidget extends WidgetType {
             const heights = new BlockHeights({load: () => ({[`${this.file.path}::more-like`]: this.deps.height(`${this.file.path}::more-like`)}), save: values => {for (const [key, height] of Object.entries(values)) this.deps.remember(key, height);}});
             const drawn = holdHeight(root, `${this.file.path}::more-like`, heights, scope);
             const chunk = await loadChunk<typeof import('./chunks/more-like-this')>('more-like-this');
-            if (alive) {const mount = chunk.mountMoreLikeThis(root, this.file, {...deps, retained: this.retained}); scope.register(() => mount.destroy()); own(wrap, root); drawn();}
+            if (alive && admitted()) {const mount = chunk.mountMoreLikeThis(root, this.file, {...deps, retained: this.retained}); scope.register(() => mount.destroy()); own(wrap, root); drawn();} else scope.unload();
             return;
         }
-        if (kind === 'listened') {if (!await this.mountListened(body, scope)) body.parentElement?.addClass('library-section-hidden'); return;}
+        if (kind === 'listened') {if (!await this.mountListened(body, scope, admitted) && admitted()) body.parentElement?.addClass('library-section-hidden'); return;}
         if (kind === 'review') {
             const host = body.createDiv({cls: 'library-review-host'}), medium = this.deps.kindOf(this.file);
             const facts = reviewFacts(liveFrontmatter(source) ?? this.deps.app.metadataCache.getFileCache(this.file)?.frontmatter ?? {}, medium, source.split('\n'));
@@ -633,8 +638,8 @@ class LiveWidget extends WidgetType {
             const tv = this.deps.tv();
             if (!tv) return;
             const root = body.createDiv();
-            if (kind === 'episodes') await mountEpisodeList(root, this.file, tv, count);
-            else {const lines = source.split('\n'); await mountSeasonGrid(root, this.file, tv, count, seasonImages(lines), seasonYears(lines));}
+            if (kind === 'episodes') await mountEpisodeList(root, this.file, tv, count, undefined, admitted);
+            else {const lines = source.split('\n'); await mountSeasonGrid(root, this.file, tv, count, seasonImages(lines), seasonYears(lines), undefined, admitted);}
             if (root.parentElement === body) own(wrap);
         } else if (kind === 'companies') {
             const host = body.createDiv({cls: 'library-live-companies'});
@@ -696,7 +701,8 @@ class LiveWidget extends WidgetType {
             }
         } else if (kind === 'boxoffice') {
             const chart = body.createDiv({cls: 'library-chart library-note-chart'});
-            const card = await mountChartCard(chart, this.file, this.deps.chart, cleanup => scope.register(cleanup)).catch(() => false);
+            const card = await mountChartCard(chart, this.file, this.deps.chart, cleanup => scope.register(cleanup), admitted).catch(() => false);
+            if (!admitted()) {scope.unload(); chart.remove(); return;}
             if (!card) chart.remove(); else own(chart);
             const table = /^\s*\|[\s\S]*$/mu.exec(source.split('\n').filter(l => /^\s*\|/u.test(l)).join('\n'))?.[0];
 
@@ -831,7 +837,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
     const admission = (state: EditorState, previous?: {file: TFile | null; path: string; allowed: boolean; held: boolean}) => {
         const file = state.field(editorInfoField, false)?.file ?? null, path = file?.path ?? '';
         const fm = file && !deps.plainMarkdown?.(file) && !isTrackingNote(deps.app, file) ? liveFrontmatter(state.doc.toString()) ?? {} : null;
-        const moreLike = fm && !isTrackingFrontmatter(fm) ? deps.moreLike?.() : null;
+        const moreLike = fm && file && !explicitLayoutInEditor(state, deps.app) && !isTrackingFrontmatter(fm) ? deps.moreLike?.() : null;
         const same = previous?.file === file && previous.path === path;
         const allowed = !!file && !!moreLike && qualifies(deps.kindOf(file), fm || {}) && (same && previous.allowed || !moreLike.session.empty.has(file.path));
         return same && previous.allowed === allowed ? previous
@@ -857,7 +863,7 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
         const cached = deps.app?.metadataCache?.getFileCache?.(file)?.frontmatter;
         if (isTrackingFrontmatter(cached)) return Decoration.none;
         const text = state.doc.toString(), fm = liveFrontmatter(text);
-        if (isTrackingFrontmatter(fm ?? undefined) || deps.admitted?.(file, fm) === false) return Decoration.none;
+        if (explicitLayoutInEditor(state, deps.app) || isTrackingFrontmatter(fm ?? undefined) || deps.admitted?.(file, fm) === false) return Decoration.none;
         const legacy = file.path.startsWith('Library/');
         const scopedTv = !legacy ? deps.scopedTvKind?.(file) : '';
         if (scopedTv === 'tv-episode') {
@@ -1024,12 +1030,12 @@ export function liveWidgets(deps: LiveWidgetDeps): Extension {
     // Highest precedence: on a table, Obsidian's own table widget claims the same range.
     const typography=EditorView.editorAttributes.of((view):Record<string,string>=>{
         const file=view.state.field(editorInfoField,false)?.file;
-        if (!file || deps.plainMarkdown?.(file)) return {};
+        if (!file || deps.plainMarkdown?.(file) || explicitLayoutInEditor(view.state, deps.app)) return {};
         if(!deps.slotbox||!deps.headerClass||!deps.enabled()||view.state.field(editorLivePreviewField,false)!==true||!file.path.startsWith('Library/')||isTrackingNote(deps.app,file)||EXCLUDED.has(file.path)||deps.kindOf(file)!=='book')return {};
         const text=view.state.doc.toString();if(isTrackingFrontmatter(liveFrontmatter(text)??undefined) || deps.admitted?.(file, liveFrontmatter(text)) === false)return {};
         const cls=deps.headerClass(file,text);return cls?{class:cls}:{};
     });
-    return [typography, revealed, bookFallback, moreLikeAdmission, deps.bodies?.extension(refresh) ?? [], Prec.highest(StateField.define<DecorationSet>({
+    return [explicitLayoutEditorField, typography, revealed, bookFallback, moreLikeAdmission, deps.bodies?.extension(refresh) ?? [], Prec.highest(StateField.define<DecorationSet>({
         create: state => build(state),
         update: (value, tr: Transaction) => {
             // On plugin enable an open editor's previous configuration has no Library fields.

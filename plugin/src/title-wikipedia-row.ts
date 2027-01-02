@@ -131,9 +131,9 @@ export function qualifies(kind: string, text: string): boolean {
     return !kept && !incomplete;
 }
 /** The closed row is static: no article code, providers or public reads until its first opening. */
-export function mountTitleWikipedia(host: HTMLElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string, heights?: BlockHeights): void {
+export function mountTitleWikipedia(host: HTMLElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string, heights?: BlockHeights, admitted?: () => boolean): void {
     const target = captureTitleWikipediaTarget(file, deps);
-    if (!qualifies(target.kind, text) || host.querySelector('.library-title-wiki')) return;
+    if (admitted?.() === false || !qualifies(target.kind, text) || host.querySelector('.library-title-wiki')) return;
     const root = host.createEl('details', {cls: 'library-title-wiki library-ui'});
     const more = host.querySelector('.library-more-like'); if (more) more.before(root);
     const summary = root.createEl('summary', {text: ['From', 'Wikipedia'].join(' ')});
@@ -149,8 +149,14 @@ export function mountTitleWikipedia(host: HTMLElement, file: TFile, deps: TitleW
     const drawn = holdHeight(root, `${file.path}::wikipedia`, heights, scope);
     const hidden = () => {root.hidden = deps.store.keys(file.path).has('none');};
     scope.register(onArticleChange(deps.store, target.path, hidden)); hidden();
+    const current = () => {
+        if (!alive) return false;
+        if (admitted?.() !== false) return true;
+        scope.unload();
+        return false;
+    };
     const open = () => {
-        if (!alive) return;
+        if (!current()) return;
         if (root.open && !canReadWikipedia(deps, target)) {
             root.open = false;
             return;
@@ -161,11 +167,11 @@ export function mountTitleWikipedia(host: HTMLElement, file: TFile, deps: TitleW
         if (!root.open || mounted || pending || root.hidden) return;
         pending = true;
         void loadChunk<typeof import('./chunks/title-wikipedia')>('title-wikipedia').then(chunk => {
-            if (!alive || !root.open || !canReadWikipedia(deps, target)) return;
+            if (!current() || !root.open || !canReadWikipedia(deps, target)) return;
             mounted = true;
-            chunk.mountTitleWikipediaBody(root, file, deps, scope, text, target, resume); drawn();
+            chunk.mountTitleWikipediaBody(root, file, deps, scope, text, target, resume, current); drawn();
         }).catch(() => {
-            if (!alive) return;
+            if (!current()) return;
             const body = root.createDiv({cls: 'library-title-wiki-body'});
             body.createEl('p', {text: ['Couldn’t reach', 'Wikipedia'].join(' ')});
             body.createEl('button', {text: 'Try again'}).addEventListener('click', () => {body.remove(); open();});

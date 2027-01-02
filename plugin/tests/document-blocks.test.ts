@@ -196,6 +196,63 @@ describe('document block dispatch', () => {
         } finally {f.clean();}
     });
 
+    it('does not reattach an old automatic footer when Reading opts in late, and leaves a placed block alone', async () => {
+        const f = fixture(fence('details') + '\n\nAuthor paragraph.');
+        try {
+            const placed = f.mount('details', f.start);
+            await vi.waitFor(() => {
+                expect(placed.querySelector('h2')?.textContent).toBe('Details');
+                expect(f.footer.querySelector('time')?.dateTime).toBe('2026-12-05');
+            });
+            const old = f.footer.firstElementChild;
+            f.m.emit('changed', f.file);
+            await Promise.resolve();
+            f.metadata('indy-layout: explicit\n', false);
+            f.footer.remove();
+            const next = f.preview.createDiv({cls: 'mod-footer'});
+            await vi.waitFor(() => expect(old?.isConnected).toBe(false));
+            await Promise.resolve();
+            expect(next.querySelector('.library-note-body')).toBeNull();
+            expect(placed.querySelector('h2')?.textContent).toBe('Details');
+            expect(placed.isConnected).toBe(true);
+            f.metadata('', false);
+            f.owner.refresh(true); // exact confirmed source-mode convergence
+            await vi.waitFor(() => expect(next.querySelector('time')?.dateTime).toBe('2026-12-05'));
+            const restored = next.firstElementChild;
+            expect(restored).not.toBe(old);
+            f.preview.append(f.footer); // host can rejoin its previously virtualized footer
+            f.preview.append(document.createElement('span'));
+            await Promise.resolve(); await Promise.resolve();
+            expect(old?.isConnected).toBe(false);
+            expect(next.firstElementChild).toBe(restored);
+            expect(f.preview.querySelectorAll('.mod-footer .library-note-body')).toHaveLength(1);
+            expect(placed.querySelector('h2')?.textContent).toBe('Details');
+            expect(f.m.writes).toEqual([]);
+        } finally {f.clean();}
+    });
+
+    it.each([false, true])('renders only the explicit fence and never restores the fallback after deleting it (Live Preview %s)', async live => {
+        const props = 'Type: movie\nRewatches: [2026-12-05]\nYear: 2022\nindy-layout: explicit';
+        const f = fixture(fence('history') + '\n\nAn authored paragraph.', 'movie', props);
+        try {
+            if (live) f.livePreview();
+            const root = f.mount('history', f.start);
+            await vi.waitFor(() => expect(root.querySelector('time')?.dateTime).toBe('2026-12-05'));
+            expect(f.footer.querySelector('h2')).toBeNull();
+            f.replaceBody('An authored paragraph.');
+            f.m.emit('changed', f.file);
+            await vi.waitFor(() => expect(root.querySelector('pre')).toBeTruthy());
+            expect(f.footer.querySelector('h2')).toBeNull();
+            expect(f.m.writes).toEqual([]);
+            f.replaceBody(fence('history') + '\n\nAn authored paragraph.');
+            f.m.emit('changed', f.file);
+            await vi.waitFor(() => expect(root.querySelector('time')?.dateTime).toBe('2026-12-05'));
+            expect(f.footer.querySelector('h2')).toBeNull();
+            f.plain();
+            await vi.waitFor(() => expect(root.querySelector('pre')).toBeTruthy());
+        } finally {f.clean();}
+    });
+
     it('keeps authored Movie details and rejects duplicate or wrong-position fences', async () => {
         const source = fence('history') + '\n\n' + fence('history') + '\n\n' + fence('details')
             + '\n\n## Details\n\n| Year |\n| --- |\n| 2022 |';

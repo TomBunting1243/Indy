@@ -253,7 +253,7 @@ function revealFloatingReturn(scroller: HTMLElement, trigger: HTMLElement, win: 
 }
 
 export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, deps: TitleWikipediaDeps, scope: Component, text: string,
-    target: TitleWikipediaTarget = captureTitleWikipediaTarget(file, deps), resume?: TitleWikipediaTarget): void {
+    target: TitleWikipediaTarget = captureTitleWikipediaTarget(file, deps), resume?: TitleWikipediaTarget, admitted?: () => boolean): void {
     const request = deps.request ?? wikipediaRequest;
     const summary = root.querySelector('summary')!, body = root.createDiv({cls: 'library-title-wiki-body library-kit'});
     const options = summary.createEl('button', {cls: 'clickable-icon library-title-wiki-options', attr: {type: 'button'}});
@@ -263,7 +263,7 @@ export function mountTitleWikipediaBody(root: HTMLDetailsElement, file: TFile, d
     const pane = () => root.closest('.workspace-leaf') ?? root.ownerDocument;
     const fingerprint = () => JSON.stringify([text, deps.app.metadataCache.getFileCache(file)?.frontmatter, [...deps.store.keys(file.path)]]);
     const name = () => {const fm = deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {}; return typeof fm.Title === 'string' ? fm.Title : file.basename.replace(/ \(\d{4}\)$/u, '');};
-    const present = () => alive && canReadWikipedia(deps, target);
+    const present = () => alive && admitted?.() !== false && canReadWikipedia(deps, target);
     const controller = () => new root.ownerDocument.defaultView!.AbortController();
     let controls = controller();
     const reset = () => {draft = undefined; controls.abort(); controls = controller(); body.empty();};

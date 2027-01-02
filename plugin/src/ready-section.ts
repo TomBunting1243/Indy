@@ -11,6 +11,7 @@ export interface SectionReadiness {
     wait(onRuntime?: () => void): Promise<boolean>;
     active(): boolean;
     readSelection?(): MediaFolderRevision;
+    beforeDraw?(el: HTMLElement, ctx: MarkdownPostProcessorContext): boolean;
 }
 
 /** Section text can precede the metadata cache. An invalid declaration is not a missing one. */
@@ -54,8 +55,16 @@ interface SelectedBookSection {
 type SectionProcessor = (el: HTMLElement, ctx: MarkdownPostProcessorContext, selectedBook?: SelectedBookSection) => void | Promise<void>;
 interface PendingSection {
     add(name: string, run: () => Promise<void>, prepare: () => void | (() => void)): void;
+    retire(): void;
+    stamp(): void;
 }
 const sections = new WeakMap<SectionReadiness, WeakMap<HTMLElement, PendingSection>>();
+
+/** A retained native Reading element can survive a layout-mode transition.
+ * Retire only its own previous admission, allowing it to be drawn on reversal. */
+export function retireReadySection(readiness: SectionReadiness, el: HTMLElement): void {
+    sections.get(readiness)?.get(el)?.retire();
+}
 
 /** Both processors share one render-child reservation; a header cannot suppress their startup repair. */
 export function readySections(process: SectionProcessor, readiness: SectionReadiness | undefined, heights: BlockHeights | undefined, name: string, prepare?: (el: HTMLElement, ctx: MarkdownPostProcessorContext) => void | (() => void)): SectionProcessor {
@@ -70,10 +79,10 @@ export function readySections(process: SectionProcessor, readiness: SectionReadi
         let section = pending.get(el);
         if (!section) {
             const scope = new MarkdownRenderChild(el), names = new Set<string>();
-            let alive = true, running = 0;
+            let alive = true, running = 0, stamped = !selectedBook;
             const cache = pending;
             // Unconfirmed external candidates must not stamp or resize an unrelated note.
-            if (!selectedBook) stampReadingSection(el);
+            if (stamped) stampReadingSection(el);
             scope.register(() => {alive = false; if (cache.get(el) === section) cache.delete(el);});
             ctx.addChild(scope);
             const width = el.ownerDocument.defaultView?.innerWidth ?? 0;
@@ -87,24 +96,32 @@ export function readySections(process: SectionProcessor, readiness: SectionReadi
             // its widgets is still waiting (a lookup that never settles left a stale reservation as a blank area).
             const win = el.ownerDocument.defaultView;
             if (reservesWidget && win) void gate.then(ok => {if (!ok || !alive) return; const timer = win.setTimeout(() => {if (alive) drawn();}, 4000); scope.register(() => win.clearTimeout(timer));});
-            section = {add: (key, run, before) => {
+            section = {stamp: () => {stamped = true; stampReadingSection(el);}, retire: () => {
+                if (cache.get(el) !== section) return;
+                scope.unload();
+                if (stamped && !cache.has(el) && el.getAttribute('data-library-run') === LIBRARY_RUN) {
+                    el.removeAttribute('data-library-section');
+                    el.removeAttribute('data-library-run');
+                }
+            }, add: (key, run, before) => {
                 if (names.has(key)) return;
                 names.add(key); running++;
-                const restore = !readiness.ready() ? before() : undefined;
-                if (restore) scope.register(restore);
+                let restore = !readiness.ready() ? before() : undefined;
+                const finishPreparation = () => {const cleanup = restore; restore = undefined; cleanup?.();};
+                if (restore) scope.register(finishPreparation);
                 let completed = false;
                 // Each registration subscribes separately, including processors delivered in a later microtask.
                 void gate.then(async ok => {
-                    if (ok && alive && readiness.active() && readiness.ready()) {restore?.(); await run(); completed = true;}
-                }).catch(() => undefined).finally(() => {if (!completed) restore?.(); running--; if (alive && running === 0) drawn();});
+                    if (ok && alive && readiness.active() && readiness.ready()) {finishPreparation(); await run(); completed = true;}
+                }).catch(() => undefined).finally(() => {if (!completed) finishPreparation(); running--; if (alive && running === 0) drawn();});
             }};
             pending.set(el, section);
         }
         section.add(name, async () => {
             if (selectedBook) {
                 if (!selectedBook.current()) {pending.delete(el); return;}
-                stampReadingSection(el);
-            }
+                section.stamp();
+            } else if (readiness.beforeDraw?.(el, ctx) === false) return;
             await run();
         }, () => prepare?.(el, ctx));
     };

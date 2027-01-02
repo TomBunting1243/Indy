@@ -27,13 +27,13 @@ export async function loadChartModel(fm: FM, deps: ChartReader): Promise<ChartMo
 }
 
 
-export async function mountChartCard(root: HTMLElement, file: TFile, deps: ChartDeps, register: (cleanup: () => void) => void): Promise<boolean> {
+export async function mountChartCard(root: HTMLElement, file: TFile, deps: ChartDeps, register: (cleanup: () => void) => void, admitted?: () => boolean): Promise<boolean> {
     root.empty(); root.addClass('library-chart', 'library-ui');
     const fm = (deps.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
     const reader = 'capture' in deps ? deps.capture(file) : deps;
     let active = true;
     register(() => {active = false;});
-    const current = () => active && reader.current?.() !== false;
+    const current = () => active && reader.current?.() !== false && admitted?.() !== false;
     if (!current()) return false;
     const message = (text: string) => {
         root.createDiv({cls: 'library-chart-foot', attr: {role: 'status'}, text});

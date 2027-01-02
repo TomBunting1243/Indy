@@ -1,3 +1,4 @@
+import {bindImplicitLayout, explicitLayoutSection, implicitReadingOwner} from './explicit-layout';
 import {documentBlockId} from './document-blocks';
 import {documentSlots} from './review-order';
 import {hasMovieGenres, linkMovieGenreFacts, type MovieGenreOpener} from './movie-genre';
@@ -22,7 +23,7 @@ import {readySections, sectionContext, sectionProperties, stampReadingSection, t
 
 import {displayDate} from './display-format';
 import {MarkdownRenderChild, setIcon, type App, type Component, type MarkdownPostProcessorContext, type MarkdownSectionInformation, type TFile} from 'obsidian';
-import {mountEpisodeList, mountSeasonGrid, standIn, type TvPageDeps} from './tv-page-widgets';
+import {mountEpisodeList, mountSeasonGrid, releaseStandIns, standIn, type TvPageDeps} from './tv-page-widgets';
 import type LibraryPlugin from './main';
 import {isScopedTvPath} from './tv-import-scope';
 import {tvGuideOriginals, tvGuides} from './tv-guide-content';
@@ -636,8 +637,17 @@ export function pageRhythm(deps: PageRhythmDeps) {
         const guide = guides.headings.get(info.lineStart);
         const path = file.path;
         const tv = deps.tv();
-        if (!tv) return;
-        for (const original of tvGuideOriginals(el, note, guides, info.lineStart, info.lineEnd)) standIn(path, original);
+        if (!tv || explicitLayoutSection(deps.app, el, ctx)) return;
+        const originals = tvGuideOriginals(el, note, guides, info.lineStart, info.lineEnd)
+            .filter(original => !original.hasClass('library-section-hidden'));
+        if (originals.length) {
+            const hidden = new MarkdownRenderChild(el);
+            hidden.register(() => {for (const original of originals) original.removeClass('library-section-hidden');});
+            ctx.addChild(hidden);
+            const current = bindImplicitLayout(deps.app, el, ctx, file, hidden);
+            if (!current()) {hidden.unload(); return;}
+            for (const original of originals) standIn(path, original);
+        }
         if (!guide) return;
         const heading = el.querySelector(':scope > h2');
         if (!heading) return;
@@ -650,20 +660,28 @@ export function pageRhythm(deps: PageRhythmDeps) {
         const scope = new MarkdownRenderChild(root);
         ctx.addChild(scope);
         let alive = true;
+        const admitted = bindImplicitLayout(deps.app, el, ctx, file, scope);
         const owner = {file, path, kind, root: root as HTMLElement | null};
         if (!path.startsWith('Library/')) selectedGuides.set(heading, owner);
         const empty = () => {if (alive && root.parentElement === el) owner.root = null;};
         scope.register(() => {
             alive = false;
+            root.remove();
+            for (const original of originals) original.removeClass('library-section-hidden');
             if (selectedGuides.get(heading) === owner) selectedGuides.delete(heading);
         });
         const drawn = holdHeight(root, `${path}::${kind === 'tv-season' ? 'episodes' : 'seasons'}`, deps.heights, scope);
         const {count} = guide, lines = kind === 'tv-show' ? guide.runs.flatMap(run => note.lines.slice(run.first, run.last + 1)) : [];
-        await (kind === 'tv-season' ? mountEpisodeList(root, file, tv, count, empty) : mountSeasonGrid(root, file, tv, count, seasonImages(lines), seasonYears(lines), empty)).then(drawn);
-        if (alive && root.parentElement === el && file.path === path && ctx.sourcePath === path
-            && (path.startsWith('Library/') ? deps.kindOf(file) : deps.scopedTvKind?.(file)) === kind) {
-            bindTitleWidget(deps.app, file, root, scope);
+        const current = () => alive && admitted() && (path.startsWith('Library/') ? deps.kindOf(file) : deps.scopedTvKind?.(file)) === kind;
+        await (kind === 'tv-season' ? mountEpisodeList(root, file, tv, count, empty, current) : mountSeasonGrid(root, file, tv, count, seasonImages(lines), seasonYears(lines), empty, current));
+        if (!current()) {
+            const pane = implicitReadingOwner(deps.app, el, ctx, file)?.containerEl;
+            if (pane) releaseStandIns(path, pane);
+            scope.unload();
+            return;
         }
+        drawn();
+        if (root.parentElement === el) bindTitleWidget(deps.app, file, root, scope);
     };
     const process = async (el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> => {
         const path = ctx.sourcePath;

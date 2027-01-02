@@ -16,7 +16,6 @@ import {stringValue} from './lens';
 import {GUIDE_FIELDS, seasonsToComplete, seasonsToRate, splitTvNote, tvToday, type TvWritePlan} from './tv-writer';
 import {guideSeasonCheck, TvGuideOwnershipError, type TvGuidePlan} from './tv-guide-plan';
 import {withoutBom} from './note-bom';
-import {TvFinishModal, TvReviewSheet, TvUpdateSheet} from './tv-sheets';
 import {seasonDateError, EpisodePicker, SeasonFlowSheet, SeasonWatchedSheet, TvDatesSheet, type PickerEpisode, type SeasonFlowAnswer} from './tv-season-sheets';
 import {currentEpisodeReview, currentDates, datesPatch, tvDateKeys, episodeNoteReview, legacyEpisodeGrade, retireSeasonReview, seasonEpisodeReview, type DatedKind} from './tv-season-review';
 import {openQuickNote, saveQuickNote} from './quick-note-modal';
@@ -335,7 +334,7 @@ export class TvProductionBridge implements ProductionBridge {
             [], undefined, (_, current) => validate(splitMediaFrontmatter(current).fm)).catch(gradeSaveFailure);
     }
 
-    private finish(file: TFile): Promise<unknown> {
+    private async finish(file: TFile): Promise<unknown> {
         const fm = this.fm(file), {app, edits} = this.deps;
         const kind = this.deps.kindOf(file) === 'tv-show' ? 'tv-show' : 'tv-season';
         const original = this.captureGradeChoice(file, kind);
@@ -348,6 +347,12 @@ export class TvProductionBridge implements ProductionBridge {
         };
         const today = tvToday(), initialGrade = validGrade(fm.Rating);
         const {date: initialDate, releaseDate} = tvFinishDates(app, today, kind, fm);
+        const {TvFinishModal} = await import('./tv-sheets');
+        const current = this.fm(file);
+        if (kind === 'tv-season') validateSeason(current);
+        else original.check(current);
+        const datesNow = tvFinishDates(app, tvToday(), kind, current);
+        if (datesNow.date !== initialDate || datesNow.releaseDate !== releaseDate) throw new Error('Library: the TV note changed · reopen the action');
         let show: (() => Promise<unknown>) | undefined;
         return new Promise(resolve => {
             new TvFinishModal(app, {
@@ -760,7 +765,10 @@ export class TvProductionBridge implements ProductionBridge {
                 if (folderReview && kind === 'tv-show' && (action === 'review-next' || action === 'continue')) return omitted();
                 if ((action === 'season-watched' || action === 'season-mark') && kind === 'tv-season') return this.markSeason(file);
                 if (action === 'season-finish' && kind === 'tv-season') {checkBound(file); return this.finishSeason(file);}
-                if ((action === 'update-series' && kind === 'tv-show') || (action === 'update-season' && kind === 'tv-season')) return this.update(file, kind === 'tv-season');
+                if ((action === 'update-series' && kind === 'tv-show') || (action === 'update-season' && kind === 'tv-season')) return this.update(file, kind === 'tv-season', () => {
+                    checkBound(file);
+                    if (current?.() === false) throw changedEpisode();
+                });
                 if (action === 'season-abandoned' && kind === 'tv-season') return edits.edit(file, statusPatch(this.fm(file), 'Abandoned'), `${this.title(file)} → Abandoned`);
                 if ((action === 'watched' || action === 'unwatched') && kind === 'tv-episode') {
                     const watched = action === 'watched', logged = watched ? logPulseFor() : undefined;
@@ -890,6 +898,8 @@ export class TvProductionBridge implements ProductionBridge {
     private async review(season: TFile, episode: SeasonEpisode, check?: () => void, current?: () => boolean, scope?: TvLogCapture): Promise<undefined> {
         check?.();
         if (current && !current()) return undefined;
+        const {app, edits} = this.deps, active = ProductionEdits.sessionGuard(app);
+        const seasonPath = season.path, notePath = episode.note?.path;
         if (!scope && this.deps.scopedLogging) {
             scope = await captureTvLog(this.deps.app, this.deps.scopedLogging, season, 'tv-season');
             const selected = scope.episodes.find(ep => ep.n === episode.n);
@@ -899,7 +909,14 @@ export class TvProductionBridge implements ProductionBridge {
             }
             episode = selected;
         }
-        const {app, edits} = this.deps, show = scope ? scope.show.file : this.deps.showOf(season);
+        const selectedNote = episode.note ?? null;
+        const {TvReviewSheet} = await import('./tv-sheets');
+        check?.();
+        if (current && !current()) return undefined;
+        if (!active() || season.path !== seasonPath || (episode.note ?? null) !== selectedNote || selectedNote?.path !== notePath
+            || app.vault.getFileByPath(seasonPath) !== season
+            || notePath && app.vault.getFileByPath(notePath) !== selectedNote) throw changedEpisode();
+        const show = scope ? scope.show.file : this.deps.showOf(season);
         if (scope) {
             if (scope.season.file !== season || !scope.episodes.some(ep => ep === episode && !ep.ambiguousGuide) || !this.deps.isAired(episode)) {
                 throw new Error('This episode is not available for review');
@@ -960,7 +977,7 @@ export class TvProductionBridge implements ProductionBridge {
     }
     /** The preview's Update sheet, on real notes: existing notes only (new seasons are listed, not created), each write
      *  re-checked so nothing but provider fields and guide text changes, one Undo. */
-    private update(file: TFile, seasonOnly: boolean): void {
+    private async update(file: TFile, seasonOnly: boolean, checkBound: () => void): Promise<void> {
         const {app, edits, scopedLogging} = this.deps, title = this.title(file);
         const session = ProductionEdits.sessionGuard(app);
         const active = () => session() && (!scopedLogging || scopedLogging.active());
@@ -1039,6 +1056,13 @@ export class TvProductionBridge implements ProductionBridge {
                 await edits.replaceTvGuide(docs, label, active);
             } else await edits.replace(docs, label, undefined, {guard: active, exactText: true});
         };
+        const {TvUpdateSheet} = await import('./tv-sheets');
+        // Loading a sheet must not retarget an action to a new note, selection or plugin session.
+        checkBound();
+        checkScope();
+        showLocation?.();
+        if (show.path !== showPath || app.vault.getFileByPath(showPath) !== show || this.fm(show).tmdb_id !== tmdbId) throw changed();
+        for (const target of targets.values()) target.check();
         const sheet = new TvUpdateSheet(app, title, async () => {
             try {validate();} catch {throw new TvGuideOwnershipError();}
             let plan: TvGuidePlan;

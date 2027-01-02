@@ -1,3 +1,4 @@
+import {explicitLayoutInView} from './explicit-layout';
 import {TvProductionBridge} from './production-bridge-tv';
 import {enableDocument, previousRuntime, reserveSetup} from './first-enable';
 import {startReadiness} from './plugin-readiness';
@@ -353,7 +354,7 @@ export default class LibraryPlugin extends Plugin {
     settingTab?: LibrarySettingTab;
     refreshSectionCommands?: () => void;
     refreshMediaPages?: () => void;
-    refreshNoteBodies?: () => void;
+    refreshNoteBodies?: (layoutOnly?: boolean) => void;
     bindMediaTitle?: HeaderDeps['bindTitle'];
     private hosts = new Set<ViewHost>();
     selectionBars = new Set<() => void>();
@@ -394,8 +395,8 @@ export default class LibraryPlugin extends Plugin {
         };
         const {modules, queueJournal, bridge} = startCore(this);
         registerHubViews(this, {current, bridge, modules, queueJournal, readBookFolders: () => this.readMediaFolderRevision()});
-        const {autoHeader, autoHeaderExtension, needsLibrary} = registerPageChrome(this);
-        const {images, companies} = registerPageWidgets(this, {autoHeader, needsLibrary});
+        const {autoHeader, autoHeaderExtension, needsLibrary, noteLegacyDraw, priorExplicitSection} = registerPageChrome(this);
+        const {images, companies} = registerPageWidgets(this, {autoHeader, needsLibrary, noteLegacyDraw, priorExplicitSection});
         let hubsVerified = false;
         const setSectionCommands = registerHubSectionCommands(this, this.app);
         this.refreshSectionCommands = () => {
@@ -700,7 +701,7 @@ export default class LibraryPlugin extends Plugin {
             if (!file || plainMediaPage(this, file) || isTrackingNote(this.app, file) || (!isLibraryNotePath(file.path) && !this.admitsBook(file))
                 || this.api?.pages.kindOf(file) !== 'book') continue;
             const source = view.getViewData();
-            if (hasTrackingSource(source) || !this.slotbox.source(file, source, 'file').length) continue;
+            if (explicitLayoutInView(this.app, view, file, view.containerEl.hasAttribute('data-indy-explicit-layout')) || hasTrackingSource(source) || !this.slotbox.source(file, source, 'file').length) continue;
             const reading = view.containerEl.querySelector('.markdown-reading-view');
             if (
                 !reading?.querySelector(`.library-slotbox-control[data-slotbox-run="${LIBRARY_RUN}"]`) ||

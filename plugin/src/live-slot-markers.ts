@@ -1,3 +1,4 @@
+import {explicitLayoutFields} from './explicit-layout';
 import {StateField, type EditorState, type StateEffectType} from '@codemirror/state';
 import {Decoration, EditorView} from '@codemirror/view';
 import {editorInfoField, editorLivePreviewField, type TFile} from 'obsidian';
@@ -22,7 +23,7 @@ export function liveSlotMarkers(refresh: StateEffectType<null>, titleKind: (file
         try {
             if (hub && !isHubContent(path, source)) return [];
             const {body, fm} = hub && !/^\uFEFF?---/u.test(source) ? {body: source, fm: {}} : splitMediaFrontmatter(source);
-            if (isTrackingFrontmatter(fm) || Object.hasOwn(fm, 'jack_preview_of')) return [];
+            if (explicitLayoutFields(fm) || isTrackingFrontmatter(fm) || Object.hasOwn(fm, 'jack_preview_of')) return [];
             if (!hub && !(kind === 'movie' || kind === 'game' || kind === 'book'
                 ? matchesRetainedWriteKind(fm, kind) : tvNoteKind(fm, path) === kind)) return [];
             const offset = source.length - body.length;

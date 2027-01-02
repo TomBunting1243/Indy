@@ -7,10 +7,11 @@ import {MarkdownView, type App, type MarkdownPostProcessorContext, type TFile} f
 import {readingContainer} from './host-seams';
 import {isTrackingPath} from './tracking-fence';
 import {hasTrackingSource, isTrackingFrontmatter, isTrackingNote} from './tracking-write-retired';
+import {explicitLayoutSection} from './explicit-layout';
 
 const added = new WeakMap<HTMLElement, Set<string>>();
 const trackingHosts = new WeakSet<HTMLElement>();
-const nativeOnly = (host: HTMLElement) => !!host.closest('[data-library-plain]') || host.matches('.markdown-source-view:not(.is-live-preview)');
+const nativeOnly = (host: HTMLElement) => !!host.closest('[data-library-plain], [data-indy-explicit-layout]') || host.matches('.markdown-source-view:not(.is-live-preview)');
 
 /** A retained editor may change modes without a new file-open event. Restore
  * only the author's cssclasses while Library yields its header and toolbar. */
@@ -79,8 +80,10 @@ export function earlyCssClasses(app: App, owns?: (path: string) => boolean): (el
             if (trackingHosts.has(host)) return;
             applyNoteClasses(host, viewClasses(ctx.frontmatter));
             watchHost(app, host);
-            holdTitle(host);
-            el.win.requestAnimationFrame(() => {if (!tracking()) holdTitle(host);});
+            if (!explicitLayoutSection(app, el, ctx)) {
+                holdTitle(host);
+                el.win.requestAnimationFrame(() => {if (!tracking() && !explicitLayoutSection(app, el, ctx)) holdTitle(host);});
+            }
             return;
         }
         if (!viewClasses(ctx.frontmatter).length) return;

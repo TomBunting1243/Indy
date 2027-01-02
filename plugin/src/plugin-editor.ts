@@ -519,7 +519,7 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         connections: widgetDeps.connections,
         movieGenre: file => captureTitleDisplay(plugin, file) ? undefined : widgetDeps.movieGenre?.(file),
         kind: file => {
-            if (!current() || !widgetDeps.enabled() || !plugin.index.isReady || !autoHeader.willDraw(file)) return '';
+            if (!current() || !widgetDeps.enabled() || !plugin.index.isReady || !autoHeader.legacyEligible(file)) return '';
             return plugin.scopedTvKind(file) || captureTitleDisplay(plugin, file)?.kind || widgetDeps.kindOf(file);
         },
         hubMarkers: () => current() && plugin.runtimeReady && plugin.settings.renderBlocks,
@@ -533,7 +533,7 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
         seasonOfEpisode: file => plugin.api?.pages.seasonOfEpisode(file) ?? null,
         showOf: file => plugin.api?.pages.showOf(file) ?? null
     }));
-    plugin.refreshNoteBodies = () => bodies.refresh();
+    plugin.refreshNoteBodies = layoutOnly => bodies.refresh(layoutOnly);
     plugin.register(() => {plugin.refreshNoteBodies = undefined;});
     const liveWidgetsExtension = liveWidgets({...widgetDeps, bodies});
     void plugin.readyPromise?.then(ok => {

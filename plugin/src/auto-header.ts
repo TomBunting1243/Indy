@@ -10,6 +10,7 @@ import {applyFinishDate} from './finish-date-state';
 import type {BlockHeights} from './view-shim';
 import {LIBRARY_RUN} from './library-run';
 import {hasTrackingSource, isTrackingNote} from './tracking-write-retired';
+import {explicitLayoutCached, explicitLayoutInView, explicitLayoutSource, loadedLayoutSource} from './explicit-layout';
 
 interface HeaderSources extends Set<string> {
     /** A previously guide-only episode can acquire a note while the page is open. */
@@ -52,7 +53,7 @@ type HeaderHost = {
 export class AutoHeader extends Component {
     private hosts = new Map<HTMLElement, HeaderHost>();
     private adoptions = new Map<MarkdownView, {root: HTMLElement; path: string; cls: string}>();
-    private hasBlock = new Map<string, {mtime: number; block: boolean}>();
+    private hasBlock = new Map<string, {mtime: number; block: boolean; explicit: boolean}>();
     private queued = false;
     private disposed = false;
     private refreshing = false;
@@ -61,6 +62,7 @@ export class AutoHeader extends Component {
     private homeObservers = new Map<HTMLElement, MutationObserver>();
     private sizerObservers = new Map<HTMLElement, MutationObserver>();
     private nativeViews = new WeakSet<MarkdownView>();
+    private explicitViews = new WeakMap<MarkdownView, TFile>();
     private sourceObservers = new Map<HTMLElement, MutationObserver>();
     /** Each container's header host, so a header Reading view virtualised away is put back rather than rebuilt. */
     private homes = new WeakMap<HTMLElement, HTMLElement>();
@@ -76,13 +78,19 @@ export class AutoHeader extends Component {
     private holding = new Map<HTMLElement, () => void>();
     constructor(private deps: AutoHeaderDeps) {super();}
 
-    willDraw(file: TFile): boolean {return !this.deps.plainMarkdown?.(file) && !isTrackingNote(this.deps.app, file) && (this.deps.ready() ? this.deps.eligible(file) : this.deps.likely(file));}
+    /** Underlying legacy eligibility. Body renderers have their own source
+     * snapshot, so they must not inherit a stale cached layout decision. */
+    legacyEligible(file: TFile): boolean {return !this.deps.plainMarkdown?.(file) && !isTrackingNote(this.deps.app, file) && (this.deps.ready() ? this.deps.eligible(file) : this.deps.likely(file));}
+    willDraw(file: TFile, text?: string): boolean {return !(text ? explicitLayoutSource(text, explicitLayoutCached(this.deps.app, file)) : explicitLayoutCached(this.deps.app, file)) && this.legacyEligible(file);}
     /** Release even detached/parked hosts. Obsidian may reattach a retained
      * mod-header long after the user changes the presentation. */
     updatePresentation(view: MarkdownView, file: TFile): boolean {
         const root = view.containerEl, plain = !!this.deps.plainMarkdown?.(file);
         if (plain !== root.hasAttribute('data-library-plain')) root.toggleAttribute('data-library-plain', plain);
-        const native = plain || sourceMode(view);
+        const explicit = explicitLayoutInView(this.deps.app, view, file, this.explicitViews.get(view) === file);
+        if (explicit) this.explicitViews.set(view, file); else this.explicitViews.delete(view);
+        if (explicit !== root.hasAttribute('data-indy-explicit-layout')) root.toggleAttribute('data-indy-explicit-layout', explicit);
+        const native = plain || sourceMode(view) || explicit;
         if (native !== this.nativeViews.has(view)) {
             if (native) this.nativeViews.add(view);
             else this.nativeViews.delete(view);
@@ -112,7 +120,11 @@ export class AutoHeader extends Component {
 
     beforeLoad(view: MarkdownView, file: TFile): void {
         if (this.disposed || this.updatePresentation(view, file)) return;
-        if (isTrackingNote(this.deps.app, file)) {
+        // The load hook may precede the new editor bytes. Its cached opt-in
+        // already prevents a placeholder from claiming the native title.
+        const explicit = explicitLayoutCached(this.deps.app, file);
+        if (explicit || isTrackingNote(this.deps.app, file)) {
+            if (explicit) view.containerEl.setAttribute('data-indy-explicit-layout', '');
             this.releaseView(view, file);
             return;
         }
@@ -155,7 +167,7 @@ export class AutoHeader extends Component {
         }));
     }
     /** The editor already has this text: settle its existing typography before the async header read/mount. */
-    classForLoadedSource(file: TFile, text: string): string {return this.willDraw(file) && !BLOCK.test(text) ? HAS : '';}
+    classForLoadedSource(file: TFile, text: string): string {return this.willDraw(file, text) && !BLOCK.test(text) ? HAS : '';}
     onload(): void {
         this.disposed = false;
         const {workspace, metadataCache} = this.deps.app;
@@ -194,6 +206,7 @@ export class AutoHeader extends Component {
         const ws = this.deps.app.workspace as Partial<App['workspace']>;
         if (typeof ws.getLeavesOfType === 'function') for (const leaf of ws.getLeavesOfType('markdown')) {
             leaf.view.containerEl.removeAttribute('data-library-plain');
+            leaf.view.containerEl.removeAttribute('data-indy-explicit-layout');
             for (const el of leaf.view.containerEl.querySelectorAll<HTMLElement>(`.${HOST}`)) el.remove();
         }
     }
@@ -211,7 +224,7 @@ export class AutoHeader extends Component {
         try {
             await this.deps.mount(root, file, scope, sources);
             if (entry.pending?.scope !== scope || this.hosts.get(host) !== entry || root.parentElement !== host ||
-                view.file !== file || entry.path !== file.path || sourceMode(view) || this.deps.plainMarkdown?.(file)) throw Error('Header was replaced');
+                view.file !== file || entry.path !== file.path || sourceMode(view) || this.deps.plainMarkdown?.(file) || explicitLayoutInView(this.deps.app, view, file, this.explicitViews.get(view) === file)) throw Error('Header was replaced');
             // Reading can park the host while the renderer is awaiting a guide.
             // Keep the prior controls instead of swapping in an aborted skeleton.
             if (!host.isConnected) {entry.dirty = true; throw Error('Header was detached');}
@@ -270,24 +283,35 @@ export class AutoHeader extends Component {
             if (file) this.rebuild(file);
         }
     }
-    private async blockIn(file: TFile): Promise<boolean> {
+    private async blockIn(file: TFile, view: MarkdownView): Promise<boolean> {
         const known = this.hasBlock.get(file.path);
-        if (known && known.mtime === file.stat.mtime) return known.block;
+        const hasLoadedSource = () => !!loadedLayoutSource(view, file);
+        if (known && known.mtime === file.stat.mtime) return known.block || (!hasLoadedSource() && known.explicit);
         const path = file.path, mtime = file.stat.mtime;
         const text = await this.deps.app.vault.cachedRead(file);
         if (hasTrackingSource(text) || isTrackingNote(this.deps.app, file)) return true;
-        const block = BLOCK.test(text);
-        if (file.path !== path || file.stat.mtime !== mtime) return block;
-        this.hasBlock.set(path, {mtime, block});
+        const block = BLOCK.test(text), explicit = explicitLayoutSource(text, explicitLayoutCached(this.deps.app, file));
+        const suppress = block || (!hasLoadedSource() && explicit);
+        if (file.path !== path || file.stat.mtime !== mtime) return suppress;
+        this.hasBlock.set(path, {mtime, block, explicit});
 
         if (this.hasBlock.size > 200) this.hasBlock.delete(this.hasBlock.keys().next().value!);
-        return block;
+        return suppress;
     }
     /** Rebuilds every mounted header for `file` hidden, then swaps it in, so the page never collapses or flickers. */
     private rebuild(file: TFile, only?: HTMLElement, source?: string): void {
         if (this.disposed || this.deps.plainMarkdown?.(file) || isTrackingNote(this.deps.app, file) || !this.deps.ready()) return;
+        if (source !== undefined && explicitLayoutSource(source, explicitLayoutCached(this.deps.app, file))) {
+            for (const entry of [...this.hosts.values()]) {
+                if (entry.path !== file.path) continue;
+                const loaded = loadedLayoutSource(entry.view, file);
+                if (!loaded || explicitLayoutSource(loaded, explicitLayoutCached(this.deps.app, file) || this.explicitViews.get(entry.view) === file)) this.releaseView(entry.view, file);
+            }
+            this.hasBlock.delete(file.path);
+            return;
+        }
         for (const [host, entry] of this.hosts) {
-            if ((only && host !== only) || entry.path !== file.path || sourceMode(entry.view) || host.dataset.skeleton === 'true' || !host.isConnected) continue;
+            if ((only && host !== only) || entry.path !== file.path || sourceMode(entry.view) || explicitLayoutInView(this.deps.app, entry.view, file, this.explicitViews.get(entry.view) === file) || host.dataset.skeleton === 'true' || !host.isConnected) continue;
             if (source !== undefined && !entry.pending && !entry.dirty && entry.view.file === file && unchangedPlaylistHeader(host, file, source)) continue;
             const old = [...host.children] as HTMLElement[], real = host.createDiv({attr: {style: 'display:none'}});
 
@@ -368,9 +392,9 @@ export class AutoHeader extends Component {
             const ready = this.deps.ready();
             const path = file?.path ?? '', tracking = Boolean(file && isTrackingNote(this.deps.app, file));
             const roots = [...(view?.containerEl.querySelectorAll<HTMLElement>('.markdown-reading-view, .markdown-source-view') ?? []), ...(view ? [view.containerEl] : [])];
-            if (!view || !file || tracking || !(ready ? this.deps.eligible(file) : this.deps.likely(file)) || await this.blockIn(file)) {for (const root of roots) if (root.classList.contains(HAS)) root.removeClass(HAS); for (const el of view?.containerEl.querySelectorAll<HTMLElement>(`.${HOST}`) ?? []) this.holding.delete(el); continue;}
+            if (!view || !file || tracking || !(ready ? this.deps.eligible(file) : this.deps.likely(file)) || await this.blockIn(file, view)) {for (const root of roots) if (root.classList.contains(HAS)) root.removeClass(HAS); for (const el of view?.containerEl.querySelectorAll<HTMLElement>(`.${HOST}`) ?? []) this.holding.delete(el); continue;}
             if (this.disposed) return;
-            if (view.file !== file || file.path !== path || !this.willDraw(file) || this.updatePresentation(view, file)) continue;
+            if (view.file !== file || file.path !== path || this.updatePresentation(view, file) || !this.willDraw(file, loadedLayoutSource(view, file))) continue;
 
 
             for (const root of roots) if (!root.classList.contains(HAS)) root.addClass(HAS);

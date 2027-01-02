@@ -1,5 +1,6 @@
+import {explicitLayoutSection} from './explicit-layout';
 import {vaultCharts} from './chart-source';
-import {sectionProperties} from './ready-section';
+import {retireReadySection, sectionProperties, type SectionReadiness} from './ready-section';
 import {interactivePageKind} from './interactive-page-kind';
 import {isTrackingPath} from './tracking-fence';
 import {isTrackingFrontmatter} from './tracking-write-retired';
@@ -22,6 +23,8 @@ import type {AutoHeader} from './auto-header';
 export interface PageWidgetsContext {
     autoHeader: AutoHeader;
     needsLibrary: (text: string, path: string) => boolean;
+    noteLegacyDraw: (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile) => void;
+    priorExplicitSection: (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile) => boolean;
 }
 
 /**
@@ -29,7 +32,7 @@ export interface PageWidgetsContext {
  * keyboard focus rings and the page's rhythm. The Markdown stays the record.
  */
 export function registerPageWidgets(plugin: LibraryPlugin, context: PageWidgetsContext) {
-    const {autoHeader, needsLibrary} = context;
+    const {autoHeader, needsLibrary, noteLegacyDraw, priorExplicitSection} = context;
 
     const people = (plugin.people = new PeopleIndex(plugin.app)),
         companies = (plugin.companies = new CompanyIndex(plugin.app)),
@@ -55,10 +58,19 @@ export function registerPageWidgets(plugin: LibraryPlugin, context: PageWidgetsC
     const plainMarkdown = () => plugin.settings.plainMarkdown || !plugin.settings.productionHeader;
     const admitted = (file: obsidian.TFile, fields?: Record<string, unknown> | null) =>
         !!interactivePageKind(plugin, file, fields);
-    const sectionReadiness = {
+    const sectionReadiness: SectionReadiness = {
         ready: () => plugin.runtimeReady && plugin.index.isReady,
         active: () => !plugin.disposed,
         readSelection: () => plugin.readMediaFolderRevision(),
+        beforeDraw: (el, ctx) => {
+            if (!isLibraryNotePath(ctx.sourcePath)) return true;
+            const file = plugin.app.vault.getFileByPath(ctx.sourcePath);
+            if (!file || !canDraw(el, ctx, file)) return false;
+            // Host postprocessors can be called detached; the actual queued
+            // processor runs after attachment in its own Reading pane.
+            noteLegacyDraw(el, ctx, file);
+            return true;
+        },
         wait: async (onRuntime?: () => void) => {
             if (!(await plugin.readyPromise)) return false;
             onRuntime?.();
@@ -66,17 +78,24 @@ export function registerPageWidgets(plugin: LibraryPlugin, context: PageWidgetsC
             return !plugin.disposed && plugin.runtimeReady && plugin.index.isReady;
         }
     };
+    const explicit = (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile | null) => {
+        if (!explicitLayoutSection(plugin.app, el, ctx) && !(file && priorExplicitSection(el, ctx, file))) return false;
+        retireReadySection(sectionReadiness, el);
+        return true;
+    };
+    const canDraw = (el: HTMLElement, ctx: obsidian.MarkdownPostProcessorContext, file: obsidian.TFile) =>
+        sectionReadiness.active() && file.path === ctx.sourcePath && !plainMarkdown() && !explicit(el, ctx, file)
+        && admitted(file, sectionProperties(ctx.getSectionInfo(el)?.text ?? '') ?? null);
     // The shared section queue stamps and reserves its host immediately. Keep
     // unverified notes outside that queue until their folder and type agree.
     const owned = (processor: obsidian.MarkdownPostProcessor): obsidian.MarkdownPostProcessor => (el, ctx) => {
-        if (isTrackingFrontmatter(ctx.frontmatter)) return;
-        if (!isLibraryNotePath(ctx.sourcePath)) return processor(el, ctx);
+        if (isTrackingFrontmatter(ctx.frontmatter) || isTrackingPath(ctx.sourcePath)) return;
         const file = plugin.app.vault.getFileByPath(ctx.sourcePath);
+        if (explicit(el, ctx, file)) return;
+        if (!isLibraryNotePath(ctx.sourcePath)) return processor(el, ctx);
         if (!file || plainMarkdown()) return;
         const draw = () => {
-            if (!sectionReadiness.active() || file.path !== ctx.sourcePath || plainMarkdown()) return;
-            if (!admitted(file, sectionProperties(ctx.getSectionInfo(el)?.text ?? '') ?? null)) return;
-            return processor(el, ctx);
+            if (canDraw(el, ctx, file)) return processor(el, ctx);
         };
         if (sectionReadiness.ready()) return draw();
         const child = new obsidian.MarkdownRenderChild(el);
