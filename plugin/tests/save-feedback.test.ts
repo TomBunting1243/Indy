@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as obsidian from 'obsidian';
+import {installObsidianDom} from './obsidian-mock';
 import {pulseSavedReceipt} from '../src/save-feedback';
 
 const check = (receipt: HTMLElement) => receipt.querySelector<HTMLElement>('.library-saved-receipt-mark');
@@ -15,7 +16,7 @@ describe('integrated save feedback', () => {
     function vibrateWith(value: unknown) {
         Object.defineProperty(navigator, 'vibrate', {value, configurable: true});
     }
-    beforeEach(() => {vi.useFakeTimers();});
+    beforeEach(() => {installObsidianDom(); vi.useFakeTimers();});
     afterEach(() => {
         vi.useRealTimers();
         vi.unstubAllGlobals();
@@ -78,8 +79,15 @@ describe('integrated save feedback', () => {
         const frame = document.body.appendChild(document.createElement('iframe'));
         const other = frame.contentDocument!;
         const secondary = receipt(other, 'Logged');
+        installObsidianDom(other.defaultView!);
+        const mainFactory = vi.spyOn(window,'createSpan');
+        const otherFactory = vi.spyOn(other.defaultView!,'createSpan');
         pulseSavedReceipt(main, 'add');
+        expect(mainFactory).toHaveBeenCalledTimes(1);
+        expect(otherFactory).not.toHaveBeenCalled();
         pulseSavedReceipt(secondary, 'log');
+        expect(otherFactory).toHaveBeenCalledTimes(1);
+        expect(mainFactory).toHaveBeenCalledTimes(1);
         expect(check(main)?.ownerDocument).toBe(document);
         expect(check(secondary)?.ownerDocument).toBe(other);
 

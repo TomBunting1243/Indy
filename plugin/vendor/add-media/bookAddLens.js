@@ -171,7 +171,7 @@ async function bookAddLens(tp, options = {}, openScope) {
                         existingStatus = statusOf({ frontmatter }) || "In library";
                         links = matchedBookLinks(item, match, records);
                     } else if (match.status === "ambiguous" || match.status === "conflict") { existingStatus = "Possible duplicate"; duplicates = match.records.length; }
-                } catch (_) { /* The writer repeats the duplicate scan against the exact folder. */ }
+                } catch { /* The writer repeats the duplicate scan against the exact folder. */ }
                 const row = { ...item, existingStatus, duplicates, existing };
                 if (item.source === "googleBooks") googleReceipts.set(row, {...item, authors: [...item.authors], categories: [...item.categories]});
                 if (existing) paths.set(row, existing.path);

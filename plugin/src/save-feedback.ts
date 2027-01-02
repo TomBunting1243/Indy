@@ -38,7 +38,7 @@ export function pulseSavedReceipt(target: HTMLElement, kind: SaveKind): void {
         if (!win || win.closed || !visibleReceipt(target, win)) return;
         const reduced = libraryMotionReduced(doc);
         const existing = target.matches('.library-toast-icon.is-done');
-        const mark = existing ? target : doc.createElement('span');
+        const mark = existing ? target : win.createSpan();
         if (existing) {
             // Restart a prior effect without adding another icon to the native receipt.
             mark.removeAttribute('data-library-saved-receipt');

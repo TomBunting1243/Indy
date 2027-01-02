@@ -20,7 +20,7 @@ Other catalog sources include the following.
 
 - This product uses the TMDB API but is not endorsed or certified by TMDB. See [TMDB](https://www.themoviedb.org/) and its [attribution guidance](https://developer.themoviedb.org/docs/faq).
 - Game data is provided by [IGDB](https://www.igdb.com/). Authentication uses Twitch.
-- Book records and cover images come from [Open Library](https://openlibrary.org/). See the [Open Library APIs](https://openlibrary.org/developers/api).
+- Book records and cover images come from [Open Library](https://openlibrary.org/). See the [Open Library APIs](https://openlibrary.org/developers/api). When configured, Indy also retrieves book records from [Google Books](https://books.google.com/). See the [Google Books terms](https://developers.google.com/books/terms) and [branding guidelines](https://developers.google.com/books/branding).
 - When you paste a [Letterboxd](https://letterboxd.com/) film link or a [Goodreads](https://www.goodreads.com/) book link, Indy can request the linked page to identify the title.
 - Location search uses [OpenStreetMap](https://www.openstreetmap.org/copyright) data © OpenStreetMap contributors, through Nominatim and Overpass.
 - The Wikipedia features use [Wikipedia](https://www.wikipedia.org/) and [Wikidata](https://www.wikidata.org/). Follow the source links for the original articles and attribution.

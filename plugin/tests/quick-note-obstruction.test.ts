@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type {Modal} from 'obsidian';
+import {followQuickNote} from '../src/quick-note-obstruction';
 import {MobileSheetPresentation} from '../src/mobile-sheet';
 
 vi.mock('obsidian', () => ({
@@ -19,7 +20,9 @@ const frame = async () => {
 };
 const opened: MobileSheetPresentation[] = [];
 let viewport: EventTarget & {width: number; height: number; offsetTop: number; offsetLeft: number};
-beforeEach(() => {
+beforeEach(async () => {
+    const {installObsidianDom}=await vi.importActual<typeof import('./obsidian-mock')>('./obsidian-mock');
+    installObsidianDom();
     viewport = Object.assign(new EventTarget(), {width: 852, height: 208, offsetTop: 10, offsetLeft: 0});
     vi.stubGlobal('visualViewport', viewport);
     document.documentElement.setAttribute('data-library-reduced-motion', 'true');
@@ -500,4 +503,22 @@ it.each([
         await reveal();await reveal();
         expect(body.scrollTop).toBe(settled);
     }
+});
+
+it('creates the measurement inset detached in the modal owner realm', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const doc = frame.contentDocument!, win = doc.defaultView!;
+    const {installObsidianDom}=await vi.importActual<typeof import('./obsidian-mock')>('./obsidian-mock');
+    installObsidianDom(win);
+    const mainFactory=vi.spyOn(window,'createDiv'), factory=vi.spyOn(win,'createDiv');
+    const modal = doc.body.appendChild(doc.createElement('div'));
+    const tracker = followQuickNote(modal, () => {}, () => () => {});
+    try {
+        expect(mainFactory).not.toHaveBeenCalled();
+        expect(factory).toHaveBeenCalledTimes(1);
+        const inset=factory.mock.results[0].value;
+        expect(inset.ownerDocument).toBe(doc);
+        expect(inset.parentNode).toBeNull();
+        expect(inset.className).toBe('library-note-safe-inset');
+    } finally {tracker.dispose(); frame.remove();}
 });

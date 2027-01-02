@@ -251,9 +251,9 @@ The interactive sections are written in TypeScript. You can [arrange them visual
 
 | What you’re looking up | Source | What you need |
 | --- | --- | --- |
-| Movies, TV shows, seasons, episodes, cast and artwork | [TMDB](https://www.themoviedb.org/) | One [TMDB API key](https://github.com/TomBunting1243/Indy/wiki/Metadata-services#movies-and-tv) for both Movies and TV |
-| Video games, platforms, covers and screenshots | [IGDB](https://www.igdb.com/) | A [Twitch client ID and client secret](https://github.com/TomBunting1243/Indy/wiki/Metadata-services#games) from the same application |
-| Book editions | [Google Books](https://books.google.com/) | Optional. Link your own key to search Google Books first. |
+| Movies, TV shows, seasons, episodes, cast and artwork | [TMDB](https://www.themoviedb.org/) | A TMDB account and one [TMDB API key](https://github.com/TomBunting1243/Indy/wiki/Metadata-services#movies-and-tv) for both Movies and TV |
+| Video games, platforms, covers and screenshots | [IGDB](https://www.igdb.com/) | A Twitch account and [client ID and client secret](https://github.com/TomBunting1243/Indy/wiki/Metadata-services#games) from the same application |
+| Book editions | [Google Books](https://books.google.com/) | Optional. Create a Google Cloud project and link its Books API key to search Google Books first. |
 | Books and covers | [Open Library](https://openlibrary.org/) | No account or API key. Indy starts at most [one catalog request per second](https://github.com/TomBunting1243/Indy/wiki/Metadata-services#books). |
 | Background articles | [Wikipedia](https://www.wikipedia.org/) and [Wikidata](https://www.wikidata.org/) | No API key |
 | Movie theaters | [OpenStreetMap](https://www.openstreetmap.org/copyright) via Nominatim and Overpass | No API key |
