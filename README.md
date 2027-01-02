@@ -264,7 +264,9 @@ Catalog searches can send what you type to the provider. Pasting a Letterboxd or
 
 ## Installation
 
-Indy 1.0.2 requires **Obsidian 1.11.4 or later**. Install it in each vault where you want to use it.
+**The upcoming beta** requires Obsidian 1.13.4 or later. On iPhone and iPad, use **iOS 16.4 or later** or **iPadOS 16.4 or later**. On Android, keep Android System WebView up to date.
+
+**Public Beta 2 (1.0.2)** requires Obsidian 1.11.4 or later. Install Indy in each vault where you want to use it.
 
 **With BRAT**
 

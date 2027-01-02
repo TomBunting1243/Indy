@@ -1,6 +1,14 @@
 import {reportError} from './error-report';
 import type {App} from 'obsidian';
 
+// Only the packed loader's missing-capability rejection needs an update.
+// Preserve the caller's recovery guidance for other failures.
+export function featureLoadError(error: unknown, fallback: string): string {
+    return error instanceof Error && error.message === 'Library: lazy module decompression unavailable'
+        ? 'Indy can’t load this feature. Update iOS/iPadOS to 16.4+, Android System WebView, or Obsidian.'
+        : fallback;
+}
+
 /** Production packs these imports as compressed lazy modules inside the standard main.js asset. */
 const embeddedChunks: Readonly<Record<string, () => Promise<unknown>>> = {
     'list-add': () => import('./chunks/list-add'),

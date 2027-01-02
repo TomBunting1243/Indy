@@ -51,7 +51,7 @@ import {MediaFolderSettings} from './media-folder-settings';
 import {connectLibraryMotion, type LibraryMotionPreference} from './motion-preference';
 import {connectFolioAppearancePreference, type FolioAppearancePreference} from './folio-appearance-preference';
 import {resolveMediaFolders, type MediaFolderRevision, type MediaFolderSelection} from './media-folders';
-import {ModuleLoader, loadChunk} from './module-loader';
+import {ModuleLoader, featureLoadError, loadChunk} from './module-loader';
 import {bindFinishDateDefault} from './finish-date-default';
 import {bindWishlist, refreshWishlist} from './wishlist';
 import {bindDocumentDefaults} from './document-defaults';
@@ -466,8 +466,8 @@ export default class LibraryPlugin extends Plugin {
             () => this.mediaCommands,
             () => this.runtimeReady,
             () => this.openListAdd(),
-            () => {
-                new obsidian.Notice('Indy: could not open this interface. Try again.');
+            error => {
+                new obsidian.Notice(featureLoadError(error, 'Indy: could not open this interface. Try again.'));
             }
         );
         this.loadMs = performance.now() - start;
@@ -635,8 +635,8 @@ export default class LibraryPlugin extends Plugin {
             if (!alive() || this.librarySetup !== owner || !doc.body.isConnected || doc.defaultView?.closed) {release(); return;}
             owner.dispose = mountLibrarySetup(doc.body, this, alive, release, missing, !!attempt, entry === 'handbook');
             attempt?.shown();
-        }).catch(() => {
-            if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice('Couldn’t open Indy setup. Try again.');
+        }).catch(error => {
+            if (alive() && (!this.librarySetup || this.librarySetup === owner)) new obsidian.Notice(featureLoadError(error, 'Couldn’t open Indy setup. Try again.'));
             release();
         });
     }

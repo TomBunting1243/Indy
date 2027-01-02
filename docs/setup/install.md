@@ -2,9 +2,11 @@
 
 > **Public Beta 2 (1.0.2):** Library is now Indy. Screenshots may show its previous name. Keep the plugin ID `jack-library`, existing notes, folder paths and hotkeys.
 
-Indy 1.0.2 requires Obsidian 1.11.4 or later. Install it in each vault where you want to use it. The plugin is named Indy (Library in Public Beta 1). Its folder name is `jack-library`.
+**Public Beta 2 (1.0.2)** requires Obsidian 1.11.4 or later. Install it in each vault where you want to use it. The plugin is named Indy (Library in Public Beta 1). Its folder name is `jack-library`.
 
-Indy uses `DecompressionStream` to load parts of the plugin. On iPhone and iPad, keep the system software up to date for [WebKit support](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/). On Android, keep Android System WebView up to date.
+**The upcoming beta** requires Obsidian 1.13.4 or later. On iPhone and iPad, it also requires **iOS 16.4 or later** or **iPadOS 16.4 or later**. Indy uses [WebKit’s Compression Streams API](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/) to load features such as **Add from a list**. Updating Obsidian alone won’t add this capability to an older Apple device.
+
+On iPhone or iPad, check **Settings → General → Software Update**. On Android, update Android System WebView. On desktop, install the latest version of Obsidian. Restart Obsidian after updating.
 
 If Indy is already installed, [back up and update the existing installation](#update-an-existing-installation).
 
