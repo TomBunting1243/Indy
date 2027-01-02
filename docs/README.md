@@ -8,7 +8,7 @@ Indy saves movies, TV shows, books and games as Markdown notes in Obsidian. You 
 
 ## 1. Install Indy
 
-Indy requires **Obsidian 1.11.4** or later. Check your version under **Settings → About**.
+Public Beta 2 (1.0.2) requires **Obsidian 1.11.4** or later. The [upcoming beta](setup/install.md) requires **Obsidian 1.13.4** or later and, on iPhone or iPad, **iOS or iPadOS 16.4** or later. Check your Obsidian version under **Settings → About**.
 
 **With BRAT**
 

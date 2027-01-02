@@ -2,7 +2,7 @@ import { App, Notice, PluginSettingTab, requireApiVersion, moment as obsidianMom
 import type momentFactory from "moment";
 import type LibraryPlugin from "./main";
 import type {MediaFolderSelection} from "./media-folders";
-import {chunkNow, loadChunk} from "./module-loader";
+import {chunkNow, featureLoadError, loadChunk} from "./module-loader";
 import {nativeSettingsDefinitions} from "./native-settings-definitions";
 import {NativeSettingsRowOwner} from "./native-settings-row-owner";
 import {type SettingsRowId} from "./settings-catalog";
@@ -107,17 +107,15 @@ export class LibrarySettingTab extends PluginSettingTab {
                 const panel = this.panel ??= new chunk.SettingsPanel(this.app, this.plugin, this);
                 return panel.mountNativeRow(id, setting, generation, current);
             },
-            unavailable: (_id, setting) => {
+            unavailable: (_id, setting, error) => {
                 this.showing = true;
-                setting.setDesc(this.loadError());
+                setting.setDesc(this.loadError(error));
             },
         });
     }
 
-    private loadError(): string {
-        return typeof DecompressionStream !== "function"
-            ? "This version of Obsidian can’t load Indy settings. Update Obsidian and try again."
-            : "Indy settings couldn’t load. Close and reopen Settings to try again.";
+    private loadError(error: unknown): string {
+        return featureLoadError(error, "Indy settings couldn’t load. Close and reopen Settings to try again.");
     }
 
     update(): void {
@@ -131,7 +129,7 @@ export class LibrarySettingTab extends PluginSettingTab {
         this.preserveNativeScroll = false;
         this.updatingNative = true;
         try { if (requireApiVersion("1.13.0")) { super.update(); restoreFocus?.(); } }
-        catch { if (this.showing) new Notice(this.loadError()); }
+        catch (error) { if (this.showing) new Notice(this.loadError(error)); }
         finally { this.updatingNative = false; }
     }
 

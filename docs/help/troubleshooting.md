@@ -6,8 +6,9 @@ Open **Settings → Indy** in Obsidian to check the running version, collection 
 
 | Symptom | What to do |
 | --- | --- |
-| Indy is missing from Settings | Check **Settings → Community plugins** in this vault. Indy needs Obsidian 1.11.4 or later. For a manual installation, check that `manifest.json`, `main.js` and `styles.css` are together directly under `.obsidian/plugins/jack-library/` with the default configuration folder. Preserve `data.json` when replacing release files. |
+| Indy is missing from Settings | Check **Settings → Community plugins** in this vault. Public Beta 2 (1.0.2) needs Obsidian 1.11.4 or later. Check the [requirements for the upcoming beta](../setup/install.md) before updating. For a manual installation, check that `manifest.json`, `main.js` and `styles.css` are together directly under `.obsidian/plugins/jack-library/` with the default configuration folder. Preserve `data.json` when replacing release files. |
 | **Version** says a different version **is installed** | The version at the start of **About → Version** is running. Finish any recovery, then quit and reopen Obsidian to load the installed files. Check **Version** again. |
+| **Indy can’t load this feature** | On iPhone or iPad, update to iOS or iPadOS 16.4 or later. On Android, update Android System WebView. On desktop, update Obsidian. Restart Obsidian after updating. |
 | **Indy settings couldn’t load** | Close and reopen Settings. If the message says **This version of Obsidian can’t load Indy settings**, update Obsidian and try again. |
 | **Indy couldn’t confirm the change** | Reload Indy and check the saved setting before repeating it. For a key, reopen Settings and check its status on that device. |
 | A command is missing | Let Indy finish indexing. For a note command, open the relevant media note and check the command palette again. Section commands are off by default. Enable [Collection section commands](../reference/settings.md#collection-section-commands) in **Settings → Indy → Collections**. Some require an existing heading. **Indy: Checkup** and **Indy: View title history** require a ready index. |

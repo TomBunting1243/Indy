@@ -1,11 +1,12 @@
 import {Notice, type Plugin} from 'obsidian';
+import {featureLoadError} from './module-loader';
 import type {MediaCommandController} from './media-commands';
 
-function openFailed(destination: 'Add from a list' | 'Now'): void {
-    new Notice(`Couldn’t open ${destination}. Try again.`);
+function openFailed(error: unknown, destination: 'Add from a list' | 'Now'): void {
+    new Notice(featureLoadError(error, `Couldn’t open ${destination}. Try again.`));
 }
 
-export function registerLibraryMediaCommands(plugin: Plugin & {disposed?: boolean}, commands: () => MediaCommandController, ready: () => boolean, openListAdd: () => Promise<void>, failed: () => void): void {
+export function registerLibraryMediaCommands(plugin: Plugin & {disposed?: boolean}, commands: () => MediaCommandController, ready: () => boolean, openListAdd: () => Promise<void>, failed: (error: unknown) => void): void {
     for (const command of commands().definitions) plugin.addCommand({
         id: command.id, name: command.name,
         icon: command.medium ? {movie: 'film', tv: 'tv', book: 'book-open', game: 'gamepad-2'}[command.medium] : 'circle-plus',
@@ -21,8 +22,8 @@ export function registerLibraryMediaCommands(plugin: Plugin & {disposed?: boolea
             if (!checking) listLoading();
             return false;
         }
-        if (!checking) void openListAdd().catch(() => {
-            if (!plugin.disposed && ready()) openFailed('Add from a list');
+        if (!checking) void openListAdd().catch(error => {
+            if (!plugin.disposed && ready()) openFailed(error, 'Add from a list');
         });
         return true;
     }});
@@ -34,7 +35,7 @@ export function listLoading(): void {
 
 export function openNowSafely(plugin: {openNow(): Promise<void>; disposed: boolean}): void {
     if (plugin.disposed) return;
-    void plugin.openNow().catch(() => {
-        if (!plugin.disposed) openFailed('Now');
+    void plugin.openNow().catch(error => {
+        if (!plugin.disposed) openFailed(error, 'Now');
     });
 }

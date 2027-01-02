@@ -46,7 +46,7 @@ vi.mock('obsidian', async original => {
     return {...actual, PluginSettingTab, requireApiVersion: (version: string) => version === '1.13.0'};
 });
 const loader = vi.hoisted(() => ({chunkNow: vi.fn(), loadChunk: vi.fn()}));
-vi.mock('../src/module-loader', () => loader);
+vi.mock('../src/module-loader', async original => ({...await original<typeof import('../src/module-loader')>(), ...loader}));
 const cleanups: Array<() => void> = [];
 function harness() {
     installObsidianDom();
