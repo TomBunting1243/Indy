@@ -94,6 +94,7 @@ Use `obsidian://jack-library` in a shortcut or as a Markdown link destination. K
 | `now` | None | Opens Now. |
 | `search` | `q`, 1–200 characters | Opens Search with the query filled in. |
 | `hub` | `hub` and `section` from the table below | Opens a collection at a section. |
+| `new-playlist` | `hub` | Opens the New playlist dialog from the corresponding open Indy collection. |
 | `add` | `url`, optionally `medium` and `status` | Opens Add for review. Catalog lookup may contact a service. |
 | `open` | `file` | Opens the title in a tab. |
 | `quick` | `file` | Opens Quick actions. |
@@ -104,6 +105,19 @@ Use `obsidian://jack-library` in a shortcut or as a Markdown link destination. K
 Use a vault-relative `file` ending in `.md`, with forward slashes, no leading slash and no `.` or `..` segments. Use the actual filename, including any year. Obsidian reserves `path` for filesystem routing. File actions require a recognized title in a selected collection. **Page actions**, **Grade** and **Status** links also need the matching header controls to be visible. If **Plain view for media notes** is on or **Automatic headers and widgets** is off, use the [note commands](commands.md#note-actions) available in the palette.
 
 For `add`, use `movie`, `tv`, `book` or `game` for `medium`. It must agree with the URL when the provider identifies the medium. All four collections accept `Index`, `Queue` and `Backlog` for `status`. Only movies and TV also accept `Completed`. To add a book or game to Wishlist, turn on **Wishlist for books and games** under **Settings → Indy → Collections**, omit `status` and select **Wishlist** in the form. Review the result and finish adding the title in Indy.
+
+### New playlist link
+
+In a collection note with a Playlists section, put the matching link on a line by itself just below `## Playlists`, before the playlist view. Only the link for the current collection applies.
+
+```markdown
+[+ New playlist](obsidian://jack-library?do=new-playlist&hub=movie)
+[+ New playlist](obsidian://jack-library?do=new-playlist&hub=tv)
+[+ New playlist](obsidian://jack-library?do=new-playlist&hub=book)
+[+ New playlist](obsidian://jack-library?do=new-playlist&hub=game)
+```
+
+The link opens the same dialog as New playlist in the collection's menu. It requires the corresponding Indy collection page to be open and its selected media folder to be available. Nothing is saved until you confirm in the dialog. Existing collection pages are not changed automatically.
 
 ### Collection section keys
 

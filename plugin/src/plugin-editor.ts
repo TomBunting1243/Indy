@@ -35,6 +35,8 @@ import {registerNoteCommands} from './note-commands';
 import {useSourceHiding} from './source-hiding';
 import type LibraryPlugin from './main';
 import {movieGenreOpener} from './movie-genre';
+import {createdPlaylistOpener} from './plugin-deps';
+import {preparePlaylistLink} from './playlist-link';
 import type {Extension} from '@codemirror/state';
 import {createApi} from './api';
 import {createImages} from './images';
@@ -242,6 +244,13 @@ export function registerEditorAndCommands(plugin: LibraryPlugin, context: Editor
     plugin.addChild(plugin.editorSurfaces);
     plugin.editorSurfaces.openNow = () => plugin.openNow();
     plugin.editorSurfaces.openSearch = query => plugin.openSearch(query);
+    plugin.editorSurfaces.openNewPlaylist = async (hub, active) => {
+        const runtime = plugin.playlistActivity(), api = plugin.api, index = plugin.index, surfaces = plugin.editorSurfaces;
+        const session = () => active() && current() && runtime() && plugin.runtimeReady && plugin.api === api &&
+            plugin.editorSurfaces === surfaces && plugin.index === index && index.isReady;
+        if (!api || !session()) {new obsidian.Notice('Indy is still loading · open the link again in a moment'); return;}
+        await preparePlaylistLink(plugin.app, hub, () => plugin.readMediaFolderRevision(), session, createdPlaylistOpener(plugin, api, session));
+    };
     let logRequest = 0, logPicker: import('./log-anything').LogAnythingModal | undefined;
     plugin.register(() => {
         logRequest++;
