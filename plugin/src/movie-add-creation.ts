@@ -3,7 +3,7 @@ import {reconcileMarkdownGrade} from './markdown-grade';
 import {bindWatchServices, rememberWatchService} from './watch-services';
 import {serviceName, theaterChoice, WATCH_MODES} from './watch-source';
 import type {TheaterServiceFactory} from './theater-create';
-import type {App, TFile} from 'obsidian';
+import {TFile, type App} from 'obsidian';
 import {isTheaterFile, theaterMarker} from './theater-model';
 import movieLibraryUtils from '../vendor/add-media/MovieLibraryUtils.js';
 import {captureMovieCreationScope, checkCurrentMovieScope, checkOriginalMovieRoot, pathKey, validComponent, type MediaFolderRevision} from './media-folders';
@@ -14,6 +14,7 @@ import {planMovieAddRewatch} from './movie-add-watch';
 import {appendMovieReview, deferMovieReview} from './movie-folder-log-plan';
 import {renderMovie} from './movie-writer';
 import {bindProductionAdd} from './plugin-creation';
+import {splitMediaFrontmatter} from './media-frontmatter';
 
 export type MovieAddCreationHost = ReturnType<typeof createMovieAddCreationHost>;
 
@@ -59,6 +60,7 @@ function movieProviderMatcher<Row>(candidates: readonly {row: Row; ids: readonly
 export function createMovieAddCreationHost(app: App, readSelection: () => MediaFolderRevision) {
     let disposed = false;
     const writers = new Set<MediaCreationWriter>();
+    const displayObservers = new Set<() => void>();
     let current: ReturnType<typeof capture> | undefined;
 
     function capture() {
@@ -76,12 +78,60 @@ export function createMovieAddCreationHost(app: App, readSelection: () => MediaF
                 throw new Error('Library: selected Movie note changed');
             }
         };
+        // Display receipts are read-only and separate from the guarded writer's
+        // cache-based admission. A temporarily missing cache must not erase a
+        // just-saved title or preserve an old grade after exact Undo.
+        type DisplaySnapshot = {file: TFile; path: string; mtime: number; size: number; frontmatter: Record<string, unknown> | null};
+        const displayFile = (file: TFile, path = file.path) => {
+            check();
+            return file.path === path && isChild(file) && app.vault.getFileByPath(path) === file;
+        };
+        const displayCurrent = (snapshot: DisplaySnapshot) => {
+            try {
+                return displayFile(snapshot.file, snapshot.path) && snapshot.file.stat.mtime === snapshot.mtime
+                    && snapshot.file.stat.size === snapshot.size;
+            } catch {return false;}
+        };
+        async function readDisplay(file: TFile): Promise<DisplaySnapshot | null | undefined> {
+            // null = no longer a current scoped file; undefined = retry on the
+            // next real cache event, not an invented row from a stale read.
+            try {
+                if (!displayFile(file)) return null;
+                const snapshot = {file, path:file.path, mtime:file.stat.mtime, size:file.stat.size, frontmatter:null} as DisplaySnapshot;
+                const {fm} = splitMediaFrontmatter(await app.vault.read(file));
+                if (!displayCurrent(snapshot)) return undefined;
+                snapshot.frontmatter = isScopedMovieNote(fm, snapshot.path) ? fm : null;
+                return snapshot;
+            } catch {return undefined;}
+        }
+        function observeDisplay(changed: (file:TFile) => void) {
+            const inScope = (path:string) => path.slice(0, path.lastIndexOf('/')) === scope.path
+                && path.toLowerCase().endsWith('.md') && pathKey(path.slice(path.lastIndexOf('/')+1)) !== 'resume_session.md';
+            const notify = (file: TFile, oldPath?: string) => {
+                try {
+                    check();
+                    if ((inScope(file.path) || oldPath !== undefined && inScope(oldPath)) && file.extension === 'md') changed(file);
+                } catch { /* Old selection or disposed owner. */ }
+            };
+            const metadata = app.metadataCache.on('changed', file => notify(file));
+            const removed = app.vault.on('delete', file => {if (file instanceof TFile) notify(file);});
+            const renamed = app.vault.on('rename', (file, oldPath) => {if (file instanceof TFile) notify(file, oldPath);});
+            const release = () => {
+                if (!displayObservers.delete(release)) return;
+                app.metadataCache.offref(metadata);
+                app.vault.offref(removed);
+                app.vault.offref(renamed);
+            };
+            displayObservers.add(release);
+            return release;
+        }
         let writer: Promise<MediaCreationWriter> | undefined;
         // Share the writer and its Undo history across a folder revision, never the sheet's choices.
         function openSheet() {
             const playlists = createMoviePlaylistChoices(app, scope, check);
             return {
                 check,
+                readDisplay, displayCurrent, observeDisplay,
                 folderPath: scope.path,
                 watchModes: WATCH_MODES,
                 serviceName,
@@ -183,6 +233,7 @@ export function createMovieAddCreationHost(app: App, readSelection: () => MediaF
         dispose() {
             disposed = true;
             current = undefined;
+            for (const release of displayObservers) release();
             for (const writer of writers) writer.dispose();
             writers.clear();
         },

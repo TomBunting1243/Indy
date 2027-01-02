@@ -96,7 +96,8 @@ function movieBytes(completed: boolean) {
     return '---\n' + fm + '---\n## Review\n\n' + originalReview + '\n\n' + history + tail;
 }
 
-async function open(root: string, completed: boolean, input = movieBytes(completed)) {
+type DisplayCache = {mode: 'instant' | 'missing-after-write' | 'held', snapshot?: Record<string, unknown>, gateDisplayRead?: (bytes:string) => Promise<string>};
+async function open(root: string, completed: boolean, input = movieBytes(completed), displayCache: DisplayCache = {mode:'instant'}) {
     installObsidianDom();
     for (const [prototype, key, value] of [
         [DocumentFragment.prototype, 'createDiv', HTMLElement.prototype.createDiv],
@@ -129,6 +130,18 @@ async function open(root: string, completed: boolean, input = movieBytes(complet
         '---\n' + obsidian.stringifyYaml({Type: 'movie', Title: title, Status: 'Completed', Theater: [link]}) + '---\nOutside.\n');
     const before = new Map(m.texts);
     const forbidden = vi.fn(() => {throw new Error('Unexpected service or unscoped write');});
+    if (displayCache.gateDisplayRead) {
+        const read = vault.read;
+        let gated = false;
+        vault.read = async (item:TFile) => {
+            const bytes = await read(item);
+            if (!gated && item === file && bytes !== before.get(file.path)) {
+                gated = true;
+                return displayCache.gateDisplayRead!(bytes);
+            }
+            return bytes;
+        };
+    }
     Object.assign(vault, {
         configDir: '.obsidian',
         create: forbidden, createFolder: forbidden, modify: forbidden,
@@ -141,9 +154,12 @@ async function open(root: string, completed: boolean, input = movieBytes(complet
     }});
     Object.assign(m.raw.fileManager, {processFrontMatter: forbidden, trashFile: forbidden});
     Object.assign(m.raw.metadataCache, {
-        on: vault.on, offref: vault.offref, getFileCache: (item: TFile) => ({
-            frontmatter: m.texts.get(item.path)?.startsWith('---') ? splitMediaFrontmatter(m.texts.get(item.path)!).fm : undefined,
-        }),
+        on: vault.on, offref: vault.offref, getFileCache: (item: TFile) => {
+            const bytes = m.texts.get(item.path);
+            if (item === file && displayCache.mode === 'missing-after-write' && bytes !== before.get(item.path)) return {};
+            if (item === file && displayCache.mode === 'held') return {frontmatter: displayCache.snapshot};
+            return {frontmatter: bytes?.startsWith('---') ? splitMediaFrontmatter(bytes).fm : undefined};
+        },
     });
     // The legacy generator resolves provider configuration at construction.
     // This host has no credentials or external backing store.
@@ -267,6 +283,163 @@ async function submitViewing(root: string, {completed, date, where, review}: Jou
     expect(f.writes.slice(forward.length).map(write => [write.operation, write.path])).toEqual([...allowed].reverse());
     return saved;
 }
+
+describe('ordinary local Movie catalogue stays truthful across writer/cache ordering', () => {
+    const row = () => document.querySelector<HTMLButtonElement>('.jp-results [role=option]');
+    const undo = () => button('.jp-toast button', 'Undo');
+    async function log(displayCache: DisplayCache = {mode: 'instant'}) {
+        const f = await open(chosen, false, movieBytes(false), displayCache);
+        button('button', 'Library')!.click();
+        document.querySelector<HTMLButtonElement>('.jp-actions .jp-seg button[data-value=Completed]')!.click();
+        await vi.waitFor(() => expect(row()?.textContent).toContain(title));
+        row()!.click();
+        document.querySelector<HTMLButtonElement>('.jp-actions .mod-cta')!.click();
+        await vi.waitFor(() => expect(document.querySelector('.jp-step h2')?.textContent).toBe('Log watch'));
+        choose('Grade', 'B+');
+        fill('.jp-step input[type=date]', later);
+        expect(f.texts).toEqual(f.before);
+        submit().click();
+        // Never require the result row to exist before following the owned Undo.
+        await vi.waitFor(() => expect(undo()).not.toBeUndefined());
+        const saved = f.texts.get(f.file.path)!;
+        expect(splitMediaFrontmatter(saved).fm).toMatchObject({Status: 'Completed', Rating: 'B+'});
+        const after = new Map(f.before);after.set(f.file.path, saved);
+        expect(f.texts).toEqual(after);
+        return f;
+    }
+    function cacheReady(f: Awaited<ReturnType<typeof open>>, displayCache: DisplayCache) {
+        displayCache.mode = 'instant';
+        const bytes = f.texts.get(f.file.path)!;
+        f.emit('changed', f.file, bytes, {frontmatter: splitMediaFrontmatter(bytes).fm});
+    }
+
+    it('reconciles a saved local row when cache was missing at write completion but later becomes ready', async () => {
+        const cache: DisplayCache = {mode:'missing-after-write'};
+        const f = await log(cache);
+        const receipt = undo()!;
+        // Assert the host cache cannot yet see the saved note, independently
+        // of source bytes, but the submitted title must remain discoverable.
+        expect(f.raw.metadataCache.getFileCache(f.file).frontmatter).toBeUndefined();
+        await vi.waitFor(() => expect(row()?.textContent ?? '').toContain('B+'), {timeout:500});
+        expect(f.raw.metadataCache.getFileCache(f.file).frontmatter).toBeUndefined();
+        cacheReady(f, cache);
+        await vi.waitFor(() => expect(row()?.textContent ?? '').toContain('B+'), {timeout: 500});
+        expect(row()?.textContent).toContain('Watched');
+        expect(undo()).toBe(receipt);
+        receipt.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        expect(f.forbidden).not.toHaveBeenCalled();
+    });
+
+    it('uses the same verified local population for the search hint while a title cache is missing', async () => {
+        const cache: DisplayCache = {mode:'missing-after-write'};
+        const f = await log(cache);
+        // The source-projected title is present even while the metadata cache
+        // has no entry for it. The text input must advertise that same count.
+        await vi.waitFor(() => expect(row()?.textContent ?? '').toContain('B+'), {timeout:500});
+        expect(f.raw.metadataCache.getFileCache(f.file).frontmatter).toBeUndefined();
+        const field = document.querySelector<HTMLInputElement>('.jp-input')!;
+        expect(field.placeholder).toBe('Search 1 movie');
+        undo()!.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+    });
+
+    it('refreshes the visible row and filters after exact Undo even with immediately updated metadata', async () => {
+        const f = await log();
+        expect(row()?.textContent).toContain('B+');
+        expect(row()?.textContent).toContain('Watched');
+        undo()!.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        expect((f.raw.metadataCache.getFileCache(f.file).frontmatter as Record<string,unknown> | undefined)?.Status).toBe('Queue');
+        await vi.waitFor(() => expect(row()?.textContent).toContain('Queue'), {timeout:500});
+        expect(row()?.textContent).not.toContain('B+');
+        expect(f.forbidden).not.toHaveBeenCalled();
+    });
+
+    it('uses verified bytes when cache reflects the old status on save and the new status on Undo; switching source keeps the receipt independent', async () => {
+        const cache: DisplayCache = {mode:'held', snapshot:splitMediaFrontmatter(movieBytes(false)).fm};
+        const f = await log(cache);
+        await vi.waitFor(() => expect(row()?.textContent).toContain('B+'));
+        expect((f.raw.metadataCache.getFileCache(f.file).frontmatter as Record<string,unknown>).Status).toBe('Queue');
+        const receipt = undo()!;
+        // Cache may now show the saved bytes, then lag when Undo restores source.
+        cache.snapshot = splitMediaFrontmatter(f.texts.get(f.file.path)!).fm;
+        button('button', 'TMDB')!.click();
+        expect(undo()).toBe(receipt);
+        receipt.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        expect((f.raw.metadataCache.getFileCache(f.file).frontmatter as Record<string,unknown>).Status).toBe('Completed');
+        button('button', 'Library')!.click();
+        await vi.waitFor(() => expect(row()?.textContent).toContain('Queue'), {timeout:500});
+        expect(row()?.textContent).not.toContain('B+');
+        cacheReady(f, cache);
+        await vi.waitFor(() => expect(row()?.textContent).toContain('Queue'));
+        expect(f.forbidden).not.toHaveBeenCalled();
+    });
+
+    it('cannot paint an older successful read after a newer Undo while the sheet changes source', async () => {
+        let release!: () => void;
+        let held = false;
+        const f = await log({mode:'instant', gateDisplayRead: bytes => new Promise<string>(resolve => {
+            held = true;
+            release = () => resolve(bytes);
+        })});
+        await vi.waitFor(() => expect(held).toBe(true));
+        const receipt = undo()!;
+        button('button', 'TMDB')!.click();
+        expect(undo()).toBe(receipt);
+        receipt.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Undid ' + title));
+        // The previous save's captured bytes resolve *after* Undo was certified.
+        const reads = vi.spyOn(f.raw.vault, 'read');
+        const visible: string[] = [];
+        const observer = new MutationObserver(() => visible.push(row()?.textContent ?? ''));
+        observer.observe(document.body, {childList:true, subtree:true, characterData:true});
+        try {
+            release();
+            button('button', 'Library')!.click();
+            await vi.waitFor(() => expect(reads).toHaveBeenCalledWith(f.file));
+            await vi.waitFor(() => expect(row()?.textContent).toContain('Queue'));
+            expect(visible.join(' ')).not.toContain('B+');
+            expect(row()?.textContent).not.toContain('B+');
+        } finally {observer.disconnect();}
+        expect(f.texts).toEqual(f.before);
+        expect(f.forbidden).not.toHaveBeenCalled();
+    });
+
+    it('coalesces only tracked receipt-file cache events, disposes the listener, and never revives a moved file', async () => {
+        const f = await log();
+        await vi.waitFor(() => expect(row()?.textContent).toContain('B+'));
+        const disposeCount = f.listeners.get('changed')!.size;
+        const reads = vi.spyOn(f.raw.vault, 'read');
+        reads.mockClear();
+        const outside = f.raw.vault.getFileByPath(standard + '/Local alias.md')!;
+        f.emit('changed', outside, f.texts.get(outside.path), {frontmatter:{}});
+        await Promise.resolve();await Promise.resolve();
+        expect(reads).not.toHaveBeenCalled();
+        const saved = f.texts.get(f.file.path)!;
+        f.emit('changed',f.file,saved,{frontmatter:splitMediaFrontmatter(saved).fm});
+        f.emit('changed',f.file,saved,{frontmatter:splitMediaFrontmatter(saved).fm});
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+        // Finish the original verified Undo before simulating an external move.
+        undo()!.click();
+        await vi.waitFor(() => expect(f.texts).toEqual(f.before));
+        await vi.waitFor(() => expect(row()?.textContent).toContain('Queue'));
+        const oldPath=f.file.path, newPath='Moved alias.md';
+        f.files.delete(oldPath);f.texts.delete(oldPath);
+        f.file.path=newPath;f.file.parent=f.root;f.files.set(newPath,f.file);f.texts.set(newPath,f.before.get(oldPath)!);
+        f.emit('rename',f.file,oldPath);
+        await vi.waitFor(() => expect(row()).toBeNull());
+        document.querySelector<HTMLButtonElement>('.modal-close-button')!.click();
+        expect(f.listeners.get('changed')!.size).toBe(disposeCount-1);
+        reads.mockClear();
+        f.emit('changed',f.file,f.texts.get(newPath),{frontmatter:splitMediaFrontmatter(f.texts.get(newPath)!).fm});
+        await Promise.resolve();await Promise.resolve();
+        expect(reads).not.toHaveBeenCalled();
+        expect(f.forbidden).not.toHaveBeenCalled();
+    });
+});
 
 function checkAuthored(bytes: string, review: string) {
     const {fm, body} = splitMediaFrontmatter(bytes);
