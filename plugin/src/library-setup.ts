@@ -371,6 +371,8 @@ export function mountLibrarySetup(host: HTMLElement, plugin: Host,
         catch {return;}
         management.remove();
         dialog.removeAttribute('aria-describedby');
+        // Retain the large first-enable shell while the read-only preview settles.
+        if (firstEnable) dialog.addClass('is-guided-setup');
         const loading = surface.createDiv({text: 'Checking folders…', attr: {role: 'status'}});
         void previewStandardFolders(plugin, current).then(preview => {
             if (!current()) return;
